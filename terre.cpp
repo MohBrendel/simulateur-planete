@@ -117,9 +117,9 @@ int main(){montre();grilles();const int PW=1440,PH=720,NC=12;VF PL(PW*(size_t)PH
    z=a<70?-2550-345*sqrtf(a):-(6050-3000*expf(-a/62.8f));F b=-BC[c],sed=expf(-b/420);z=mix(z,max(z,-4300.f),.75f*sed)+900*expf(-b/130);const F rug=(1-.8f*sed)*(.55f+a/110);
    z+=rug*(75*AB[c]+230*br(p,900,.46f,8,141))+210*br(p,3200,.8f,3,151)+190*sm(.8f,1.3f,fabsf(FZ[c]))*sm(3300,1500,dD[c])*(FZ[c]>0?1:-1);
    if(a<9)z-=450*expf(-a*a/.7f)*sm(.8f,.2f,fabsf(z+2600)/1500);                        // fossé au sommet de la dorsale
-   F e=max(0.f,TH[c]-7.6f);z+=3700*(1-expf(-e*.17f))*(.75f+.8f*br(p,110,.6f,4,161));           // points chauds, plateaux et arcs déjà bâtis
+   F e=max(0.f,TH[c]-7.6f);z+=3150*(1-expf(-e*.17f))*(.75f+.8f*br(p,110,.6f,4,161));           // points chauds, plateaux et arcs déjà bâtis
    F m=br(p,95,.5f,2,171);z+=2300*powf(max(0.f,m-1.22f)/.30f,1.4f)*sm(0,30,a);           // monts sous-marins
-   if(f&&des[c]){z=mix(z,-3400.f,.5f*se*sm(600,150,d))+se*(1950+900*br(p,170,.6f,3,165))*expf(-powf((d-185)/48,2));}
+   if(f&&des[c]){z=mix(z,-3400.f,.5f*se*sm(600,150,d))+se*(1650+1100*br(p,170,.6f,3,165))*expf(-powf((d-185)/48,2));}
   }else{ // CONTINENT : épaisseur de croûte, bombements lents, puis chaînes
    F m=Z0[c]/1000,j=OR[c];z=(m<0?210*m:240*m+190*m*m*(.25f+.75f*max(j,sm(1,4,m))))+130*sm(120,420,BC[c]);z+=290*br(p,3400,.9f,4,181);
    if(f){F w=AS[c]*expf(-powf(max(0.f,fabsf(d-235)-55)/(110+60*se),2));z=max(z,z*.3f+2900*w);}
@@ -187,7 +187,9 @@ int main(){montre();grilles();const int PW=1440,PH=720,NC=12;VF PL(PW*(size_t)PH
   for(size_t q=0;q<ord.size();q++){int c=ord[q],r=rec[c];F b=0;for(int e=0;e<8;e++){int o=vo(c,e);F s=(fi[c]-max(mer,fi[o]))/(e&1?1.414f:1)*(.70f+.60f*alea(c*8+e,tour));if(s>b&&fi[o]<fi[c]){b=s;r=o;}}rec[c]=r;}
   fill(Q.begin(),Q.end(),0.f);for(size_t q=ord.size();q--;){int c=ord[q];Q[c]=max(0.f,Q[c]+(fi[c]-h[c]>3?PU[c]-EV[c]:RU[c])*ar[c]*1e6f);if(rec[c]!=c)Q[rec[c]]+=Q[c];}}; // un lac s'évapore : en pays sec il garde toute son eau et son seuil n'est pas entaillé
  VF qs(N),AD(N),lar(N);
- const int TT=30;for(int t=0;t<TT;t++){const F mer=t>=TT-6?-120:0;coule(t,mer);fill(qs.begin(),qs.end(),0.f);
+ const int TT=30;for(int t=0;t<TT;t++){const F mer=t>=TT-6?-120:0;if(t==TT-8)for(int c=0;c<N;c++)if(co[c]>.5f&&fabsf(h[c])<320){const F d=130*sm(320,90,fabsf(h[c]))*br(P[c],300,.55f,7,285);h[c]+=d;h1[c]+=d;} // la côte reste découpée malgré les sédiments ; les fleuves retaillent ensuite leur lit
+  if(t%7==0||t==TT-7)taches([&](int c){return h[c]<=60;},[&](vector<int>&L){if(L.size()<25000)for(int c:L){const F z=25+.25f*max(-300.f,h[c])+75;if(z>h[c]){SE[c]+=z-h[c];h1[c]=max(h1[c],z);h[c]=z;}}}); // mer enfermée dans un continent : les fleuves l'ont comblée depuis longtemps, il en reste une plaine basse
+  coule(t,mer);fill(qs.begin(),qs.end(),0.f);
   if(t%3==0&&t<TT-6){for(size_t q=ord.size();q--;){int c=ord[q];if(fi[c]<h[c]+1||RU[c]<.10f)continue;bool creux=true;for(int e=0;e<8;e++)creux&=h[vo(c,e)]>=h[c];if(!creux)continue;const F bas=h[c];for(int r=rec[c],k=1;h[r]>bas-.02f*k&&h[r]>mer&&rec[r]!=r;r=rec[r],k++){qs[r]+=(h[r]-bas+.02f*k)*ar[r];h[r]=max(mer+.5f,bas-.02f*k);}}auto s=qs;coule(t,mer);qs=s;} // en pays humide un fleuve a eu le temps de scier son seuil
   for(int c:ord){int r=rec[c];if(fi[c]>h[c]+1)continue;const F a=h[c];F L=len(P[c]-P[r])*RT*1e3f+1,E=1.1e-5f*KR[min<int>(SE[c]>30?ALLU:ro[c],13)]*2e5f*sqrtf(Q[c])/L*(mer<0?.45f:1)*mix(mer<0?.45f:.10f,1,sm(350,1700,h1[c])),hr=max(mer,fi[r]>h[r]+1?fi[r]:h[r]);h[c]=(h[c]+E*hr)/(1+E);h[c]=min(max(h[c],hr+.05f),hr+.11f*L);qs[c]+=max(0.f,a-h[c])*ar[c];SE[c]=max(0.f,SE[c]+h[c]-a);}
   // ce que l'eau arrache se dépose : au fond des lacs, dans les plaines quand la pente tombe (Yuan 2019), le reste gagne la mer
@@ -200,7 +202,6 @@ int main(){montre();grilles();const int PW=1440,PH=720,NC=12;VF PL(PW*(size_t)PH
  // glaciers des âges froids : ils surcreusent les vallées des côtes montagneuses (fjords) et rabotent les sommets loin au-dessus des neiges
  for(int c:ord){F fr=sm(9,1,TP[c]);if(fr<=0||h[c]>1400)continue;F raide=0;for(int e=0;e<8;e++)raide=max(raide,h[vo(c,e)]-h[c]);h[c]-=fr*sm(180,900,raide)*sm(4e9f,6e10f,Q[c])*620;}
  for(int c=0;c<N;c++){F nei=(TP[c]+4)/.0062f+1700;if(h[c]>nei)h[c]=nei+(h[c]-nei)*.38f;if(h[c]>6000)h[c]=6000+2600*tanhf((h[c]-6000)/3600);}
- for(int c=0;c<N;c++)if(fabsf(h[c])<260)h[c]+=75*sm(260,60,fabsf(h[c]))*br(P[c],330,.70f,7,285); // la côte reste découpée malgré les sédiments
  // anciennes calottes : là où il faisait froid et neigeait. Le socle est encore enfoncé ; la glace a raclé où sa base fondait, protégé où elle était gelée
  VF GL(N),CRA(N);for(int c=0;c<N;c++){const F T=TP[c]+3.5f*br(P[c],2600,.7f,4,331),gl=co[c]>.5f?sm(9,5,T)*sm(.10f,.24f,PU[c]):0;GL[c]=gl*sm(-19,-9,T);CRA[c]=co[c]>.5f?(1-min(1.f,1.3f*OR[c]))*(1-.7f*VX[c]*sm(1.5f,7,PI[c]))*sm(60,300,BC[c])*sm(500,900,min(dF[c],1e4f)):0;
   if(h[c]>1300||h[c]<-600)continue;const F bord=4*gl*(1-gl),bas=sm(1300,500,h[c]);h[c]+=bas*(-130*gl-GL[c]*140*max(0.f,br(P[c],120,.55f,5,291)-.30f)-bord*230*max(0.f,br(P[c],520,.6f,4,332)-.25f)+70*expf(-powf((T-9.3f)/.45f,2))*(1+br(P[c],90,.6f,3,333)));}
@@ -224,7 +225,7 @@ int main(){montre();grilles();const int PW=1440,PH=720,NC=12;VF PL(PW*(size_t)PH
    else if(pr<12||L.size()<4)for(int c:L)h[c]=fi[c];
    else{double u=0;F z=h[L[0]];for(int c:L){if((u+=ar[c])>lim)break;z=h[c]+.5f;}for(int c:L){FE[c]=1;if(h[c]<z)LA[c]=z;else if(h[c]<z+22&&PU[c]<.45f)ro[c]=SEL;}}}}
  for(int c=0;c<N;c++)if(h[c]>0&&SE[c]>40&&ro[c]!=SEL)ro[c]=ALLU;
- {vector<uint8_t> b(N);double a=0,s=0,m=0;for(int c:ord){b[c]=FE[c]||b[rec[c]];s+=ar[c];a+=b[c]*ar[c];m+=(SE[c]>40)*ar[c];}printf("bassins fermés %.0f %% des terres, alluvions %.0f %%\n",a/s*100,m/s*100);}
+ {vector<uint8_t> b(N);double a=0,s=0,m=0;for(int c:ord){b[c]=FE[c]||b[rec[c]];s+=ar[c];a+=b[c]*ar[c];m+=(SE[c]>40)*ar[c];}{vector<double> A(ar.begin(),ar.end());double m=0;for(size_t q=ord.size();q--;){m=max(m,A[ord[q]]);A[rec[ord[q]]]+=A[ord[q]];}printf("plus grand bassin %.1f M km2\n",m/1e6);}printf("bassins fermés %.0f %% des terres, alluvions %.0f %%\n",a/s*100,m/s*100);}
  for(F v:h)if(!isfinite(v)){puts("altitude invalide");return 1;}
  double te=0,al=0;F so=0,fo=0,fl=0;int nl=0;for(int c=0;c<N;c++){if(h[c]>0){te+=ar[c];al+=ar[c]*h[c];}so=max(so,h[c]);fo=min(fo,h[c]);fl=max(fl,Q[c]);nl+=LA[c]>-1e8f;}
  printf("terres %.1f %%, moyenne %.0f m, sommet %.0f m, fosse %.0f m, plus grand fleuve %.0f m3/s, lacs %.2f M km2 (%.0f s)\n",te/tot*100,al/te,so,fo,fl/3.156e7,nl*96e-6,montre());
