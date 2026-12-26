@@ -1,0 +1,15 @@
+out*/
+ue/
+mat/
+fin/
+*.png
+__pycache__/
+relief
+blocs
+paroi
+glace
+arche
+planete
+meso
+poles
+terre
