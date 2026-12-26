@@ -75,6 +75,16 @@ python3 unreal/installe.py "chemin/Nuage.uproject" # si le projet n'est pas trou
 Le script inscrit le plugin dans ton projet C++, le compile, prépare les scènes, crée la carte `Nuages/Ciel` et ouvre l'éditeur. Appuie sur Play.
 ZQSD et souris pour voler, Maj pour aller 6 fois plus vite, E ou Espace pour monter, A ou Ctrl pour descendre, molette pour régler la vitesse. Menu ouvert, garde un bouton de la souris appuyé sur le ciel pour regarder autour. **Tab** (ou M) ouvre le menu. À gauche : la scène, la vitesse du temps, le son, la netteté (la baisser si l'image rame) et la finesse du calcul. À droite, quatre onglets : ciel, vue scientifique, atelier, bac à sable.
 
+### La planète vue de l'espace
+
+```bash
+python3 nuages/unreal/globe.py              # depuis la racine, après ./planete 8 && ./terre et installe.py
+python3 nuages/unreal/globe.py --apercu     # sans Unreal : la même image dans nuages/rendu/globe.png
+```
+
+Le script calcule 24 jours de météo, affine les nuages, puis crée et ouvre la carte `Nuages/Globe`. La première fois prend une dizaine de minutes ; ensuite la météo est gardée, et `--neuf` la refait.
+Un matériau (`Globe.ush`) trace la planète pour chaque pixel : relief, mer et reflet du soleil, trois étages de nuages avec leur ombre, air bleu au bord. Un centimètre d'Unreal vaut un kilomètre. `Soleil` et `Eclat` se règlent dans `M_Globe`. Limites : les nuages ne bougent pas encore, et le détail s'arrête à 10 km.
+
 **Le ciel.** Règle le soleil à la main (sous l'horizon : étoiles, Voie lactée, lune), ou coche « Heure et saisons ». L'heure, la date et la latitude placent alors le soleil, et la lune en face. Un jour dure d'une minute à une heure, ou suit l'heure du nuage ; une saison dure de 1 à 30 jours, ou la date ne bouge pas.
 La saison change l'air du calcul lui-même : chaque scène est prise au plus chaud de l'année, et l'hiver lui ôte jusqu'à 22 °C à 45° de latitude, à humidité relative égale (`SAISON` dans `nuage.comp`). S'il gèle près du sol, il neige. Les bois roussissent en automne, la neige tient au-dessus d'une altitude qui descend avec le froid.
 
