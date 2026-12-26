@@ -37,7 +37,8 @@ Sur une planète née de ses plaques (les programmes à la racine du dépôt), e
 ```bash
 bash compile.sh planete terre            # une seule fois
 ./planete 8 && ./terre                   # 300 millions d'années de plaques, puis côtes, chaînes et fleuves à 10 km (3 à 5 minutes). Un autre nombre donne une autre planète
-python3 nuages/planete.py 5 out/terre.bin   # cinq jours de météo dessus, dans nuages/rendu/planete.png
+python3 nuages/planete.py 15 out/terre.bin  # quinze jours de météo dessus, dans nuages/rendu/planete.png. Les dépressions mettent une dizaine de jours à naître
+python3 nuages/affine.py out/terre.bin      # un jour de plus, puis des nuages plus fins que les mailles, dans nuages/rendu/affine.png
 ```
 
 - **La planète** est une vraie sphère, sans pôle ni couture. L'air et l'eau y passent d'une maille à l'autre sans perte : pluie, évaporation, sol, rivières, mer.
@@ -47,6 +48,7 @@ python3 nuages/planete.py 5 out/terre.bin   # cinq jours de météo dessus, dans
 - **Les saisons** tournent avec la date : l'axe est incliné de 23,44°, et le premier jour est le 21 juin. `SAISON` peut figer une date.
 - **Les courants marins** naissent des vents calculés (`Mer`). Les grands tourbillons des océans suivent Stommel (1948), la dérive de surface et l'eau froide qui remonte suivent Codron (2012). Ils déplacent la chaleur sans en créer ni en perdre. Limites : fond plat, pas de sel, pas de courant profond.
 - **Les nuages** de la planète ont trois étages (`etages`, bas, moyens, hauts) et leur eau (`eaux`). Ils renvoient le soleil et retiennent la chaleur ; `espace` compte ce que la planète prend au soleil et rend à l'espace.
+- **Les nuages affinés** (`affine.py`) : chaque point remonte le vent calculé des dernières 24 heures et prend l'humidité qui s'y trouvait. Les fronts et les spirales s'étirent alors en bandes plus fines que les mailles, et chaque grande maille garde sa part de nuages. Limite : l'air reste dans sa couche pendant ces 24 heures, et les averses des tropiques restent floues.
 - Sans fichier `terre.bin`, le relief est provisoire. Pour mettre le tien, il suffit d'une fonction `altitude` qui rend toujours la même hauteur au même endroit.
 
 ## En ligne de commande

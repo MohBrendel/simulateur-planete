@@ -1,0 +1,92 @@
+"""Les nuages de la planete, plus fins que ses mailles, sans rien inventer : ce sont ses vents qui les etirent.
+Chaque point remonte le vent calcule des dernieres 24 heures et prend l'humidite qui s'y trouvait. Un vent aux grandes mailles suffit a filer
+l'air sec et l'air humide en bandes bien plus fines (Sutton 1994 ; Pierrehumbert et Roca 1998 pour l'humidite). Ensuite chaque grande
+maille garde exactement sa part de nuages : le detail ne change pas la meteo.
+
+  python3 affine.py terre.bin        un jour de plus depuis la meteo gardee par planete.py, puis rendu/affine.png
+  python3 affine.py --test           la part de nuages de chaque grande maille est gardee, un air immobile ne file rien
+"""
+import os, sys
+import numpy as np
+import planete
+from planete import ICI, K, P0, RD, SIGMA, unit
+
+HEURES, PAS = 24, 3             # h de vent remontees, et temps entre deux vents retenus
+FLOU = .25                      # humidite entre le ciel clair et le ciel couvert, a cette finesse
+ETAGE = [(1, 2, 3, 4), (5, 6, 7), (8, 9)]      # couches des nuages bas, moyens, hauts
+
+
+def vit(p, heures=HEURES):
+    """Fait vivre la planete et retient ses vents : [humidite, vent x, y, z] toutes les PAS heures."""
+    passe = [p.Q[1:].astype(np.float32)]
+    for _ in range(heures // PAS): p.avance(PAS * 3600.); passe.append(p.Q[1:].astype(np.float32))
+    return passe
+
+
+class Carte:
+    """Passe des mailles de la planete a une carte latitude-longitude de n lignes."""
+    def __init__(self, r, n):
+        from scipy.sparse import csr_matrix
+        from scipy.spatial import cKDTree
+        arbre = cKDTree(r); C = len(r); self.m = m = min(n, round(3 * np.pi / np.sqrt(4 * np.pi / C)))
+        def noyau(q, k): w, i = arbre.query(q, k=k, workers=-1); w = np.exp(-1.1 * w**2 * C / (4 * np.pi)); w /= w.sum(1, keepdims=True); return csr_matrix((w.ravel().astype(np.float32), i.ravel(), np.arange(0, w.size + 1, k)), (len(q), C))
+        def grille(m): la = (.5 - (np.arange(m) + .5) / m) * np.pi; lo = ((np.arange(2 * m) + .5) / m - 1) * np.pi; return np.stack([np.outer(np.cos(la), np.cos(lo)), np.outer(np.cos(la), np.sin(lo)), np.outer(np.sin(la), np.ones(2 * m))], -1).reshape(-1, 3)
+        self.M, self.lisse, self.C = noyau(grille(m), 21), noyau(r, 21), C          # 21 voisines : au-dela, le poids est negligeable et les mailles ne se voient pas
+        self.p = grille(n); self.maille = arbre.query(self.p, workers=-1)[1]; self.poids = np.sqrt(1 - self.p[:, 2]**2); self.somme = np.maximum(np.bincount(self.maille, self.poids, C), 1e-9); self.ici = self.place(self.p)
+
+    def place(self, p):
+        m = self.m; y = np.clip((.5 - np.arcsin(np.clip(p[:, 2], -1, 1)) / np.pi) * m - .5, 0, m - 1.001); x = (np.arctan2(p[:, 1], p[:, 0]) / np.pi + 1) * m - .5
+        j, i = y.astype(int), np.floor(x).astype(int); y, x = (y - j).astype(np.float32), (x - i).astype(np.float32); a = j * 2 * m + i % (2 * m); b = j * 2 * m + (i + 1) % (2 * m)
+        return a, b, x, y, 2 * m
+
+    def lit(self, champ, ou=None):
+        """champ (mailles) ou deja lisse (carte) aux endroits ou = place(points)."""
+        g = self.M @ champ.astype(np.float32); a, b, x, y, s = ou or self.ici
+        return (g[a] * (1 - x) + g[b] * x) * (1 - y) + (g[a + s] * (1 - x) + g[b + s] * x) * y
+
+    def moyenne(self, f):
+        """Moyenne autour de chaque maille."""
+        return self.lisse @ (np.bincount(self.maille, f * self.poids, self.C) / self.somme)
+
+
+def origine(c, passe, k, rayon):
+    """Ou se trouvait, au debut, l'air de la couche k qui est maintenant au-dessus de chaque point de la carte."""
+    # shortcut: l'air reste dans sa couche, a revoir si l'on remonte plus d'un jour
+    x = c.p; dt = PAS * 3600. / 2 / rayon
+    for a in range(len(passe) - 1, 0, -1):                             # du present vers le passe, en deux demi-pas
+        for t in (.25, .75):
+            v = [(1 - t) * passe[a][1 + d, k] + t * passe[a - 1][1 + d, k] for d in range(3)]; vent = lambda x: np.stack([c.lit(w, o) for o in [c.place(x)] for w in v], -1)
+            x = unit(x - dt * vent(unit(x - .5 * dt * vent(x))))
+    return x
+
+
+def affine(p, passe, n=1080):
+    """Part de nuages bas, moyens, hauts sur une carte de n lignes et 2n colonnes."""
+    c = Carte(p.r, n); s = .5 * (SIGMA[1:] + SIGMA[:-1])[:, None] * p.ps; T = p.Q[0] * (s / P0)**(RD / 1005); es = 610.94 * np.exp(17.625 * (T - 273.15) / (T - 30.11)); qs = .622 * es / np.maximum(s - .378 * es, .1 * s); sortie = []
+    for i, couches in enumerate(ETAGE):
+        haut = 0.
+        for k in couches:
+            h = np.minimum(c.lit(passe[0][0, k], c.place(origine(c, passe, k, p.rayon))) / c.lit(qs[k]), 1); haut = haut + np.exp((h - c.lit(c.moyenne(h)) + c.lit(passe[-1][0, k] / qs[k])) / .03)      # le detail vient du passe, la moyenne du present. L'air qui monte sur un relief perd l'eau en trop
+        haut = .03 * np.log(haut); but = c.lisse @ p.etages[i]; seuil = np.full(p.C, .8)         # la couche la plus humide de l'etage l'emporte, sans cassure
+        for _ in range(40): f = np.clip((haut - c.lit(seuil)) / FLOU + .5, 0, 1); seuil += .5 * FLOU * (c.moyenne(f) - but) / np.maximum(c.moyenne((f > 0) & (f < 1)), .15)       # chaque maille retrouve sa part
+        sortie.append(f)
+    return np.array(sortie, np.float32).reshape(3, n, 2 * n), c
+
+
+def tests():
+    p = planete.Planete(16); c = Carte(p.r, 180); w = 1.5 / (HEURES * 3600); v = np.zeros((4, K, p.C), np.float32); v[1:] = (w * p.rayon * np.cross([0, 0, 1.], p.r)).T[:, None]      # une planete qui tourne d'un bloc de 1,5 radian
+    x = origine(c, [v] * (HEURES // PAS + 1), 5, p.rayon); a = -1.5; juste = np.stack([np.cos(a) * c.p[:, 0] - np.sin(a) * c.p[:, 1], np.sin(a) * c.p[:, 0] + np.cos(a) * c.p[:, 1], c.p[:, 2]], -1); e = np.linalg.norm(x - juste, axis=1).max(); print(f"Apres 1,5 radian de vent, l'air est retrouve a {e:.3f} pres (une maille : {p.pas_h:.3f})"); assert e < .5 * p.pas_h
+    passe = vit(p, 24); f, c = affine(p, passe, 180)
+    for i in range(3): m, b = c.moyenne(f[i].ravel()), c.lisse @ p.etages[i]; print(f"Etage {i} : nuages {np.average(m, weights=p.aire):.3f}, la meteo donnait {np.average(b, weights=p.aire):.3f}"); assert abs(m - b).mean() < .02
+    assert np.isfinite(f).all(); print("Tout est bon.")
+
+
+if __name__ == "__main__":
+    if "--test" in sys.argv: sys.exit(tests())
+    if len(sys.argv) < 2: sys.exit(__doc__)
+    from PIL import Image
+    p = planete.Planete(rayon=6371e3, rotation=24., terrain=planete.Releve(sys.argv[1])); garde = os.path.join(ICI, "terre.npz")
+    if not p.reprend(garde): sys.exit("Lance d'abord : python3 planete.py 15 " + sys.argv[1])
+    f, c = affine(p, vit(p)); p.garde(garde); n = f.shape[1]; h = p.terrain.altitude(c.p); sol = np.where((h > 0)[:, None], [.60, .49, .33], [.03, .11, .24]); froid = c.lit(p.Ts) < np.where(h > 0, 268, 270.5); sol[froid] = [.84, .89, .94]
+    voile = 1 - (1 - .95 * f[0]) * (1 - .8 * f[1]) * (1 - .45 * f[2]); voile = voile.reshape(-1, 1); os.makedirs(os.path.join(ICI, "rendu"), exist_ok=True)
+    Image.fromarray(((sol * (1 - voile) + voile) * 255).astype(np.uint8).reshape(n, 2 * n, 3)).save(os.path.join(ICI, "rendu", "affine.png")); print("rendu/affine.png")
