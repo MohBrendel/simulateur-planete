@@ -79,11 +79,14 @@ ZQSD et souris pour voler, Maj pour aller 6 fois plus vite, E ou Espace pour mon
 
 ```bash
 python3 nuages/unreal/globe.py              # depuis la racine, après ./planete 8 && ./terre et installe.py
-python3 nuages/unreal/globe.py --apercu     # sans Unreal : la même image dans nuages/rendu/globe.png. Avec --film, deux jours en vidéo
+python3 nuages/unreal/globe.py --apercu     # sans Unreal : du globe entier à 500 km du sol, dans nuages/rendu/globe.png. Avec --film, deux jours en vidéo
+python3 nuages/unreal/globe.py --zone 14 -106   # latitude (de -18 à 18) et longitude de la zone détaillée
 ```
 
-Le script calcule 24 jours de météo, puis un film de deux jours : les nuages affinés, une image toutes les 3 heures. Il crée et ouvre ensuite la carte `Nuages/Globe`. La première fois prend une vingtaine de minutes ; ensuite la météo est gardée, et `--neuf` la refait.
-Un matériau (`Globe.ush`) trace la planète pour chaque pixel : relief, mer et reflet du soleil, trois étages de nuages avec leur ombre, air bleu au bord. Un centimètre d'Unreal vaut un kilomètre. Entre deux images, le vent calculé porte les nuages, et la planète tourne sous le soleil. `Soleil`, `Eclat` et `Vitesse` (heures par seconde) se règlent dans `M_Globe`. Limites : le film reprend au début après deux jours, avec un fondu, et le détail s'arrête à 10 km.
+Le script calcule 24 jours de météo, puis un film de deux jours : les nuages affinés, une image toutes les 3 heures. Il crée et ouvre ensuite la carte `Nuages/Globe`. La première fois prend environ 40 minutes ; ensuite la météo est gardée, et `--neuf` la refait.
+Un matériau (`Globe.ush`) trace la planète pour chaque pixel : relief, mer et reflet du soleil, trois étages de nuages avec leur ombre, air bleu au bord. Un centimètre d'Unreal vaut un kilomètre. Entre deux images, le vent calculé porte les nuages, et le soleil fait le tour en un jour. L'œil tourne avec la planète, pour pouvoir s'approcher du sol. `Soleil`, `Heure` (au départ), `Eclat` et `Vitesse` (heures par seconde) se règlent dans `M_Globe`. Limites : le film reprend au début après deux jours, avec un fondu, et le détail s'arrête à 10 km hors de la zone.
+
+**La zone détaillée.** Autour d'un point (par défaut une côte montagneuse), sur 1000 km de rayon, le relief passe à 1 km (`./meso zone`) et la météo à 22 km : les mêmes mailles que le globe, resserrées à cet endroit (Schmidt 1977). Elle part de la même météo que le globe, un jour avant le film, et en suit les grandes dépressions. Le dessin passe de l'un à l'autre en fondu. Changer de zone garde la météo du globe et ne refait que la zone (une dizaine de minutes).
 
 **Le ciel.** Règle le soleil à la main (sous l'horizon : étoiles, Voie lactée, lune), ou coche « Heure et saisons ». L'heure, la date et la latitude placent alors le soleil, et la lune en face. Un jour dure d'une minute à une heure, ou suit l'heure du nuage ; une saison dure de 1 à 30 jours, ou la date ne bouge pas.
 La saison change l'air du calcul lui-même : chaque scène est prise au plus chaud de l'année, et l'hiver lui ôte jusqu'à 22 °C à 45° de latitude, à humidité relative égale (`SAISON` dans `nuage.comp`). S'il gèle près du sol, il neige. Les bois roussissent en automne, la neige tient au-dessus d'une altitude qui descend avec le froid.
