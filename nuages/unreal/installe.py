@@ -7,13 +7,13 @@
   python3 unreal/installe.py --scene                      recree la carte Ciel (fait d'office si scene.py a change ; l'ancienne va dans Saved)
 
 A relancer apres chaque git pull. Le plugin reste dans ce depot : rien n'est copie dans ton projet."""
-import glob, hashlib, json, os, shutil, subprocess, sys, time
+import tempfile, glob, hashlib, json, os, shutil, subprocess, sys, time
 ICI = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, ICI)
 
 
 def inscrit(texte, dossier):
     """Le .uproject, avec le plugin et ce dont scene.py a besoin. Ne touche a rien d'autre."""
-    p = json.loads(texte); lieux = p.setdefault("AdditionalPluginDirectories", []); lieux.append(dossier) if dossier not in lieux else None
+    p = json.loads(texte); lieux = p["AdditionalPluginDirectories"] = [d for d in p.get("AdditionalPluginDirectories", []) if d == dossier or not os.path.isfile(d + "/Nuages/Nuages.uplugin")]; lieux.append(dossier) if dossier not in lieux else None      # un ancien depot garderait le meme plugin en double
     plugins = p.setdefault("Plugins", [])
     for nom in ("Nuages", "PythonScriptPlugin", "EditorScriptingUtilities"):
         deja = next((x for x in plugins if x["Name"] == nom), None)
@@ -107,6 +107,7 @@ def main():
 if __name__ == "__main__":
     if "--test" in sys.argv:
         a = inscrit('{"FileVersion": 3, "Modules": [{"Name": "Nuage"}], "Plugins": [{"Name": "ModelingToolsEditorMode", "Enabled": true}]}', "/x"); assert inscrit(a, "/x") == a and '"Name": "Nuage"' in a and a.count("Enabled") == 4
+        with tempfile.TemporaryDirectory() as d: os.makedirs(d + "/Nuages"); open(d + "/Nuages/Nuages.uplugin", "w").close(); a = inscrit(json.dumps({"AdditionalPluginDirectories": [d, "/autre"]}), "/x"); assert json.loads(a)["AdditionalPluginDirectories"] == ["/autre", "/x"]
         for x in ("", "[A]\nb=1\n", "[/Script/LinuxTargetPlatform.LinuxTargetSettings]\n+TargetedRHIs=SF_VULKAN_SM6\nc=2\n[/Script/WindowsTargetPlatform.WindowsTargetSettings]\n+TargetedRHIs=PCD3D_SM6\n"):
             b = sm5(x); assert sm5(b) == b and b.count("+TargetedRHIs=SF_VULKAN_SM5") == b.count("ExtendDefaultLuminanceRange=True") == 1 and "+TargetedRHIs=SF_VULKAN_SM6" not in b and all(l in b for l in x.splitlines() if "VULKAN" not in l)
         for x in ("", "[/Script/EngineSettings.GameMapsSettings]\nGameDefaultMap=/Engine/Maps/X\nEditorStartupMap=/Game/Y\n"): b = accueil(x); assert accueil(b) == b and b.count("GameDefaultMap=") == b.count("r.PSOPrecaching=0") == 1 and ("EditorStartupMap=/Game/Y" in b) == ("Editor" in x)

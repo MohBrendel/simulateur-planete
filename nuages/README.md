@@ -1,4 +1,6 @@
-# nuage-simulation
+# Les nuages
+
+Toutes les commandes de cette page se lancent depuis le dossier `nuages/`, sauf mention contraire.
 
 Simulation de nuages (air humide, condensation, chaleur latente, pluie, glace, orage), à visiter en temps réel dans Unreal Engine,
 avec une lumière calculée d'après la densité d'eau du nuage et des éclairs qui l'illuminent de l'intérieur.
@@ -30,12 +32,12 @@ python3 monde.py 12 45       # ailleurs : latitude, longitude
 python3 planete.py           # la météo de toute la planète, dans rendu/planete.png
 ```
 
-Sur une planète née de ses plaques (dossier `terre/`), en taille réelle :
+Sur une planète née de ses plaques (les programmes à la racine du dépôt), en taille réelle, depuis la racine :
 
 ```bash
-bash terre/compile.sh                       # une seule fois
-cd terre && ./planete 8 && ./terre ; cd ..  # 300 millions d'années de plaques, puis côtes, chaînes et fleuves à 10 km (3 à 5 minutes). Un autre nombre donne une autre planète
-python3 planete.py 5 terre/out/terre.bin    # cinq jours de météo dessus, dans rendu/planete.png
+bash compile.sh planete terre            # une seule fois
+./planete 8 && ./terre                   # 300 millions d'années de plaques, puis côtes, chaînes et fleuves à 10 km (3 à 5 minutes). Un autre nombre donne une autre planète
+python3 nuages/planete.py 5 out/terre.bin   # cinq jours de météo dessus, dans nuages/rendu/planete.png
 ```
 
 - **La planète** est une vraie sphère, sans pôle ni couture. L'air et l'eau y passent d'une maille à l'autre sans perte : pluie, évaporation, sol, rivières, mer.
@@ -185,7 +187,5 @@ python3 carte.py             # la carte graphique trouve-t-elle le meme resultat
 - `simd.h` : calcul vectoriel AVX2 ou AVX-512 (processeur de 2015 ou plus récent)
 - `carte.py`, `nuage.comp` : la même simulation sur la carte graphique (OpenGL 4.3), utilisée d'office si elle est là ; `CARTE = 0` garde le processeur
 - `planete.py`, `planete.c` : la planète ; `monde.py` : le domaine fin qui suit le joueur
-- `terre/` : le générateur de planète. `planete.cpp` (plaques), `terre.cpp` (relief, climat, fleuves), `poles.cpp` (calottes et banquise, facultatif, long) ; `carte_terre.py` et `carte.py` (après `poles`) dessinent les cartes, `mesure.py` compare à la vraie Terre (paquets opencv-python-headless, et pour la comparaison pvlib, h5py, global-land-mask).
-  C'est la version du 26 décembre, 1 h 57. Il y manque encore les sédiments, les points chauds, les vieilles chaînes et les anciennes calottes. Les étages plus fins (une plaque, un massif) restent dans le dépôt `simulateur-planete`. Ne pas compiler avec `-ffast-math` : l'érosion déplace alors les montagnes.
 - `unreal/` : plugin Unreal ; `traduit.py` tire ses shaders de `nuage.comp`, `exporte.py` prépare les départs, `bruitages.py` les sons, `scene.py` crée la carte
 
