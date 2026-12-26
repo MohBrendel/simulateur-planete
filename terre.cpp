@@ -109,6 +109,8 @@ int main(){montre();grilles();const int PW=1440,PH=720,NC=12;VF PL(PW*(size_t)PH
  // ---- 4. Relief de départ
  // force des chocs, fondue sur 70 km : sans cela la chaîne s'arrête net là où une autre limite devient la plus proche
  VF CS(N),CB(N),AS(N);for(int c=0;c<N;c++)if(sF[c]>=0){const Bo&b=BO[sF[c]];(b.cp&&b.cq?(des[c]?CS:CB):AS)[c]=FO[c]*(b.cq&&!b.cp?0:1);}flou(CS,70);flou(CB,70);flou(AS,70);
+ // de même pour les marges : jeunesse de l'océan voisin et activité de la bordure, sinon une falaise droite court là où le bord le plus proche change
+ VF JN(N),AC(N);for(int c=0;c<N;c++){if(sB[c]>=0)JN[c]=sm(60,18,Ap[sB[c]]);if(sF[c]>=0)AC[c]=sm(330,150,dF[c])*sm(.7f,2,BO[sF[c]].cv);}flou(JN,110);flou(AC,40);
  VF h(N),PM(N);
  #pragma omp parallel for
  for(int c=0;c<N;c++){const V3 p=P[c];const Bo*f=sF[c]<0?nullptr:&BO[sF[c]];const F d=dF[c],se=FO[c];F z;
@@ -117,35 +119,35 @@ int main(){montre();grilles();const int PW=1440,PH=720,NC=12;VF PL(PW*(size_t)PH
    z=a<70?-2550-345*sqrtf(a):-(6050-3000*expf(-a/62.8f));F b=-BC[c],sed=expf(-b/420);z=mix(z,max(z,-4300.f),.75f*sed)+900*expf(-b/130);const F rug=(1-.8f*sed)*(.55f+a/110);
    z+=rug*(75*AB[c]+230*br(p,900,.46f,8,141))+210*br(p,3200,.8f,3,151)+190*sm(.8f,1.3f,fabsf(FZ[c]))*sm(3300,1500,dD[c])*(FZ[c]>0?1:-1);
    if(a<9)z-=450*expf(-a*a/.7f)*sm(.8f,.2f,fabsf(z+2600)/1500);                        // fossé au sommet de la dorsale
-   F e=max(0.f,TH[c]-7.6f);z+=3150*(1-expf(-e*.17f))*(.75f+.8f*br(p,110,.6f,4,161));           // points chauds, plateaux et arcs déjà bâtis
-   F m=br(p,95,.5f,2,171);z+=2300*powf(max(0.f,m-1.22f)/.30f,1.4f)*sm(0,30,a);           // monts sous-marins
+   F e=max(0.f,TH[c]-7.6f);z+=3150*(1-expf(-e*.17f))*(.75f+.8f*br(p,110,.6f,4,161));if(e>0&&z>-1500)z=-1500+700*tanhf((z+1500)/1400); // plateaux et arcs éteints : refroidis, ils restent noyés ; les volcans actifs s'ajoutent plus bas
+   F m=br(p,95,.5f,2,171);z=max(z,min(z+2300*powf(max(0.f,m-1.22f)/.30f,1.4f)*sm(0,30,a),-500.f)); // monts sous-marins : seuls les volcans actifs percent la surface
    if(f&&des[c]){z=mix(z,-3400.f,.5f*se*sm(600,150,d))+se*(1650+1100*br(p,170,.6f,3,165))*expf(-powf((d-185)/48,2));}
   }else{ // CONTINENT : épaisseur de croûte, bombements lents, puis chaînes
    F m=Z0[c]/1000,j=OR[c];z=(m<0?210*m:240*m+190*m*m*(.25f+.75f*max(j,sm(1,4,m))))+130*sm(120,420,BC[c]);z+=290*br(p,3400,.9f,4,181);
-   if(f){F w=AS[c]*expf(-powf(max(0.f,fabsf(d-235)-55)/(110+60*se),2));z=max(z,z*.3f+2900*w);}
+   if(f){F w=AS[c]*expf(-powf(max(0.f,fabsf(d-235)-55)/(110+60*se),2));z=max(z,min(z,0.f)+.3f*max(z,0.f)+2900*w);} // sous la mer rien à raboter : .3*z y relevait le fond d'un coup là où s'arrête la distance à la faille
    F plat=0;if(f){const F t=d+45*br(p,480,.7f,4,215),W=120+60*min(f->cv,6.f);{const F fin=sm(W+130,W,t);z=max(z,mix(z,CS[c]*(3000*sm(0,85,t)+1300*expf(-powf((t-75)/38,2))+900*expf(-powf((t-W)/45,2))),fin));plat=CS[c]*sm(90,150,t)*sm(W-20,W-90,t);}z=min(z,mix(z,max(250.f,.8f*CS[c]*z),.8f*CB[c]*sm(330,90,t)));} // large si le choc est rapide
    F force=(1-.8f*plat)*max({j*sm(.5f,6,PI[c]),f?se*sm(560,140,d)*(des[c]?1:.35f):0,.8f*DE[c],.14f*sm(1,10,PI[c])}),zz=max(0.f,z);
    z+=(50+.10f*zz)*force*(.60f*R1[c]+.38f*R2[c]+1.1f*br(p,120,.6f,5,217))+45*force*max(0.f,R1[c]);
    {const F u=VX[c]*(1-j)*sm(1.5f,7,PI[c]);z+=u*(260+170*R1[c]);} // vieille suture : une chaîne usée (Oural, Appalaches)               // rides parallèles
    z+=(150+.10f*zz)*(1-.7f*plat)*br(p,1300,.62f,9,191)*(1+.8f*br(p,2100,.7f,2,201));                    // rugosité générale, inégale d'un pays à l'autre
    if(sD[c]>=0&&dD[c]<330){const Bo&b=BO[sD[c]];if(b.cp){F r=sm(-.5f,-2.2f,b.cv),t=dD[c]+22*br(p,150,.7f,4,211);z+=r*(1050*expf(-powf((t-85)/45,2))-(1100+.5f*zz)*sm(52,30,t));}}
-   if(d>600&&sB[c]>=0){const F jn=sm(60,18,Ap[sB[c]]),s=BC[c]+50*br(p,260,.75f,6,219);z+=jn*sm(.2f,-.3f,br(p,2600,.8f,2,218))*750*sm(120,165,s)*expf(-max(0.f,s-165)/430);} // grand escarpement au bord d'un océan jeune, plateau penché vers l'intérieur
+   if(d>600&&sB[c]>=0){const F jn=JN[c],s=BC[c]+50*br(p,260,.75f,6,219);z+=jn*sm(.2f,-.3f,br(p,2600,.8f,2,218))*750*sm(120,165,s)*expf(-max(0.f,s-165)/430);} // grand escarpement au bord d'un océan jeune, plateau penché vers l'intérieur
    PM[c]=min(1500.f,(50+.10f*zz)*(1.6f*force+.8f*VX[c]*sm(1.5f,7,PI[c])));
    // marge : talus, plateau continental, puis le pays ; largeur selon que la bordure est calme ou au-dessus d'une fosse
-   F s=BC[c]+42*br(p,520,.77f,7,221),act=f?sm(330,150,d)*sm(.7f,2,f->cv):0,W=mix(105.f,34.f,act)*(1+.9f*br(p,1500,.6f,3,231)),T=46;W=max(W,14.f);
+   F s=BC[c]+42*br(p,520,.77f,7,221),act=AC[c],W=mix(105.f,34.f,act)*(1+.9f*br(p,1500,.6f,3,231)),T=46;W=max(W,14.f);
    if(s<T+2.6f*W){F pf=s<T?mix(-2700.f,-150.f,sm(0,1,s/T)):mix(-150.f,-18.f,cl((s-T)/W,0,1)),t=sm(T+.35f*W,T+2.2f*W,s);z=mix(pf+cl(z,-150,1500)*.10f*sm(0,T,s),z,t)+190*t*(1-t)*4*br(p,420,.77f,8,241);}
   }
   if(f){F t=d;if(!des[c]){z-=se*3100*expf(-powf(t/42,2))*(co[c]<.5f?1:.35f);z+=se*330*expf(-powf((t-140)/55,2))*(co[c]<.5f);}else if(!(f->cp&&f->cq))z-=se*2300*expf(-powf(t/36,2));} // fosse et bombement qui la précède
   h[c]=z;}
- // volcans d'arc et de point chaud : alignés, un tous les 70 km environ ; un volcan de 10 km de rayon tient en une ou deux mailles
- {VF t(N);for(int c=0;c<N;c++){F w=0;if(sF[c]>=0&&des[c]&&!BO[sF[c]].cq)w=FO[c]*expf(-powf((dF[c]-190)/26,2))*(co[c]>.5f?.8f:1);if(co[c]<.5f&&TH[c]>8.6f)w=max(w,.55f*sm(8.6f,11,TH[c]));if(w>.1f&&alea(c,5)<.030f*w){F g=mix(1100,4300,powf(alea(c,6),1.3f))*(co[c]>.5f?.75f:1);t[c]=max(t[c],g);ro[c]=10;for(int e=0;e<8;e++){int o=vo(c,e);t[o]=max(t[o],g*(e&1?.48f:.60f));ro[o]=10;}}}lisse(t,G,1);for(int c=0;c<N;c++)h[c]+=t[c]*(co[c]>.5f?1:1.25f);}
+ // volcans d'arc : alignés, un tous les 70 km environ ; un volcan de 10 km de rayon tient en une ou deux mailles
+ {VF t(N);for(int c=0;c<N;c++){F w=0;if(sF[c]>=0&&des[c]&&!BO[sF[c]].cq)w=FO[c]*expf(-powf((dF[c]-190)/26,2))*(co[c]>.5f?.8f:1);if(w>.1f&&alea(c,5)<.030f*w){F g=mix(1100,4300,powf(alea(c,6),1.3f))*(co[c]>.5f?.75f:1);t[c]=max(t[c],g);ro[c]=10;for(int e=0;e<8;e++){int o=vo(c,e);t[o]=max(t[o],g*(e&1?.48f:.60f));ro[o]=10;}}}lisse(t,G,1);for(int c=0;c<N;c++)h[c]+=t[c]*(co[c]>.5f?1:1.25f);}
  // points chauds : cône neuf, qui s'use puis s'enfonce ; bombement large autour du volcan actif ; plateau de basalte à la naissance du panache
  vector<int> AT;{struct Pa{V3 p;F t,n,k;};vector<Pa> pa;if(FILE*f=fopen("out/panaches.bin","rb")){Pa q;while(fread(&q,4,6,f)==6)pa.push_back(q);fclose(f);}else{puts("out/panaches.bin illisible : lancer ./planete");return 1;}
   auto rond=[&](V3 o,F R,auto g){const int c0=cell(o);vector<int> L{c0};unordered_set<int> vu{c0};for(size_t q=0;q<L.size();q++){g(L[q],len(P[L[q]]-o)*RT);for(int e=0;e<8;e+=2){int w=vo(L[q],e);if(len(P[w]-o)*RT<R&&vu.insert(w).second)L.push_back(w);}}};int ni=0,nl=0;
   for(auto&q:pa){if(q.n>0){nl++;const F u=expf(-q.t/90);rond(q.p,800,[&](int c,F d){const F w=sm(1.05f,.6f,d/480+.45f*br(P[c],600,.7f,5,311));if(w<=0)return;if(co[c]>.5f){h[c]+=w*(250+650*u);if(w>.5f)ro[c]=9;}else h[c]=max(h[c],mix(h[c],min(-1500.f,h[c]+2900),w));});}
    if(q.t<3)rond(q.p,1000,[&](int c,F d){h[c]+=(co[c]>.5f?750:1000)*expf(-powf(d/420,2));});}
   sort(pa.begin(),pa.end(),[](const Pa&a,const Pa&b){return a.t>b.t;});
-  for(auto&q:pa){const int s=q.k*997+q.t*13;if(q.t>90||alea(s,31)<.18f)continue;V3 o=nrm(q.p+V3{alea(s,32)-.5f,alea(s,33)-.5f,alea(s,34)-.5f}*(70/RT));const int c0=cell(o);const bool mer_=co[c0]<.5f;const F ne=1800+3200*powf(alea(s,35),1.6f),top=mer_?ne*expf(-q.t/3.5f)-160*sqrtf(q.t)-9*q.t:h[c0]+.6f*ne*expf(-q.t/7),R=mer_?34+22*alea(s,36):22;if(!mer_&&q.t>20)continue;ni++;
+  for(auto&q:pa){const int s=q.k*997+q.t*13;if(q.t>90||alea(s,31)<.40f)continue;V3 o=nrm(q.p+V3{alea(s,32)-.5f,alea(s,33)-.5f,alea(s,34)-.5f}*(70/RT));const int c0=cell(o);const bool mer_=co[c0]<.5f;const F ne=1800+3200*powf(alea(s,35),1.6f),top=mer_?ne*expf(-q.t/3.5f)-160*sqrtf(q.t)-9*q.t:h[c0]+.6f*ne*expf(-q.t/7),R=mer_?34+22*alea(s,36):22;if(!mer_&&q.t>20)continue;ni++;
    rond(o,3*R,[&](int c,F d){const F z=mix(h[c],top,expf(-powf(d/R,1.6f)));if(z>h[c]){h[c]=z;if(d<R)ro[c]=9;}});if(mer_&&top<-60&&top>-1500&&fabsf(asinf(o.z))<.506f)AT.push_back(c0);} // un corail tropical tient la surface pendant que l'île s'enfonce
   printf("%d volcans de point chaud, %d plateaux de basalte\n",ni,nl);}
  // fossés avortés : la troisième branche d'une cassure entre dans le continent et reste une longue plaine
@@ -186,25 +188,31 @@ int main(){montre();grilles();const int PW=1440,PH=720,NC=12;VF PL(PW*(size_t)PH
   #pragma omp parallel for
   for(size_t q=0;q<ord.size();q++){int c=ord[q],r=rec[c];F b=0;for(int e=0;e<8;e++){int o=vo(c,e);F s=(fi[c]-max(mer,fi[o]))/(e&1?1.414f:1)*(.70f+.60f*alea(c*8+e,tour));if(s>b&&fi[o]<fi[c]){b=s;r=o;}}rec[c]=r;}
   fill(Q.begin(),Q.end(),0.f);for(size_t q=ord.size();q--;){int c=ord[q];Q[c]=max(0.f,Q[c]+(fi[c]-h[c]>3?PU[c]-EV[c]:RU[c])*ar[c]*1e6f);if(rec[c]!=c)Q[rec[c]]+=Q[c];}}; // un lac s'évapore : en pays sec il garde toute son eau et son seuil n'est pas entaillé
- VF qs(N),AD(N),lar(N);
+ VF qs(N),AD(N),lar(N);vector<uint8_t> LC(N);
  const int TT=30;for(int t=0;t<TT;t++){const F mer=t>=TT-6?-120:0;if(t==TT-8)for(int c=0;c<N;c++)if(co[c]>.5f&&fabsf(h[c])<320){const F d=130*sm(320,90,fabsf(h[c]))*br(P[c],300,.55f,7,285);h[c]+=d;h1[c]+=d;} // la côte reste découpée malgré les sédiments ; les fleuves retaillent ensuite leur lit
   if(t%7==0||t==TT-7)taches([&](int c){return h[c]<=60;},[&](vector<int>&L){if(L.size()<25000)for(int c:L){const F z=25+.25f*max(-300.f,h[c])+75;if(z>h[c]){SE[c]+=z-h[c];h1[c]=max(h1[c],z);h[c]=z;}}}); // mer enfermée dans un continent : les fleuves l'ont comblée depuis longtemps, il en reste une plaine basse
   coule(t,mer);fill(qs.begin(),qs.end(),0.f);
   if(t%3==0&&t<TT-6){for(size_t q=ord.size();q--;){int c=ord[q];if(fi[c]<h[c]+1||RU[c]<.10f)continue;bool creux=true;for(int e=0;e<8;e++)creux&=h[vo(c,e)]>=h[c];if(!creux)continue;const F bas=h[c];for(int r=rec[c],k=1;h[r]>bas-.02f*k&&h[r]>mer&&rec[r]!=r;r=rec[r],k++){qs[r]+=(h[r]-bas+.02f*k)*ar[r];h[r]=max(mer+.5f,bas-.02f*k);}}auto s=qs;coule(t,mer);qs=s;} // en pays humide un fleuve a eu le temps de scier son seuil
-  for(int c:ord){int r=rec[c];if(fi[c]>h[c]+1)continue;const F a=h[c];F L=len(P[c]-P[r])*RT*1e3f+1,E=1.1e-5f*KR[min<int>(SE[c]>30?ALLU:ro[c],13)]*2e5f*sqrtf(Q[c])/L*(mer<0?.45f:1)*mix(mer<0?.45f:.10f,1,sm(350,1700,h1[c])),hr=max(mer,fi[r]>h[r]+1?fi[r]:h[r]);h[c]=(h[c]+E*hr)/(1+E);h[c]=min(max(h[c],hr+.05f),hr+.11f*L);qs[c]+=max(0.f,a-h[c])*ar[c];SE[c]=max(0.f,SE[c]+h[c]-a);}
+  for(int c=0;c<N;c++)LC[c]=h[c]>mer&&fi[c]>h[c]+1; // à noter avant d'éroder : une vallée qu'on vient de creuser n'est pas un lac
+  for(int c:ord){int r=rec[c];if(LC[c])continue;const F a=h[c];F L=len(P[c]-P[r])*RT*1e3f+1,E=5.5e-7f*KR[min<int>(SE[c]>30?ALLU:ro[c],13)]*2e5f*sqrtf(Q[c])/L*(mer<0?.45f:1)*mix(mer<0?.45f:.10f,1,sm(350,1700,h1[c])),hr=max(mer,LC[r]?fi[r]:h[r]);h[c]=(h[c]+E*hr)/(1+E);h[c]=min(max(h[c],hr+.05f),hr+.11f*L);qs[c]+=max(0.f,a-h[c])*ar[c];SE[c]=max(0.f,SE[c]+h[c]-a);}
   // ce que l'eau arrache se dépose : au fond des lacs, dans les plaines quand la pente tombe (Yuan 2019), le reste gagne la mer
-  copy(ar.begin(),ar.end(),AD.begin());for(size_t q=ord.size();q--;){int c=ord[q],r=rec[c];F d=0;if(fi[c]>h[c]+1)d=min(qs[c]/ar[c],fi[c]-h[c]);else d=min({.8f*qs[c]/AD[c]*sm(.004f,.0005f,(h[c]-max(mer,h[r]))/9800),30.f});h[c]+=d;SE[c]+=d;qs[c]=max(0.f,qs[c]-d*ar[c]);qs[r]+=qs[c];AD[r]+=AD[c];if(h[r]<=mer)lar[r]+=qs[c]/ar[r];}
+  copy(ar.begin(),ar.end(),AD.begin());for(size_t q=ord.size();q--;){int c=ord[q],r=rec[c];F d=0;if(LC[c])d=min(qs[c]/ar[c],fi[c]-h[c]);else d=min({.8f*qs[c]/AD[c]*sm(.004f,.0005f,(h[c]-max(mer,h[r]))/9800),30.f});h[c]+=d;SE[c]+=d;qs[c]=max(0.f,qs[c]-d*ar[c]);qs[r]+=qs[c];AD[r]+=AD[c];if(h[r]<=mer)lar[r]+=qs[c]/ar[r];}
   if(t%6==5)for(F s:{60.f,170.f,420.f}){for(int c=0;c<N;c++)if(h[c]>mer)lar[c]=0;double v=0,w=0;for(F x:lar)v+=x;flou(lar,s);for(int c=0;c<N;c++){if(h[c]>mer)lar[c]=0;w+=lar[c];}for(int c=0;c<N;c++)if(lar[c]>0){lar[c]*=v/max(w,1.);const F d=min(lar[c],max(0.f,mer-12-h[c])*.7f);h[c]+=d;SE[c]+=d;lar[c]-=d;}if(s>400)fill(lar.begin(),lar.end(),0.f);} // plateau continental, puis pied du talus
   {const VF o=h;
    #pragma omp parallel for
-   for(int c=0;c<N;c++)if(o[c]>mer&&fi[c]<h[c]+1){F s=0;for(int e=0;e<8;e+=2)s+=max(mer,o[vo(c,e)]);h[c]+=.06f*(.25f*s-o[c]);}}
+   for(int c=0;c<N;c++)if(o[c]>mer&&!LC[c]){F s=0;for(int e=0;e<8;e+=2)s+=max(mer,o[vo(c,e)]);h[c]+=.06f*(.25f*s-o[c]);}}
   if(t<TT-6){VF e(N);for(int c=0;c<N;c++)e[c]=h1[c]>0?max(0.f,h1[c]-h[c]):0;flou(e,60);for(int c=0;c<N;c++)if(h1[c]>150)h[c]=min(h[c]+.80f*e[c]*sm(150,800,h1[c]),h1[c]*1.12f+300);}}
  // glaciers des âges froids : ils surcreusent les vallées des côtes montagneuses (fjords) et rabotent les sommets loin au-dessus des neiges
  for(int c:ord){F fr=sm(9,1,TP[c]);if(fr<=0||h[c]>1400)continue;F raide=0;for(int e=0;e<8;e++)raide=max(raide,h[vo(c,e)]-h[c]);h[c]-=fr*sm(180,900,raide)*sm(4e9f,6e10f,Q[c])*620;}
  for(int c=0;c<N;c++){F nei=(TP[c]+4)/.0062f+1700;if(h[c]>nei)h[c]=nei+(h[c]-nei)*.38f;if(h[c]>6000)h[c]=6000+2600*tanhf((h[c]-6000)/3600);}
  // anciennes calottes : là où il faisait froid et neigeait. Le socle est encore enfoncé ; la glace a raclé où sa base fondait, protégé où elle était gelée
+ // la glace coule du froid vers son bord : elle étire sillons, buttes et lacs dans ce sens
+ VF ST(N);{VF g(N),e(N);
+  #pragma omp parallel for
+  for(int c=0;c<N;c++){g[c]=br(P[c],52,.6f,3,295);e[c]=co[c]>.5f?sm(9,5,TP[c]+3.5f*br(P[c],2600,.7f,4,331))*sm(.10f,.24f,PU[c]):0;}const VF m=e;flou(e,260);
+  ST=etire(g,[&](int c){V3 u{0,0,0};for(int k=0;k<8;k++)u=u+(P[vo(c,k)]-P[c])*(e[c]-e[vo(c,k)]);return nrm(tang(u,P[c]));},9.8f,12,[&](int c){return m[c]>.05f;});}
  VF GL(N),CRA(N);for(int c=0;c<N;c++){const F T=TP[c]+3.5f*br(P[c],2600,.7f,4,331),gl=co[c]>.5f?sm(9,5,T)*sm(.10f,.24f,PU[c]):0;GL[c]=gl*sm(-19,-9,T);CRA[c]=co[c]>.5f?(1-min(1.f,1.3f*OR[c]))*(1-.7f*VX[c]*sm(1.5f,7,PI[c]))*sm(60,300,BC[c])*sm(500,900,min(dF[c],1e4f)):0;
-  if(h[c]>1300||h[c]<-600)continue;const F bord=4*gl*(1-gl),bas=sm(1300,500,h[c]);h[c]+=bas*(-130*gl-GL[c]*140*max(0.f,br(P[c],120,.55f,5,291)-.30f)-bord*230*max(0.f,br(P[c],520,.6f,4,332)-.25f)+70*expf(-powf((T-9.3f)/.45f,2))*(1+br(P[c],90,.6f,3,333)));}
+  if(h[c]>1300||h[c]<-600)continue;h[c]+=GL[c]*sm(1300,700,h[c])*70*ST[c];const F bord=4*gl*(1-gl),bas=sm(1300,500,h[c]);h[c]+=bas*(-130*gl-GL[c]*140*max(0.f,br(P[c],120,.55f,5,291)-.30f)-bord*230*max(0.f,br(P[c],520,.6f,4,332)-.25f)+70*expf(-powf((T-9.3f)/.45f,2))*(1+br(P[c],90,.6f,3,333)));}
  niveau(.28f);
  // vieux boucliers chauds : pitons et tables isolés ; calcaire : cuvettes, et buttes serrées sous les tropiques humides ; sable des plaines sèches
  {int np_=0;double sa=0,ka=0,te=0;for(int c=0;c<N;c++)if(h[c]>20){te+=ar[c];const F tl=TP[c]-.0062f*h[c];if(CRA[c]>.35f&&tl>17&&PU[c]<1.1f&&alea(c,61)<.004f*(1+br(P[c],900,.7f,3,341))){h[c]+=160+420*powf(alea(c,62),2);np_++;if(ro[c]==3)for(int e=0;e<8;e+=2)h[vo(c,e)]+=110;}
@@ -217,7 +225,7 @@ int main(){montre();grilles();const int PW=1440,PH=720,NC=12;VF PL(PW*(size_t)PH
  coule(99,0); // deltas : les grands fleuves avancent sur la mer peu profonde
  {VF a=h;for(int c:ord){int r=rec[c];if(h[r]>0||Q[c]<1.2e11f||h[r]<-500)continue;F R=min(150.f,17*powf(Q[c]/1.2e11f,.38f));vector<int> L{r};vector<uint8_t> vu;unordered_set<int> s{r};for(size_t q=0;q<L.size()&&L.size()<900;q++){int k=L[q];F d=len(P[k]-P[r])*RT/R*(1+.6f*br(P[k],110,.7f,3,281));if(d<1&&h[k]<=0&&h[k]>-500)a[k]=max(a[k],mix(8,-45,d*d*1.3f));if(d<1)for(int e=0;e<8;e+=2){int o=vo(k,e);if(s.insert(o).second)L.push_back(o);}}}h=a;}
  // lacs : cuvettes laissées par les glaces, fossés d'effondrement
- VF LA(N,-1e9f);for(int c=0;c<N;c++)if(h[c]>4&&GL[c]>.4f)h[c]=max(2.f,h[c]-GL[c]*sm(1300,400,h[c])*42*max(0.f,br(P[c],48,.4f,3,292)-.25f));bilan();coule(100,0);
+ VF LA(N,-1e9f);for(int c=0;c<N;c++)if(h[c]>4&&GL[c]>.4f)h[c]=max(2.f,h[c]-GL[c]*sm(1300,400,h[c])*42*max(0.f,.5f*br(P[c],48,.4f,3,292)-.45f*ST[c]-.25f));bilan();coule(100,0);
  // un lac monte jusqu'où l'évaporation égale ce qui arrive ; s'il n'atteint pas son seuil, le bassin est fermé et le sel reste
  vector<uint8_t> FE(N);{vector<int> qui(N,-1);vector<vector<int>> LL;taches([&](int c){return h[c]>0&&fi[c]-h[c]>3;},[&](vector<int>&L){for(int c:L)qui[c]=LL.size();LL.push_back(L);});vector<double> W(LL.size());for(int c:ord)if(qui[c]<0&&qui[rec[c]]>=0)W[qui[rec[c]]]+=Q[c];
   for(size_t l=0;l<LL.size();l++){auto&L=LL[l];sort(L.begin(),L.end(),[&](int a,int b){return h[a]<h[b];});double s=0,e=0,pr=0;for(int c:L){s+=ar[c];e+=max(.02f,EV[c]-PU[c])*ar[c];pr=max(pr,double(fi[c]-h[c]));}e/=s;const double lim=W[l]/1e6/e;const bool froid=TP[L[0]]-.0062f*h[L[0]]<7;

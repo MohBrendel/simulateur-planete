@@ -37,22 +37,22 @@ Vue du cratère : `bash capture.sh 6 -300 380 90 -70 0 0 55 25 "Cratere" 34 -.3 
 ## Où en est la planète
 | | Vraie Terre | Tirage 8 | Tirage 7 | Tirage 8 à 1 h 57 |
 |---|---|---|---|---|
-| Terres émergées | 28,9 % | 29,3 % | 26,1 % | 29,0 % |
-| Altitude moyenne | 817 m | 808 m | 705 m | 818 m |
-| Sous 200 m | 29,1 % | 28,2 % | 29,5 % | 35,5 % |
-| Au-dessus de 2 000 m | 10,3 % | 11,5 % | 8,7 % | 11,7 % |
-| Au-dessus de 4 000 m | 2,8 % | 1,9 % | 0,6 % | 3,8 % |
-| Dimension des côtes (20 à 320 km) | 1,143 | 1,093 | 1,054 | 1,167 |
-| Îles de plus de 2 000 km² | 169 | 359 | 326 | |
-| Écart d'altitude à 100 km | 241 m | 317 m | 259 m | 422 m |
-| Alignement des chaînes | 0,385 | 0,534 | 0,515 | 0,328 |
-| Plus grand fleuve (m³/s) | 209 000 | 37 400 | 28 400 | 11 100 |
-| Bassins fermés | un cinquième | 20 % | 43 % | |
+| Terres émergées | 28,9 % | 29,0 % | 25,8 % | 29,0 % |
+| Altitude moyenne | 817 m | 784 m | 680 m | 818 m |
+| Sous 200 m | 29,1 % | 30,1 % | 31,4 % | 35,5 % |
+| Au-dessus de 2 000 m | 10,3 % | 10,6 % | 7,8 % | 11,7 % |
+| Au-dessus de 4 000 m | 2,8 % | 1,9 % | 0,7 % | 3,8 % |
+| Dimension des côtes (20 à 320 km) | 1,143 | 1,130 | 1,096 | 1,167 |
+| Îles de plus de 2 000 km² | 169 | 213 | 163 | |
+| Écart d'altitude à 100 km | 241 m | 338 m | 272 m | 422 m |
+| Alignement des chaînes | 0,385 | 0,220 | 0,236 | 0,328 |
+| Plus grand fleuve (m³/s) | 209 000 | 38 200 | 27 100 | 11 100 |
+| Bassins fermés | un cinquième | 14 % | 39 % | |
 
 ## À faire, dans l'ordre proposé
-1. Côtes encore un peu lisses (1,05 à 1,09 contre 1,143) et deux fois trop d'îles moyennes, surtout celles des arcs.
-2. Chaînes un peu trop parallèles ; relief de la planète 8 encore trop accidenté à 100 km (317 m contre 241).
-3. Bassins fermés trop nombreux sur la planète 7, fleuves encore petits.
+1. Relief de la planète 8 trop accidenté à 100 km (338 m contre 241).
+2. Chaînes pas assez alignées depuis que les vallées y sont creusées (0,22 contre 0,385).
+3. Bassins fermés trop nombreux sur la planète 7 (39 % des terres contre un cinquième), fleuves encore petits.
 4. Dunes et buttes de karst : plus fines que 10 km, donc seulement marquées par la roche ; à dessiner aux étages fins.
 5. `meso N` suit la planète à 20 à 40 m près en altitude moyenne et à 94 à 98 % sur les côtes ; la version perdue faisait 2 à 5 m et 98 %.
 6. Ensuite seulement, les détails : neige du volcan liée au climat (mise à la main vers 2 500 m), fumerolles et soufre, ravines du niveau méso en peigne, bords de coulée anguleux de loin, vue au sol d'un front de glace.
