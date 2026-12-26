@@ -56,11 +56,6 @@ void ANuagesJoueur::Tick(float Duree)
 	bool bTient = false; for (TActorIterator<ANuages> Nuage(GetWorld()); Nuage; ++Nuage) bTient |= Nuage->Modele(C);      // la souris deplace un objet du bac a sable : le regard ne bouge pas
 	if (!C->ShouldShowMouseCursor() || (!bTient && Appuie({ EKeys::RightMouseButton, EKeys::LeftMouseButton }) > 0.f)) { AddControllerYawInput(X); AddControllerPitchInput(-Y); }
 
-	if (UFloatingPawnMovement* Vol = FindComponentByClass<UFloatingPawnMovement>(); Vol && !TActorIterator<ANuages>(GetWorld()))      // carte Globe : 1 cm = 1 km, on ralentit en approchant du sol
-	{
-		const double Sol = 6371., Distance = GetActorLocation().Size(); if (Distance > 1. && Distance < Sol + 60.) SetActorLocation(GetActorLocation() * ((Sol + 60.) / Distance));
-		Vol->MaxSpeed = FMath::Max(Distance - Sol, 60.); Vol->Acceleration = Vol->Deceleration = Vol->MaxSpeed * 4.f;
-	}
 	for (TActorIterator<ANuages> Nuage(GetWorld()); Nuage; ++Nuage)
 		if (UFloatingPawnMovement* Vol = FindComponentByClass<UFloatingPawnMovement>())
 		{

@@ -84,7 +84,11 @@ python3 nuages/unreal/globe.py --zone 14 -106   # latitude (de -18 à 18) et lon
 ```
 
 Le script calcule 24 jours de météo, puis un film de deux jours : les nuages affinés, une image toutes les 3 heures. Il crée et ouvre ensuite la carte `Nuages/Globe`. La première fois prend environ 40 minutes ; ensuite la météo est gardée, et `--neuf` la refait.
-Un matériau (`Globe.ush`) trace la planète pour chaque pixel : relief, mer et reflet du soleil, trois étages de nuages avec leur ombre, air bleu au bord. Un centimètre d'Unreal vaut un kilomètre. Entre deux images, le vent calculé porte les nuages, et le soleil fait le tour en un jour. L'œil tourne avec la planète, pour pouvoir s'approcher du sol. `Soleil`, `Heure` (au départ), `Eclat` et `Vitesse` (heures par seconde) se règlent dans `M_Globe`. Limites : le film reprend au début après deux jours, avec un fondu, et le détail s'arrête à 10 km hors de la zone.
+Un matériau (`Globe.ush`) trace la planète pour chaque pixel : relief, mer et reflet du soleil, trois étages de nuages avec leur ombre, air bleu au bord. Un centimètre d'Unreal vaut un kilomètre. Entre deux images, le vent calculé porte les nuages, et le soleil fait le tour en un jour. L'œil tourne avec la planète, pour pouvoir s'approcher du sol. `Soleil` et `Eclat` se règlent dans `M_Globe` ; `VITESSE` (heures de météo par seconde) en haut de `globe.py`.
+
+**Voler autour du globe.** ZQSD ou flèches, souris pour regarder, E ou Espace pour monter, A ou Ctrl pour descendre, Maj pour aller trois fois plus vite. La vitesse suit l'altitude, et le vol s'arrête à 30 km du sol. En haut à droite : FPS, puis l'heure solaire, la date, la température, le vent (vers 100 m) et la pression, au sol sous toi (`Globe.cpp`).
+
+Limites : le film reprend au début après deux jours, avec un fondu, et le détail s'arrête à 10 km hors de la zone.
 
 **La zone détaillée.** Autour d'un point (par défaut une côte montagneuse), sur 1000 km de rayon, le relief passe à 1 km (`./meso zone`) et la météo à 22 km : les mêmes mailles que le globe, resserrées à cet endroit (Schmidt 1977). Elle part de la même météo que le globe, un jour avant le film, et en suit les grandes dépressions. Le dessin passe de l'un à l'autre en fondu. Changer de zone garde la météo du globe et ne refait que la zone (une dizaine de minutes).
 

@@ -19,6 +19,12 @@
 #include "Widgets/Notifications/SProgressBar.h"
 #include "Widgets/Text/STextBlock.h"
 
+FString NuagesDate(int32 Jour)
+{
+	static const TCHAR* Mois[12] = { TEXT("janvier"), TEXT("février"), TEXT("mars"), TEXT("avril"), TEXT("mai"), TEXT("juin"), TEXT("juillet"), TEXT("août"), TEXT("septembre"), TEXT("octobre"), TEXT("novembre"), TEXT("décembre") }; static const int32 Longs[12] = { 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31 };
+	Jour = FMath::Clamp(Jour - 1, 0, 364); int32 M = 0; while (Jour >= Longs[M]) Jour -= Longs[M++]; return FString::Printf(TEXT("%d %s"), Jour + 1, Mois[M]);
+}
+
 namespace
 {
 	const FLinearColor Clair(.80f, .80f, .79f), Moyen(.36f, .37f, .38f), Accent(.86f, .55f, .20f);
@@ -159,11 +165,7 @@ namespace
 			return SNew(SBox).Visibility_Lambda([A, bJournee] { return A.IsValid() && A->bJournee == bJournee ? EVisibility::Visible : EVisibility::Collapsed; })
 				[ Curseur(Nom, [A, Ecrit] { return A.IsValid() ? Ecrit(*A) : FString(); }, [A, Lit] { return A.IsValid() ? FMath::Clamp(Lit(*A), 0.f, 1.f) : 0.f; }, [A, Regle](float V) { if (A.IsValid()) Regle(*A, V); }) ];
 		};
-		auto Date = [](const ANuages& N)
-		{
-			static const TCHAR* Mois[12] = { TEXT("janvier"), TEXT("février"), TEXT("mars"), TEXT("avril"), TEXT("mai"), TEXT("juin"), TEXT("juillet"), TEXT("août"), TEXT("septembre"), TEXT("octobre"), TEXT("novembre"), TEXT("décembre") }; static const int32 Longs[12] = { 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31 };
-			int32 Jour = FMath::Clamp(int32(N.JourAnnee), 0, 364), M = 0; while (Jour >= Longs[M]) Jour -= Longs[M++]; return FString::Printf(TEXT("%d %s"), Jour + 1, Mois[M]);
-		};
+		auto Date = [](const ANuages& N) { return NuagesDate(int32(N.JourAnnee) + 1); };
 		return SNew(SVerticalBox)
 			+ SVerticalBox::Slot().AutoHeight()[ Boutons(TEXT("Aller"), { TEXT("Départ"), TEXT("Tout près"), TEXT("Dessous"), TEXT("Dedans"), TEXT("Au-dessus"), TEXT("Loin"), TEXT("Très loin") }, [](int32) { return false; }, [A](int32 I) { if (A.IsValid()) A->Va(I); }) ]
 			+ SVerticalBox::Slot().AutoHeight()[ Boutons(TEXT("Lumière"), { TEXT("Midi"), TEXT("Matin"), TEXT("Contre-jour"), TEXT("Couchant"), TEXT("Crépuscule"), TEXT("Nuit") }, [](int32) { return false; }, [A](int32 I) { if (A.IsValid()) A->Lumiere(I); }) ]

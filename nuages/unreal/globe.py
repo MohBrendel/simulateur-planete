@@ -45,6 +45,12 @@ def film(quoi, i, nues, p, carte=None):
     for e, k in enumerate((2, 6, 8)): ecrit(f"{quoi}Vent_{3 * i + e:02}", np.dstack([*(film.carte.lit(p.Q[2 + d, k]).reshape(256, 512) / 128 + 128 / 255 for d in range(3)), np.ones((256, 512))]))
 
 
+def au_sol(c, ps, Q):
+    """Ce que l'ecran affiche, sur la carte c : temperature de l'air ramenee au sol, vent de la couche la plus basse (une centaine de metres), pression."""
+    import numpy as np, planete
+    return np.array([c.lit(x) for x in (Q[0, 0] * (ps / planete.P0)**(planete.RD / 1005), *Q[2:, 0], ps)], np.float32)
+
+
 def choisit(h):
     """Une zone montagneuse au bord de la mer, entre 18 degres sud et nord : la, le relief fin se passe des poles."""
     import numpy as np
@@ -62,14 +68,14 @@ def zone(g, d, lat, lon, face=64, zoom=7.):
     def pose(i): [getattr(g, k).__setitem__(..., d[k][i]) for k in "ps Q Ts sol fond etages eaux".split()]
     def poids(de, vers, larg): w, i = cKDTree(de.r).query(vers.r, k=21); w = np.exp(-1.1 * (w / larg)**2) * de.aire[i] + 1e-30; w /= w.sum(1, keepdims=True); return csr_matrix((w.ravel(), i.ravel(), np.arange(0, w.size + 1, 21)), (vers.C, de.C))
     pose(0); g.t = float(d["t0"]); g.courants.vent[:] = d["vent"]; g.courants.poids = float(d["poids"]); resserre(g, f)
-    monte, descend = poids(f, g, g.pas_h), poids(g, f, g.pas_h); passe = [f.Q[1:].astype(np.float32)]; k = affine.Carte(f.r, 2048, (centre, 1300 / RAYON), f.taille)
+    monte, descend = poids(f, g, g.pas_h), poids(g, f, g.pas_h); passe = [f.Q[1:].astype(np.float32)]; ici = (centre, 1300 / RAYON); k = affine.Carte(f.r, 2048, ici, f.taille); petite = affine.Carte(f.r, 128, ici, f.taille); releves = []
     for i in range(1 - veille, FILM):
         f.avance(PAS * 3600.); pose(i + veille)
         for q in (0, 2, 3, 4):
             for c in range(3, planete.K): f.Q[q, c] += .3 * (descend @ (g.Q[q, c] - monte @ f.Q[q, c]))      # au-dela de 96 km, la zone garde les memes depressions que le globe (von Storch 2000)
         f.Q[2:] -= np.einsum("ikc,ci->kc", f.Q[2:], f.r) * f.r.T[:, None]; passe.append(f.Q[1:].astype(np.float32))
-        if i >= 0: film("Z", i, affine.affine(f, passe[-4:], 2048, k)[0], f, affine.Carte(f.r, 256, (centre, 1300 / RAYON), f.taille) if i == 0 else None); print(f"film de la zone : image {i + 1} sur {FILM}", flush=True)
-    return [float(x) for x in k.zone[:9]]
+        if i >= 0: film("Z", i, affine.affine(f, passe[-4:], 2048, k)[0], f, affine.Carte(f.r, 256, ici, f.taille) if i == 0 else None); releves.append(au_sol(petite, f.ps, f.Q)); print(f"film de la zone : image {i + 1} sur {FILM}", flush=True)
+    np.save(RENDU + "/zone.npy", releves); return [float(x) for x in k.zone[:9]]
 
 
 def ecrit(nom, a): import numpy as np; from PIL import Image; Image.fromarray((np.clip(a, 0, 1) * 255 + .5).astype(np.uint8)).save(f"{RENDU}/T_Globe{nom}.png", compress_level=1)
@@ -103,9 +109,11 @@ def images(neuf=False, ou=None):
     taille = lambda a, f=Image.Resampling.BOX: np.asarray(Image.fromarray(a.astype(np.float32)).resize((4096, 2048), f)); proche = Image.Resampling.NEAREST; h = taille(t.h); x = np.maximum(h, 0)
     sol("", h, taille(t.lac, proche), taille(t.q, proche), taille(t.pl), taille(t.ro, proche), taille(t.tp), (np.roll(x, -1, 1) - np.roll(x, 1, 1)) / 2 / 9772 / np.maximum(np.sin((np.arange(2048) + .5) / 2048 * np.pi), .1)[:, None], -np.gradient(x, axis=0) / 9772, d["froid"])
     ou = list(ou or ancien.get("ou") or choisit(t.h)); print("zone detaillee : latitude %g, longitude %g" % tuple(ou), flush=True)
-    if ou != ancien.get("ou"):
+    if ou != ancien.get("ou") or not os.path.exists(RENDU + "/zone.npy"):
         subprocess.run(["bash", "compile.sh", "meso"], check=True); subprocess.run(["./meso", "zone", *map(str, ou)], check=True); m = np.fromfile("out/meso_zone.bin", np.float32); n = int(m[0]); m = m[4:].reshape(16, n, n)[:, 276:276 + 2048, 276:276 + 2048]      # 2048 km au milieu, a 1 km
         y, x = np.gradient(np.maximum(m[0], 0)); sol("Z", m[0], m[1], m[2] / 3.156e7, m[3], m[4], m[15], x / 1000, -y / 1000); ancien = dict(nom=g.terrain.nom, soleil=[float(v) for v in d["soleil"]], ou=ou, zone=zone(g, d, *ou)); json.dump(ancien, open(note, "w"))
+    import affine, planete; c = affine.Carte(g.r, 180); v = affine.HEURES // PAS; releves = np.array([au_sol(c, d["ps"][v + i], d["Q"][v + i]) for i in range(FILM)]); fin = np.load(RENDU + "/zone.npy"); donnees = ICI + "/Nuages/Donnees"; os.makedirs(donnees, exist_ok=True)      # pour Globe.cpp
+    with open(donnees + "/globe.bin", "wb") as f: [np.asarray(x, np.float32).tofile(f) for x in ([FILM, PAS, VITESSE, depart(ancien), planete.DEPART + .5 + float(d["t0"]) / 86400 + 1, *ancien["zone"], 180, 128], releves, fin)]
     return ancien
 
 
@@ -146,6 +154,7 @@ FGlobeFilm f; f.Temps = heure/PAS; f.Images = FILM; f.Duree = PAS*3600.; FGlobeZ
 def cree_carte():
     """Dans l'editeur : un grand cube autour de tout, dont le materiau trace le globe pour chaque pixel. Pas de facettes, et l'air deborde du bord."""
     import json, unreal
+    if not hasattr(unreal, "NuagesJeuGlobe"): raise RuntimeError("plugin trop ancien : lance python3 nuages/unreal/installe.py")
     note = json.load(open(RENDU + "/globe.json")); zone = note["zone"]; outils = {"unreal": unreal}; exec(open(ICI + "/scene.py", encoding="utf-8").read().rsplit("\n\ncree_carte(", 1)[0], outils); actif, regle, dessin, actifs, niveaux, acteurs, DOSSIER = (outils[k] for k in "actif regle dessin actifs niveaux acteurs DOSSIER".split())      # les memes outils que la carte Ciel, sans la refaire
     textures = {}; regle_image = lambda t, format: (t.set_editor_property("srgb", False), t.set_editor_property("compression_settings", format), regle(t, address_x=unreal.TextureAddress.TA_WRAP, address_y=unreal.TextureAddress.TA_CLAMP, never_stream=True, flip_green_channel=False), actifs.save_loaded_asset(t))
     def importe(nom):
@@ -158,21 +167,21 @@ def cree_carte():
         if len(liste) > 1:                                             # le film : toutes ses images dans une seule texture
             textures[nom] = t = actif("T_Globe" + nom, unreal.Texture2DArray, unreal.Texture2DArrayFactory()); t.set_editor_property("source_textures", liste); regle_image(t, unreal.TextureCompressionSettings.TC_BC7 if "Nue" in nom else unreal.TextureCompressionSettings.TC_VECTOR_DISPLACEMENTMAP)
     m = actif("M_Globe", unreal.Material, unreal.MaterialFactoryNew()); dessin.delete_all_material_expressions(m); m.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_UNLIT); m.set_editor_property("two_sided", True)
-    noeud = lambda classe, y, x=-800: dessin.create_material_expression(m, classe, x, y); entrees = {"WP": noeud(unreal.MaterialExpressionWorldPosition, 0), "Oeil": noeud(unreal.MaterialExpressionCameraPositionWS, 80), "Soleil": outils["couleur"](noeud, "Soleil", 160, tuple(note["soleil"])), "Temps": noeud(unreal.MaterialExpressionTime, 300), "Vitesse": outils["nombre"](noeud, "Vitesse", 330, VITESSE), "Heure": outils["nombre"](noeud, "Heure", 345, depart(note) % 24), "Eclat": outils["nombre"](noeud, "Eclat", 360, ECLAT), **{k: outils["image"](noeud, t, 450 + 100 * i) for i, (k, t) in enumerate(textures.items())}}
+    noeud = lambda classe, y, x=-800: dessin.create_material_expression(m, classe, x, y); entrees = {"WP": noeud(unreal.MaterialExpressionWorldPosition, 0), "Oeil": noeud(unreal.MaterialExpressionCameraPositionWS, 80), "Soleil": outils["couleur"](noeud, "Soleil", 160, tuple(note["soleil"])), "Heure": outils["nombre"](noeud, "Heure", 345, depart(note) % 24), "Eclat": outils["nombre"](noeud, "Eclat", 360, ECLAT), **{k: outils["image"](noeud, t, 450 + 100 * i) for i, (k, t) in enumerate(textures.items())}}
     # 1 cm d'Unreal = 1 km. Unreal compte y vers la droite : on le retourne, sinon les continents sont vus dans un miroir
-    code = f"float3 y = float3(1., -1., 1.), d = normalize(WP - Oeil); float pixel = max(length(ddx(d)), length(ddy(d))), heure = fmod(Heure + Temps*Vitesse, {FILM * PAS}.); FGlobeFilm f; f.Temps = heure/{PAS}.; f.Images = {FILM}.; f.Duree = {PAS * 3600}.; FGlobeZone z; " + " ".join(f"z.{k} = float3({a}, {b}, {c});" for k, a, b, c in zip(("Centre", "Est", "Nord"), zone[::3], zone[1::3], zone[2::3])) + "\n" \
+    code = f"float3 y = float3(1., -1., 1.), d = normalize(WP - Oeil); float pixel = max(length(ddx(d)), length(ddy(d))), heure = Heure; FGlobeFilm f; f.Temps = heure/{PAS}.; f.Images = {FILM}.; f.Duree = {PAS * 3600}.; FGlobeZone z; " + " ".join(f"z.{k} = float3({a}, {b}, {c});" for k, a, b, c in zip(("Centre", "Est", "Nord"), zone[::3], zone[1::3], zone[2::3])) + "\n" \
            f"return Eclat*GlobeVue({', '.join(f'{k}, {k}Sampler' for k in IMAGES)}, f, z, Oeil*y, d*y, GlobeTourne(normalize(Soleil), heure), pixel).rgb;"
     c = outils["calcule"](noeud, code, unreal.CustomMaterialOutputType.CMOT_FLOAT3, 300, entrees, ["/Plugin/Nuages/Globe.ush"])
     if not dessin.connect_material_property(c, "", unreal.MaterialProperty.MP_EMISSIVE_COLOR): raise RuntimeError("globe non branche")
     dessin.recompile_material(m); actifs.save_loaded_asset(m); carte = DOSSIER + "/Globe"
     if actifs.does_asset_exist(carte): niveaux.load_level(carte); [acteurs.destroy_actor(a) for a in acteurs.get_all_level_actors()]
     else: niveaux.new_level(carte)
-    ciel = acteurs.spawn_actor_from_class(unreal.StaticMeshActor, unreal.Vector(0, 0, 0)); g = ciel.static_mesh_component; g.set_static_mesh(actifs.load_asset("/Engine/BasicShapes/Cube")); g.set_material(0, m); g.set_collision_enabled(unreal.CollisionEnabled.NO_COLLISION); regle(g, cast_shadow=False); ciel.set_actor_scale3d(unreal.Vector(4000, 4000, 4000))
+    ciel = acteurs.spawn_actor_from_class(unreal.StaticMeshActor, unreal.Vector(0, 0, 0)); g = ciel.static_mesh_component; g.set_static_mesh(actifs.load_asset("/Engine/BasicShapes/Cube")); g.set_material(0, m); g.set_collision_enabled(unreal.CollisionEnabled.NO_COLLISION); regle(g, cast_shadow=False); regle(ciel, tags=["Globe"]); ciel.set_actor_scale3d(unreal.Vector(4000, 4000, 4000))
     x, y, z = (15000 * v for v in zone[:3])      # en face de la zone detaillee
     ou = unreal.Vector(x, -y, z); acteurs.spawn_actor_from_class(unreal.PlayerStart, ou, unreal.MathLibrary.find_look_at_rotation(ou, unreal.Vector(0, 0, 0)))
     p = acteurs.spawn_actor_from_class(unreal.PostProcessVolume, unreal.Vector(0, 0, 0)); regle(p, unbound=True); r = p.get_editor_property("settings")
     for k in ("auto_exposure_min_brightness", "auto_exposure_max_brightness", "auto_exposure_bias"): regle(r, **{"override_" + k: True, k: 0.})      # lumiere fixe : le noir de l'espace ne doit pas eblouir la planete
-    regle(p, settings=r); regle(unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_editor_world().get_world_settings(), default_game_mode=unreal.NuagesJeu)
+    regle(p, settings=r); regle(unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_editor_world().get_world_settings(), default_game_mode=unreal.NuagesJeuGlobe)
     if not niveaux.save_current_level(): raise RuntimeError("carte non enregistree")
     unreal.log("GLOBE pret")
 
@@ -186,7 +195,7 @@ def main(args, ou):
     images("--neuf" in sys.argv, ou); carte = os.path.join(os.path.dirname(projet), "Content/Nuages/Globe.umap"); avant = os.path.getmtime(carte) if os.path.exists(carte) else 0
     os.environ["NUAGES_ICI"] = ICI; installe.lance("Creation de la carte Globe (Unreal s'ouvre puis se referme)", editeur, projet, f"-ExecutePythonScript={ICI}/globe.py", "-stdout", "-FullStdOutLogOutput", "-nosplash")
     if not os.path.exists(carte) or os.path.getmtime(carte) == avant: sys.exit("La carte n'a pas ete creee. Envoie-moi les lignes contenant « Python » ci-dessus.")
-    print("\n== Ouverture d'Unreal : appuie sur Play (Alt+P). ZQSD et souris pour voler, Echap pour quitter.", flush=True); subprocess.Popen([editeur, projet, "/Game/Nuages/Globe"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    print("\n== Ouverture d'Unreal : appuie sur Play (Alt+P). ZQSD et souris pour voler, E et A pour monter et descendre, Maj pour aller plus vite, Echap pour quitter.", flush=True); subprocess.Popen([editeur, projet, "/Game/Nuages/Globe"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
 
 
 if __name__ == "__main__" or "NUAGES_ICI" in os.environ:
