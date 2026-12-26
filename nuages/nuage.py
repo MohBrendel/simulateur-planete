@@ -50,6 +50,7 @@ REGLAGES = dict(
     LARGEUR           = 6400,  # m
     ETIRE             = 0,     #       mailles plus larges vers les bords, pour Unreal seulement : 0 toutes egales, 4 quatre fois plus larges au bord
     ETIRE_Z           = 0,     #       couches plus epaisses vers le haut, pour Unreal seulement : 0 toutes egales, 3 dix fois plus epaisses au plafond
+    PLAT              = 1,     #       mailles du centre plus larges que hautes, pour Unreal seulement : 8 dans un cyclone, dont l'air de la mer entre par une couche mince
     CREUX             = 0,     #       1 : la baisse de pression du vent compte dans la condensation (entonnoir des tornades). Carte graphique seulement
     FREIN             = .02,   #       coefficient de frottement au sol. Carte graphique seulement
     HAUTEUR           = 6000,  # m
@@ -172,7 +173,7 @@ def simule(bavard=True, **modifs):
     from scipy import fft
     c = SimpleNamespace(**{**REGLAGES, **modifs})
     lib = charge_c()
-    n = c.RESOLUTION; mailles = carte.largeurs(n, c.ETIRE); d = c.LARGEUR / mailles.sum(); x = (np.cumsum(mailles) - .5 * mailles) * d - c.LARGEUR / 2      # d : au centre, et a la verticale
+    n = c.RESOLUTION; mailles = carte.largeurs(n, c.ETIRE, c.PLAT); d = c.LARGEUR / mailles.sum(); x = (np.cumsum(mailles) - .5 * mailles) * d - c.LARGEUR / 2      # d : epaisseur de la couche du sol, et largeur des mailles du centre a PLAT pres
     if n % 16: sys.exit("RESOLUTION doit etre un multiple de 16.")
     nz = 4 * round(c.HAUTEUR / d / (np.sinh(c.ETIRE_Z) / c.ETIRE_Z if c.ETIRE_Z else 1) / 4); dz = carte.couches(nz, c.ETIRE_Z) * d
     f32 = lambda a: np.ascontiguousarray(a, np.float32)
@@ -217,7 +218,7 @@ def simule(bavard=True, **modifs):
         for a, champ, signe in ((Y, u, -1), (X, v, 1)):
             e = np.hypot(X - (mailles * d / 2 if champ is u else 0), Y - (mailles[:, None] * d / 2 if champ is v else 0)) / rayon
             champ[dedans] += (signe * c.PERTURBATION * a / rayon * np.exp(.5 * (1 - e**2)) * haut[:, None, None]).astype(np.float32)
-        th[dedans] += .3 * alea.uniform(-1, 1, (nz, n, n)).astype(np.float32) * (z < 1500)[:, None, None]
+    if c.PERTURBATION or c.MER is not None: th[dedans] += .3 * alea.uniform(-1, 1, (nz, n, n)).astype(np.float32) * (z < 1500)[:, None, None]
     coriolis = 2 * 7.292e-5 * np.sin(np.radians(c.LATITUDE)) * c.ECHELLE if c.MER is not None else 0.
 
     # Sol : zone chaude au centre, 30 % de cette chaleur ailleurs
@@ -291,10 +292,10 @@ def simule(bavard=True, **modifs):
     if ctx and (c.CARTE == 2 or not any(m in ctx.info["GL_RENDERER"] for m in ("llvmpipe", "softpipe"))):         # une carte simulee par le processeur serait plus lente que nuage.c
         nul = np.zeros((n, n), np.float32)
         gpu = carte.Carte(ctx, etat, (rf, rff, tv0, exf, pf, froid, eponge, u0, v0, th0 - t00, q0), (chaleur, vapeur, mouille, Ts, profond, capacite, nul) if jour else (chaleur, vapeur, plaine, nul, nul, nul + 1, nul), sol, nz, n, H,
-                          mer=c.MER is not None, etire=c.ETIRE, etire_z=c.ETIRE_Z, pression=c.CREUX, frein=c.FREIN, rayon=tuple(map(float, c.RAYONNEMENT)), rappel=1 / (3600 * c.RAPPEL) if c.RAPPEL else 0., chauffe=1., dx=d, t00=t00, force=c.PLUIE, seuil=c.SEUIL_PLUIE * 1e-3, echelle=c.ECHELLE, Tmer=0. if c.MER is None else c.MER + 273.15, diffus=0.)
+                          mer=c.MER is not None, etire=c.ETIRE, etire_z=c.ETIRE_Z, plat=c.PLAT, pression=c.CREUX, frein=c.FREIN, rayon=tuple(map(float, c.RAYONNEMENT)), rappel=1 / (3600 * c.RAPPEL) if c.RAPPEL else 0., chauffe=1., dx=d, t00=t00, force=c.PLUIE, seuil=c.SEUIL_PLUIE * 1e-3, echelle=c.ECHELLE, Tmer=0. if c.MER is None else c.MER + 273.15, diffus=0.)
         if bavard: print("Calcul sur la carte graphique :", ctx.info["GL_RENDERER"], flush=True)
     else: gpu = None
-    if c.ETIRE or c.SONDAGE: sys.exit("ETIRE et SONDAGE ne servent que pour Unreal : unreal/exporte.py.")
+    if c.ETIRE or c.SONDAGE or c.PLAT != 1: sys.exit("ETIRE, PLAT et SONDAGE ne servent que pour Unreal : unreal/exporte.py.")
     eau0, apport, tombe, neuf = eau(), 0., 0., 0.; lib.renouvelle.restype = ctypes.c_double
     charge, charge_avant = ctypes.c_double(0), 0.
     # Champs gardes pour la visite : nuage, pluie et glace (moitie de resolution), vent (quart)

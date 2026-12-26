@@ -12,4 +12,4 @@ int main(int c,char**v){ANuages a;a.Depart="bac";UTextureRenderTargetVolume x,y,
   float x=a.Bac[0].X;C.vient=false;a.Prise.X=500;a.Modele(&C);printf("GLISSE %g\n",a.Bac[0].X-x);C.gauche=false;assert(!a.Modele(&C));C.gauche=C.vient=true;a.Choisi=-1;a.Bac[0].X=x;a.Bac[0].Y+=300;assert(a.Modele(&C)&&a.Choisi==0);a.Bac[0].X=9000;a.Bac[0].Y=9000;C.gauche=false;a.Modele(&C);C.gauche=true;assert(!a.Modele(&C));
   a.Outil=7;a.Bac.Reset();C.curseur=false;assert(!a.Modele(&C)&&a.Bac.Num()==0);}
  puts("SCI");a.OuvreScience();for(int k:{9,1,13}){a.Science.Coupes=k;a.Tick(.1f);gMonde->t+=.1;}a.Science.Vecteurs=0;a.Science.Coupes=8;assert(a.Regard.bNuage);a.Science.bNuage=false;a.Tick(.1f);assert(!a.Regard.bNuage);a.OuvreScience();a.Tick(.1f);assert(a.Regard.bNuage);puts("SCIFIN");
- a.OuvreMenu();a.Tick(.1f);a.ChangeScene("cumulus");a.Tick(.1f);assert(!a.bTerre);a.ChangeScene("bac");a.Tick(.1f);assert(a.bTerre);a.EndPlay(EEndPlayReason::Quit);puts("FIN");}
+ a.OuvreMenu();a.Tick(.1f);a.ChangeScene("orage");a.Tick(.1f);assert(!a.bTerre);a.ChangeScene("bac");a.Tick(.1f);assert(a.bTerre);a.EndPlay(EEndPlayReason::Quit);puts("FIN");}

@@ -25,7 +25,7 @@ DECLARE_LOG_CATEGORY_EXTERN(LogNuages, Log, All);
 FString NuagesDonnees();
 
 // Meme ordre que dans Nuage.usf ; traduit.py --test le verifie
-enum class ENoyau : int32 { CONDENSE, ETAPE, DIVERGE, LISSE, DESCEND, MONTE, CORRIGE, ZERO, PLUIE, VITESSE, ECHANGES, FREINE, TOURNE, RENOUVELLE, DECALE, GLISSE, MOYENNE, AJOUTE, ZONES, BRASSE, MODELE, SAISON, FOND, MONTRE, BRUIT, SONDE, COUVRE, SUIT, DEPLACE, MELANGE, AXE, FIN, RECOLLE, PEAU, MESURE, RAFFINE, NOMBRE };
+enum class ENoyau : int32 { CONDENSE, ETAPE, DIVERGE, LISSE, DESCEND, MONTE, CORRIGE, ZERO, PLUIE, VITESSE, ECHANGES, FREINE, TOURNE, RENOUVELLE, DECALE, GLISSE, MOYENNE, AJOUTE, ZONES, BRASSE, MODELE, SAISON, FOND, MONTRE, BRUIT, SONDE, COUVRE, SUIT, DEPLACE, MELANGE, AXE, FIN, RECOLLE, PEAU, MESURE, NOMBRE };
 
 class FNuageCS : public FGlobalShader
 {
@@ -85,6 +85,7 @@ public:
 		SHADER_PARAMETER(FIntVector, p_sonde)
 		SHADER_PARAMETER(FVector3f, p_soleil)
 		SHADER_PARAMETER(float, p_etire)
+		SHADER_PARAMETER(float, p_plat)
 		SHADER_PARAMETER(float, p_etire_z)
 		SHADER_PARAMETER(float, p_creux)
 		SHADER_PARAMETER(float, p_frein)
@@ -269,7 +270,7 @@ public:
 /** Reglages d'une scene, dans l'ordre de FLOTTANTS dans exporte.py ; traduit.py --test le verifie. */
 struct FNuageScene
 {
-	float Dx, T00, Force, Seuil, Echelle, Tmer, Corio, Vmax, Fx, Fy, Base, Tuiles, Epaisseur, Relief, Opacite, Flou, Seuil_Vue, Bourgeons, Vent, Formation, Vitesse, Cx, Cy, Cz, Cap, Site, Haut, Azimut, Eclairs, Couvert, Vapeur, Etire, Etire_Z, Creux, Frein, Suivi, Fin, Rayon_Haut, Rayon_Bas, Rappel, Voile, Heure, Pose;
+	float Dx, T00, Force, Seuil, Echelle, Tmer, Corio, Vmax, Fx, Fy, Base, Tuiles, Epaisseur, Relief, Opacite, Flou, Seuil_Vue, Bourgeons, Vent, Formation, Vitesse, Cx, Cy, Cz, Cap, Site, Haut, Azimut, Eclairs, Couvert, Vapeur, Etire, Etire_Z, Creux, Frein, Suivi, Fin, Rayon_Haut, Rayon_Bas, Rappel, Voile, Heure, Pose, Plat;
 };
 
 /** Le bac a sable, prepare par le jeu pour la carte. Tableaux de N x N dans le repere du calcul (y inverse), sauf Relief, dans celui d'Unreal, pour le dessin. */
@@ -302,8 +303,7 @@ struct FNuageSimu
 	FTextureResource* ImageGlisse = nullptr;
 	FTextureResource* ImageBruit = nullptr;
 
-	/** bGabarit : seulement les mailles et leurs profils, sans l'etat ; il viendra d'une autre grille, par Reprend(). */
-	bool Charge(const FString& Dossier, const FString& Nom, bool bGabarit = false)
+	bool Charge(const FString& Dossier, const FString& Nom)
 	{
 		TArray<uint8> Fichier, Octets, Grain;
 		if (!FFileHelper::LoadFileToArray(Fichier, *FPaths::Combine(Dossier, Nom + TEXT(".bin"))) || Fichier.Num() < 12) return false;
@@ -328,25 +328,22 @@ struct FNuageSimu
 		if (!FFileHelper::LoadFileToArray(Grain, *FPaths::Combine(Dossier, TEXT("bruit.raw"))) || Grain.Num() != 16 * 97 * 97 * 97) return false;
 		Bruit0.SetNumUninitialized(4 * 97 * 97 * 97); FMemory::Memcpy(Bruit0.GetData(), Grain.GetData(), Grain.Num());
 		FMemory::Memzero(&Base, sizeof(Base)); Base.p_n = N; Base.p_nz = Nz; Base.p_o_sol = Niveaux[0].Sol; Base.p_vue = FVector3f(Scene.Seuil_Vue, Scene.Opacite / .15f, Scene.Voile > 0.f ? (Scene.Voile - Scene.Base) / Scene.Dx : 1e6f);      // shortcut: couches egales ; passer par couche() si une scene a etages les etire
-		 Base.p_repere = Heures.Repere = FVector2f(Scene.Fx, Scene.Fy); Base.p_etire = Scene.Etire; Base.p_etire_z = Scene.Etire_Z; Base.p_frein = Scene.Frein; Base.p_rayon = FVector2f(Scene.Rayon_Haut, Scene.Rayon_Bas); Base.p_rappel = Scene.Rappel; Base.p_suivi = Scene.Suivi;
+		 Base.p_repere = Heures.Repere = FVector2f(Scene.Fx, Scene.Fy); Base.p_etire = Scene.Etire; Base.p_plat = Scene.Plat; Base.p_etire_z = Scene.Etire_Z; Base.p_frein = Scene.Frein; Base.p_rayon = FVector2f(Scene.Rayon_Haut, Scene.Rayon_Bas); Base.p_rappel = Scene.Rappel; Base.p_suivi = Scene.Suivi;
 		Dx = Base.p_dx = Scene.Dx; Base.p_t00 = Scene.T00; Base.p_force = Scene.Force; Base.p_seuil = Scene.Seuil; Base.p_echelle = Scene.Echelle; Base.p_Tmer = Scene.Tmer; Corio = Scene.Corio; Vmax = Scene.Vmax;
-		return bBon && (bGabarit || Etat0.Num() == 7 * T);
+		return bBon && Etat0.Num() == 7 * T;
 	}
 
-	// Mailles plus larges vers les bords, comme largeurs() de carte.py. Position du centre de la maille I (m), largeur (en mailles du centre), et maille ou tombe une position
-	double Centre(double I) const { const double X = (I + .5) / N - .5, E = Scene.Etire; return (E > 0. ? FMath::Sinh(E * X) / E : X) * N * Dx; }
-	double Large(double I) const { return Scene.Etire > 0.f ? FMath::Cosh(Scene.Etire * ((I + .5) / N - .5)) : 1.; }
+	// Mailles plus larges vers les bords, comme largeurs() de carte.py. Position du centre de la maille I (m), largeur (en couches du sol), et maille ou tombe une position
+	double Centre(double I) const { const double X = (I + .5) / N - .5, E = Scene.Etire; return (E > 0. ? FMath::Sinh(E * X) / E : X) * N * Dx * Scene.Plat; }
+	double Large(double I) const { return Scene.Plat * (Scene.Etire > 0.f ? FMath::Cosh(Scene.Etire * ((I + .5) / N - .5)) : 1.); }
 	double Cote() const { return 2. * Centre(N - .5); }
-	int32 Trouve(double Metres) const { const double X = Metres / (N * Dx), E = Scene.Etire, Z = FMath::Abs(X) * E; return FMath::FloorToInt32(((E > 0. ? FMath::Sign(X) * FMath::Loge(Z + FMath::Sqrt(Z * Z + 1.)) / E : X) + .5) * N); }
+	int32 Trouve(double Metres) const { const double X = Metres / (N * Dx * Scene.Plat), E = Scene.Etire, Z = FMath::Abs(X) * E; return FMath::FloorToInt32(((E > 0. ? FMath::Sign(X) * FMath::Loge(Z + FMath::Sqrt(Z * Z + 1.)) / E : X) + .5) * N); }
 
 	// Couches plus epaisses vers le haut, comme couches() de carte.py. Hauteur du domaine (m), et couche ou tombe une altitude
 	double Hauteur() const { const double E = Scene.Etire_Z; return (E > 0. ? FMath::Sinh(E) / E : 1.) * Nz * Dx; }
 	int32 TrouveZ(double Metres) const { const double X = Metres / (Nz * Dx), E = Scene.Etire_Z, Z = X * E; return FMath::Max(FMath::FloorToInt32((E > 0. ? FMath::Loge(Z + FMath::Sqrt(Z * Z + 1.)) / E : X) * Nz), 0); }
 	double Altitude(double K) const { const double X = K / Nz, E = Scene.Etire_Z; return Scene.Base + (E > 0. ? FMath::Sinh(E * X) / E : X) * Nz * Dx; }
-	double Relais(double Dt) const { return FMath::Max(Mer ? 240. : Scene.Etire_Z > 0.f ? 8. : 25., 8. * Dt); }      // s : les bourgeons suivent l'air, puis repartent avant d'etre trop etires ; bien plus vite dans une tornade, bien moins dans un cyclone, ou c'est en s'etirant quatre minutes qu'ils dessinent ses spirales ; a dix minutes, vus de pres, ils cassaient en eclats. Jamais moins de huit pas : voir relais() dans Montre.ush
-
-	/** Meme nuage, autres mailles : l'etat, l'heure et les reglages d'une simulation en cours, au moment ou celle-ci prend la suite. */
-	void Reprend(TSharedPtr<FNuageSimu, ESPMode::ThreadSafe> V) { Heures = V->Lis(); Lointain = V->Lointain; Scene.Formation = V->Scene.Formation; Vieux = V; }
+	double Relais(double Dt) const { return FMath::Max(Mer && Scene.Creux > 0.f ? 240. : Scene.Etire_Z > 0.f ? 8. : 25., 8. * Dt); }      // s : les bourgeons suivent l'air, puis repartent avant d'etre trop etires ; bien plus vite dans une tornade, bien moins dans un cyclone, ou c'est en s'etirant quatre minutes qu'ils dessinent ses spirales ; a dix minutes, vus de pres, ils cassaient en eclats. Jamais moins de huit pas : voir relais() dans Montre.ush
 
 	/** Le bac a sable a change : pris en compte entre deux pas de temps. */
 	void Faconne(TSharedPtr<FNuageModele, ESPMode::ThreadSafe> M) { Modele = M; bVisuel = true; }
@@ -403,12 +400,11 @@ struct FNuageSimu
 		if (!Image) { Vu = G.ConvertToExternalTexture(Nuage); VuAir = G.ConvertToExternalTexture(Air); }      // un horizon lointain : c'est le domaine du milieu qui le dessine
 		if (R.Vers && R.VersLoin && R.Ecran.X > 1 && R.Ecran.Y > 1) Peint(G, R, Nuage, Air, Fine);
 		if (R.Science.Vers && R.Science.Ecran.X > 1 && R.Science.Ecran.Y > 1 && DerniereLoin) Coupe(G, R); else Mesures[0] = Mesures[1] = nullptr;
-		G.Execute(); Vieux.Reset();
+		G.Execute();
 	}
 
 private:
 	FReglages Base;
-	TSharedPtr<FNuageSimu, ESPMode::ThreadSafe> Vieux;      // la grille d'avant, jusqu'a ce que Prepare() l'ait reprise
 	float Ecart = 0.f, EcartVoulu = 0.f;      // degres deja ajoutes a l'air par la saison, et ceux qu'il faut
 	TRefCountPtr<FRDGPooledBuffer> Tampons[NB_TAMPONS];
 	TRefCountPtr<IPooledRenderTarget> Vues[2], Chemins[2], Peaux[2], Mesures[2], TextureBruit, Derniere, DerniereLoin, Vu, VuAir;      // Derniere : l'image complete d'avant, vue depuis Ancien, et ses distances
@@ -457,23 +453,6 @@ private:
 		if (Fait == Operations.Num()) { Swap(Tampons[ETAT], Tampons[ETAT_A]); Swap(Tampons[CHEMIN], Tampons[CHEMIN_B]); Swap(Tampons[FINE], Tampons[FINE_B]); Heure += Base.p_dt; }
 	}
 
-	/** Prend la suite de Vieux : l'air de reference, le sol et l'air passent sur les nouvelles mailles, tout le reste se recopie. */
-	void Herite(FRDGBuilder& G)
-	{
-		FNuageSimu& V = *Vieux; if (!V.Tampons[ETAT]) V.Prepare(G);
-		V.Calcule(G, 1e300);
-		for (int32 I : { POSES, RELIEF, MARQUES }) Tampons[I] = V.Tampons[I];
-		NbZones = V.NbZones; NbMarques = V.NbMarques; ReliefN = V.ReliefN; ReliefMax = V.ReliefMax; Vent = V.Vent; VentVoulu = V.VentVoulu; Vmax = V.Vmax; Heure = V.Heure; HeureSuivi = V.HeureSuivi; Orage = V.Orage; Saute = V.Saute; Ecart = V.Ecart; Tour = V.Tour; PartTour = V.PartTour; Base.p_repere = V.Base.p_repere; Base.p_Tmer = V.Base.p_Tmer;
-		{ FScopeLock Verrou(&Acces); const double Charge_ = V.Lis().Charge; Heures.Charge = Charge_; Heures.Avant = V.Heures.Apres; Heures.Apres = Heure; Heures.Cible = 0; }
-		for (int32 Quoi = 2; Quoi >= 0; --Quoi)      // 2 : l'air de reference d'abord, les deux autres s'en servent
-		{
-			const int32 Lequel = Quoi == 2 ? PROF : Quoi == 1 ? SURF : ETAT; auto Ouvre = [&G](const TRefCountPtr<FRDGPooledBuffer>& B) { return G.CreateUAV(G.RegisterExternalBuffer(B)); };
-			FReglages* P = G.AllocParameters<FReglages>(); *P = Base; P->p_couleur = Quoi; P->p_m = V.N; P->p_mz = V.Nz; P->p_a0 = V.Dx; P->p_saute = FVector2f(Ecart, FMath::Exp(.065f * Ecart));
-			P->b_s = Ouvre(Tampons[Lequel]); P->b_prof = Quoi == 2 ? P->b_s : Ouvre(Tampons[PROF]); P->b_phi = Ouvre(V.Tampons[PROF]); P->b_avant = Quoi == 2 ? P->b_phi : Ouvre(V.Tampons[Lequel]);
-			Lance(G, ENoyau::RAFFINE, P, FIntVector(FMath::DivideAndRoundUp(N, 8), FMath::DivideAndRoundUp(N, 8), FMath::DivideAndRoundUp(Nz, 4)));
-		}
-	}
-
 	/** Chocs entre gresil et cristaux, colonne par colonne : combien d'eclairs sont murs, et d'ou part le prochain. */
 	void LitCharge()
 	{
@@ -494,7 +473,7 @@ private:
 	{
 		const double Duree = Heure - HeureSuivi; if (Duree < 40.) return;
 		double M = 0., X = 0., Y = 0.;
-		if (Heure > .15 * Scene.Suivi || Scene.Formation <= 0.f) for (int32 I = 0; I < N * N; ++I)
+		if (Heure > .15 * Scene.Suivi || Scene.Formation < 0.f) for (int32 I = 0; I < N * N; ++I)
 		{
 			const double x = Centre(I % N), y = Centre(I / N), P = FMath::Square(double(Poids[I])) * Large(I % N) * Large(I / N) * FMath::Exp(-(FMath::Square(x - Orage.X) + FMath::Square(y - Orage.Y)) / (3.1 * FMath::Square(double(Scene.Suivi))));
 			M += P; X += P * x; Y += P * y;
@@ -542,7 +521,7 @@ private:
 			Tampons[Lequel] = G.ConvertToExternalBuffer(B);
 			return B;
 		};
-		const int32 T = 7 * N * N * Nz; Cree(ETAT, T, Vieux ? nullptr : &Etat0); Cree(ETAT_A, T, nullptr); Cree(ETAT_B, T, nullptr);
+		const int32 T = 7 * N * N * Nz; Cree(ETAT, T, &Etat0); Cree(ETAT_A, T, nullptr); Cree(ETAT_B, T, nullptr);
 		Cree(PROF, Prof0.Num(), &Prof0); Cree(NIV, Niv0.Num(), &Niv0); Cree(SURF, Surf0.Num(), &Surf0);
 		Cree(EAU, 2 * N * N * Nz, nullptr); Cree(PHI, TaillePression, nullptr); Cree(RHS, TaillePression, nullptr); TArray<float> Compte0; Compte0.SetNumZeroed(4 * N * N + (N / 8) * (N / 8)); for (int32 I = 4 * N * N; I < Compte0.Num(); ++I) Compte0[I] = 1e6f;      // au premier pas, on ne sait pas encore ou il pleut
 		Cree(COMPTE, Compte0.Num(), &Compte0); Cree(VMAX, 25, nullptr); Cree(CHEMIN, 6 * (N / 2) * (N / 2) * (Nz / 2), nullptr); Cree(CHEMIN_B, 6 * (N / 2) * (N / 2) * (Nz / 2), nullptr); Cree(POSES, 10, nullptr); Cree(RELIEF, 4, nullptr); Cree(MARQUES, 8, nullptr); Vent = VentVoulu = VentDonne();
@@ -552,14 +531,13 @@ private:
 		G.QueueBufferUpload(B, Bruit0.GetData(), 4ull * Bruit0.Num());
 		const FRDGTextureRef Bruit3D = Dessine(G, ENoyau::BRUIT, FIntVector(97), B); if (ImageBruit) Copie(G, Bruit3D, ImageBruit, FIntVector(97));
 		TextureBruit = G.ConvertToExternalTexture(Dessine(G, ENoyau::BRUIT, FIntVector(97), B, PF_R8G8B8A8));      // le dessin des nuages le lit des centaines de fois par pixel : deux fois plus leger, il tient mieux dans le cache
-		if (Vieux) Herite(G);
 		if (Scene.Fin > 0.f)                                              // la peau part de la grille
 		{
 			Cree(FINE, 27 * N * N * Nz, nullptr); Cree(FINE_B, 27 * N * N * Nz, nullptr);
 			Operations.Reset(); Ajoute(ENoyau::CONDENSE, ETAT); Peau(ETAT, true); for (const FOperation& O : Operations) Passe(G, O);
 			Swap(Tampons[FINE], Tampons[FINE_B]); Operations.Reset(); CoutTotal = 0.;
 		}
-		Montre(G, 0); Montre(G, 1); { FScopeLock Verrou(&Acces); if (Vieux || Scene.Formation <= 0.f) Retient(); }
+		Montre(G, 0); Montre(G, 1); { FScopeLock Verrou(&Acces); if (Scene.Formation <= 0.f) Retient(); }
 		for (TArray<float>* A : { &Etat0, &Prof0, &Surf0, &Bruit0 }) A->Empty();
 	}
 

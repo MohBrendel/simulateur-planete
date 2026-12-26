@@ -223,10 +223,6 @@ public:
 	bool bJournee = false;
 	float Heure = 14.f, JourAnnee = 196.f, Latitude = 45.f, DureeJour = 10.f, DureeSaison = 0.f;      // DureeJour : minutes reelles, a partir de 60 l'heure du nuage ; DureeSaison : jours, 0 la date ne bouge pas
 
-	/** Finesse du calcul, en % de celle de la scene. Affine() continue le meme nuage sur d'autres mailles. */
-	int32 Finesse = 100;
-	TArray<int32> Finesses;
-	void Affine(int32 Part);
 	float Allure = 0.f;                                 // secondes de meteo par seconde en ce moment : moins que Vitesse si la carte ne suit pas, negative si l'on revient en arriere
 	bool bRecule = false;                               // touche R
 	int32 EclairVoulu = -1;                                 // eclair a declencher, NuagesFoudre::EGenre

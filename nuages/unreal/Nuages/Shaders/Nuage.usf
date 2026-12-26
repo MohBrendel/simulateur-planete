@@ -35,7 +35,6 @@
 #define RECOLLE 32
 #define PEAU 33
 #define MESURE 34
-#define RAFFINE 35
 RWStructuredBuffer<float> b_s;
 RWStructuredBuffer<float> b_avant;
 RWStructuredBuffer<float> b_sortie;

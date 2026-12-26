@@ -146,7 +146,7 @@ namespace
 	FVector2f Mailles(const ANuages& N)
 	{
 		auto Serre = [](float E) { return E > 0.f ? FMath::Sinh(E * .5f) / (E * .5f) : 1.f; }; const float Ez = Valeur(N, TEXT("ETIRE_Z")), C = FMath::RoundToFloat(Valeur(N, TEXT("RESOLUTION"), 96.f) / 16.f) * 16.f;
-		const float Dx = Valeur(N, TEXT("LARGEUR"), 10.f) * 1000.f / C / Serre(Valeur(N, TEXT("ETIRE"))), Nz = Valeur(N, TEXT("HAUTEUR"), 10.f) * 1000.f / Dx / (Ez > 0.f ? FMath::Sinh(Ez) / Ez : 1.f);
+		const float Dx = Valeur(N, TEXT("LARGEUR"), 10.f) * 1000.f / C / Serre(Valeur(N, TEXT("ETIRE"))) / Valeur(N, TEXT("PLAT"), 1.f), Nz = Valeur(N, TEXT("HAUTEUR"), 10.f) * 1000.f / Dx / (Ez > 0.f ? FMath::Sinh(Ez) / Ez : 1.f);
 		return FVector2f(C * C * Nz * 1e-6f, Dx);
 	}
 
@@ -380,7 +380,6 @@ TSharedRef<SWidget> NuagesMenu(ANuages* Nuages)
 	auto Regle = [A](TFunction<void(ANuages&, float)> F) { return TFunction<void(float)>([A, F](float V) { if (A.IsValid()) F(*A, V); }); };
 	auto Lit = [A](TFunction<float(const ANuages&)> F) { return TFunction<float()>([A, F] { return A.IsValid() ? F(*A) : 0.f; }); };
 	auto Ecrit = [A](TFunction<FString(const ANuages&)> F) { return TFunction<FString()>([A, F] { return A.IsValid() ? F(*A) : FString(); }); };
-	static const int32 Parts[4] = { 100, 125, 150, 200 };
 	// A droite, un panneau a la fois ; recliquer sur son nom le ferme
 	const TSharedRef<SWidget> Onglets = Boutons(TEXT("Réglages"), { TEXT("Ciel"), TEXT("Science"), TEXT("Atelier"), TEXT("Bac à sable") }, [A](int32 I) { return A.IsValid() && A->Onglet == I; }, [A](int32 I) { if (A.IsValid()) A->Onglet = A->Onglet == I ? -1 : I; });
 	auto Page = [A](int32 I, TSharedRef<SWidget> Quoi) { return SNew(SBox).Visibility_Lambda([A, I] { return A.IsValid() && A->Onglet == I ? EVisibility::Visible : EVisibility::Collapsed; })[ Quoi ]; };
@@ -404,8 +403,6 @@ TSharedRef<SWidget> NuagesMenu(ANuages* Nuages)
 					+ SVerticalBox::Slot().AutoHeight()[ Curseur(TEXT("Son"), Ecrit([](const ANuages& N) { return FString::Printf(TEXT("%.0f %%"), N.Son * 100.f); }), Lit([](const ANuages& N) { return N.Son / 1.5f; }), Regle([](ANuages& N, float V) { N.Son = V * 1.5f; })) ]
 					+ SVerticalBox::Slot().AutoHeight()[ Curseur(TEXT("Tonnerre"), Ecrit([](const ANuages& N) { return FString::Printf(TEXT("%.0f %%"), N.SonTonnerre * 100.f); }), Lit([](const ANuages& N) { return N.SonTonnerre / 2.f; }), Regle([](ANuages& N, float V) { N.SonTonnerre = V * 2.f; })) ]
 					+ SVerticalBox::Slot().AutoHeight()[ Curseur(TEXT("Vent"), Ecrit([](const ANuages& N) { return FString::Printf(TEXT("%.0f %%"), N.SonVent * 100.f); }), Lit([](const ANuages& N) { return N.SonVent / 2.f; }), Regle([](ANuages& N, float V) { N.SonVent = V * 2.f; })) ]
-					+ SVerticalBox::Slot().AutoHeight()[ Curseur(TEXT("Netteté"), Ecrit([](const ANuages& N) { return FString::Printf(TEXT("%.0f %%"), N.Nettete * 100.f); }), Lit([](const ANuages& N) { return (N.Nettete - .3f) / .7f; }), Regle([](ANuages& N, float V) { N.RegleNettete(.3f + .7f * V); })) ]
-					+ SVerticalBox::Slot().AutoHeight()[ Boutons(TEXT("Finesse du calcul, sans recommencer le nuage"), { TEXT("Scène"), TEXT("× 1,25"), TEXT("× 1,5"), TEXT("× 2") }, [A](int32 I) { return A.IsValid() && A->Finesse == Parts[I]; }, [A](int32 I) { if (A.IsValid()) A->Affine(Parts[I]); }, [A](int32 I) { return A.IsValid() && A->Finesses.Contains(Parts[I]); }) ]
 					+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 20.f, 0.f, 0.f)
 					[
 						SNew(SHorizontalBox)

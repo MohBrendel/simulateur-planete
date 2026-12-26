@@ -4,7 +4,7 @@ import glob, hashlib, os, sys, zlib
 import numpy as np
 ICI = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, os.path.dirname(ICI))
 import carte, nuage
-from catalogue import COMMUN, COUCHES, SIMULEES
+from catalogue import COMMUN, MENU, SIMULEES
 
 
 class Pret(Exception): pass
@@ -43,7 +43,7 @@ def domes(n=96):
 
 
 # Reglages d'une scene, dans l'ordre ou Simu.h les lit
-FLOTTANTS = "dx t00 force seuil echelle Tmer corio vmax Fx Fy base tuiles epaisseur relief opacite flou seuil_vue bourgeons vent formation vitesse cx cy cz cap site haut azimut eclairs couvert vapeur etire etire_z creux frein suivi fin rayon_haut rayon_bas rappel voile heure pose".split()
+FLOTTANTS = "dx t00 force seuil echelle Tmer corio vmax Fx Fy base tuiles epaisseur relief opacite flou seuil_vue bourgeons vent formation vitesse cx cy cz cap site haut azimut eclairs couvert vapeur etire etire_z creux frein suivi fin rayon_haut rayon_bas rappel voile heure pose plat".split()
 DONNEES = os.path.join(ICI, "Nuages/Donnees")
 AVANCE, PRET = lambda part: None, 1.      # atelier.py y suit la formation du nuage, de 0 a 1 ; PRET : sa duree, en s
 
@@ -67,13 +67,13 @@ def vue(v, dx, fin=False, large=0., bas=0.):
 
 
 plancher = lambda c: float(c["SONDAGE"][0][0]) if c["SONDAGE"] else 0.      # altitude du bas du domaine
-fine = lambda c: c["MER"] is None      # la peau du nuage, deux fois plus fine que la grille. Essayee sur le cyclone : ses couches hautes font un kilometre, la peau y dessine des terrasses
+fine = lambda c: not c["CREUX"] or c["MER"] is None      # la peau du nuage, deux fois plus fine que la grille. Essayee sur le cyclone : ses couches hautes font un kilometre, la peau y dessine des terrasses
 
 
 def depart(cle, modele=carte.Carte, couches=16, **modifs):
     """L'etat de depart d'une scene simulee : nuage.py est arrete juste avant le premier pas de temps. Rend la Carte, les reglages et le vent du repere."""
     _, _, base, reglages, v = SIMULEES[cle]; c = {**nuage.REGLAGES, **(getattr(nuage, base.upper()) if base else {}), "RELIEF": 0, **reglages, "CARTE": 2, **modifs}
-    n = c["RESOLUTION"] = c["RESOLUTION"] if "RESOLUTION" in modifs else 16 * round(c["RESOLUTION"] * float(os.environ.get("FINESSE", 1)) / 16); d = c["LARGEUR"] / carte.largeurs(n, c["ETIRE"]).sum(); e = couches * d * carte.couches(16, c["ETIRE_Z"]).mean(); c["HAUTEUR"] = e * max(1, round(c["HAUTEUR"] / e))       # la multigrille va plus vite si la hauteur se divise bien par deux
+    n = c["RESOLUTION"] = c["RESOLUTION"] if "RESOLUTION" in modifs else 16 * round(c["RESOLUTION"] * float(os.environ.get("FINESSE", 1)) / 16); d = c["LARGEUR"] / carte.largeurs(n, c["ETIRE"], c["PLAT"]).sum(); e = couches * d * carte.couches(16, c["ETIRE_Z"]).mean(); c["HAUTEUR"] = e * max(1, round(c["HAUTEUR"] / e))       # la multigrille va plus vite si la hauteur se divise bien par deux
     if c["HEURE"] is not None: sys.exit(f"{cle} : le cycle du jour n'est pas encore dans Unreal.")
     vu = {}; terre = SIMULEES[cle][4].get("terre")
     class Copie(modele):
@@ -177,7 +177,7 @@ def lointain(cle, modele=carte.Carte, **modifs):
     """L'horizon lointain d'un orage : le meme air, sur 120 km et des mailles de 600 m, plus fines que celles des modeles de prevision. Le jeu le repete autour du domaine. Les memes bulles d'air chaud qu'au milieu y declenchent des orages, au hasard ; ce qu'elles deviennent, l'air en decide. Rend la Carte, les reglages, le vent du repere et la vue, ou rien si la scene n'est pas un orage."""
     v = {**COMMUN, **SIMULEES[cle][4]}; bulle = depart(cle)[1]["BULLE"]
     if not bulle or v["tuiles"] != 1 or v.get("terre"): return None
-    g, c, F = depart(cle, modele, couches=8, **{**dict(RESOLUTION=192, LARGEUR=120000, HAUTEUR=5000 * np.ceil(depart(cle)[1]["HAUTEUR"] / 5000), ETIRE=0, ETIRE_Z=0, BULLE=0), **modifs}); H = np.random.default_rng(zlib.crc32(cle.encode())); X = (np.arange(g.n) + .5 - .5 * g.n) * g.dx; z = (np.arange(g.nz) + .5) * g.dx; D = g.n * g.dx; s = np.array(g.etat.a if hasattr(g.etat, "a") else np.frombuffer(g.etat.read(), np.float32)).reshape(7, g.nz, g.n, g.n)
+    g, c, F = depart(cle, modele, couches=8, **{**dict(RESOLUTION=192, LARGEUR=120000, HAUTEUR=5000 * np.ceil(depart(cle)[1]["HAUTEUR"] / 5000), ETIRE=0, ETIRE_Z=0, PLAT=1, BULLE=0), **modifs}); H = np.random.default_rng(zlib.crc32(cle.encode())); X = (np.arange(g.n) + .5 - .5 * g.n) * g.dx; z = (np.arange(g.nz) + .5) * g.dx; D = g.n * g.dx; s = np.array(g.etat.a if hasattr(g.etat, "a") else np.frombuffer(g.etat.read(), np.float32)).reshape(7, g.nz, g.n, g.n)
     tour = lambda a: (a + .5 * D) % D - .5 * D; chaud = np.zeros_like(s[3]); tache = np.zeros((g.n, g.n))
     for ecart, petit, gros in ((60e3, 5000, 8000), (18e3, 1800, 4000)):      # quelques grosses, qui font les orages, et beaucoup de petites, qui font les nuages autour
         for x, y in H.uniform(-.5 * D, .5 * D, (round((D / ecart)**2), 2)): tache = np.maximum(tache, np.exp(-(tour(X - x)**2 + tour(X[:, None] - y)**2) / gros**2)); chaud = np.maximum(chaud, bulle * H.uniform(.5, 1.2) * np.cos(np.pi / 2 * np.minimum(np.sqrt((tour(X - x)**2 + tour(X[:, None] - y)**2) / H.uniform(petit, gros)**2 + ((z[:, None, None] - 1400) / 1400)**2), 1))**2)      # la bulle de nuage.py
@@ -198,19 +198,16 @@ def poste(g):
 
 def exporte_simulee(cle):
     """Avec une vraie carte graphique, le nuage est forme d'avance : la scene s'ouvre toute prete. Sinon Unreal le forme au lancement."""
-    v = SIMULEES[cle][4]; fin = lambda n: 16 * round(n / 16); ctx = carte.contexte(); vraie = ctx is not None and "llvmpipe" not in ctx.info["GL_RENDERER"]
+    v = {**COMMUN, **SIMULEES[cle][4]}; ctx = carte.contexte(); vraie = ctx is not None and "llvmpipe" not in ctx.info["GL_RENDERER"]
     if ctx: ctx.release()
     if not vraie: g, c, F = depart(cle)
     else:
-        g, c, F = mene(cle, 60 * v["formation"]); v = {**v, **poste(g)} if v.get("guette") else v; fige(g); v = {**v, "formation": 0, "decale": 0}
+        g, c, F = mene(cle, 60 * v["formation"]); v = {**v, **poste(g)} if v.get("guette") else v; fige(g); v = {**v, "formation": -(v["formation"] > 0), "decale": 0}      # -1 : deja forme, le domaine le suit tout de suite
     pose(cle, cle, g, c, F, v)
     if l := lointain(cle, **({"modele": type("Vraie", (carte.Carte,), {})} if vraie else {})):
         g2, c2, F2, v2 = l
         if vraie: forme(cle, g2, c2, F2, 60 * v2["formation"], suivi=0); fige(g2); v2["formation"] = 0
         pose(cle + ".loin", cle, g2, c2, F2, v2, False)
-    for part in (125, 150, 200):                                  # des mailles plus fines pour le meme nuage, que le jeu peut prendre en route : il en reprend l'etat, seuls les profils sont ecrits
-        a, b, _ = depart(cle, couches=8, RESOLUTION=fin(g.n * part / 100), HAUTEUR=c["HAUTEUR"])      # le meme plafond, a une demi-tranche pres
-        if a.n**2 * a.nz <= 8e6: a.etat.a = a.etat.a[:1]; pose(f"{cle}.{part}", cle, a, b, F, v)      # au-dela, une carte de 8 Go ne suit plus
 
 
 def fige(g):
@@ -223,7 +220,7 @@ def fige(g):
 def pose(nom, cle, g, c, F, v, fin=None):
     """Ecrit une Carte dans Nuages/Donnees. Un etat d'une seule valeur : rien que les mailles."""
     u, n, nz = g.u, g.n, g.nz; plein = g.etat.a.size > 1; mer = c["MER"] is not None; vent = np.abs(g.etat.a[:3 * g.N]).reshape(3 if plein else 1, -1)
-    r = dict({k: u[k] for k in ("dx", "t00", "force", "seuil", "echelle", "Tmer")}, corio=2 * 7.292e-5 * np.sin(np.radians(c["LATITUDE"])) * c["ECHELLE"] if mer else 0., vmax=vent.sum(0).max(), Fx=F[0], Fy=F[1], base=plancher(c), rayon_haut=u["rayon"][0], rayon_bas=u["rayon"][1], rappel=u["rappel"], eclairs=0. if c["SONDAGE"] else 1., couvert=.25, etire=c["ETIRE"], etire_z=c["ETIRE_Z"], creux=c["CREUX"], frein=c["FREIN"], **vue(v, u["dx"], fine(c) if fin is None else fin, c["LARGEUR"], plancher(c)))
+    r = dict({k: u[k] for k in ("dx", "t00", "force", "seuil", "echelle", "Tmer")}, corio=2 * 7.292e-5 * np.sin(np.radians(c["LATITUDE"])) * c["ECHELLE"] if mer else 0., vmax=vent.sum(0).max(), Fx=F[0], Fy=F[1], base=plancher(c), rayon_haut=u["rayon"][0], rayon_bas=u["rayon"][1], rappel=u["rappel"], eclairs=0. if c["SONDAGE"] else 1., couvert=.25, etire=c["ETIRE"], etire_z=c["ETIRE_Z"], plat=c["PLAT"], creux=c["CREUX"], frein=c["FREIN"], **vue(v, u["dx"] * c["PLAT"]**.5, fine(c) if fin is None else fin, c["LARGEUR"], plancher(c)))
     niv = np.array([[a[k] for k in ("m", "mz", "o_ici", "o_prof", "o_sol")] for a in g.niveaux], np.int32); bords = 0 if mer or not (c["VENT"] or c["CISAILLEMENT"]) else 2 if c["CISAILLEMENT"] else 1
     ecrit(nom, [0, n, nz, 2 if v.get("terre") else mer, bool(v.get("terre") or mer or c["PERTURBATION"] or c["CISAILLEMENT"]), bords, g.phi.a.size, len(niv)], r, [niv, np.array([a["h_max"] for a in g.niveaux]), decale(g.etat.a, (7, nz, n, n), v) if plein else g.etat.a, g.profils.a, g.niv.a, decale(g.surf.a, (7, n, n), v)])
 
@@ -237,12 +234,12 @@ def prudent(cle):
 def exporte_tout():
     """Toutes les scenes, le bruit et la liste du menu. Ne refait que ce qui a change."""
     sources = [os.path.join(d, f) for d in (ICI, os.path.dirname(ICI)) for f in ("exporte.py", "catalogue.py", "nuage.py", "nuage.c", "carte.py", "nuage.comp") if os.path.isfile(os.path.join(d, f))]; marque = os.path.join(DONNEES, "version.txt")
-    version = hashlib.sha1(b"".join(open(f, "rb").read() for f in sources)).hexdigest(); import atelier; miennes = atelier.lit(); cles = [*SIMULEES]; version += os.environ.get("FINESSE", "")
+    version = hashlib.sha1(b"".join(open(f, "rb").read() for f in sources)).hexdigest(); import atelier; miennes = atelier.lit(); cles = [*MENU, *miennes]; version += os.environ.get("FINESSE", "")
     fini = lambda: (atelier.scenes(DONNEES, [k for k in miennes if os.path.isfile(os.path.join(DONNEES, k + ".bin"))]), atelier.decrit(DONNEES, [k for k in cles if os.path.isfile(os.path.join(DONNEES, k + ".bin"))]))
     if os.path.isfile(marque) and open(marque).read() == version and all(os.path.isfile(os.path.join(DONNEES, k + ".bin")) for k in cles if k not in miennes): [prudent(k) for k in miennes if not os.path.isfile(os.path.join(DONNEES, k + ".bin"))]; fini(); return print("Scenes deja pretes.")
     b = bruit3d().astype(np.float32) / 255; b[..., 3] = domes(); os.makedirs(DONNEES, exist_ok=True); [os.remove(f) for f in glob.glob(DONNEES + "/*.bin")]; np.pad(b, ((0, 1),) * 3 + ((0, 0),), mode="wrap").astype(np.float32).tofile(os.path.join(DONNEES, "bruit.raw"))
     [exporte_simulee(k) if k not in miennes else prudent(k) for k in cles]
-    with open(os.path.join(DONNEES, "scenes.txt"), "w", encoding="utf-8-sig") as f: f.writelines(f"{k}|{g}|{SIMULEES[k][0]}|{SIMULEES[k][1]}\n" for g, d in (("Cumulus et orages", [k for k in SIMULEES if k not in COUCHES and k not in miennes]), ("Couches et voiles", COUCHES)) for k in d)
+    with open(os.path.join(DONNEES, "scenes.txt"), "w", encoding="utf-8-sig") as f: f.writelines(f"{k}|Scènes|{SIMULEES[k][0]}|{SIMULEES[k][1]}\n" for k in MENU)
     fini(); open(marque, "w").write(version)
 
 
