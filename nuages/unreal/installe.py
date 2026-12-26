@@ -76,16 +76,21 @@ def jeu(projet, ue):
     subprocess.Popen([lanceur[0]], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
 
 
-def main():
-    choix = [a for a in sys.argv[1:] if not a.startswith("--")]; maison = os.path.expanduser("~")
+def projet_et_moteur(choix):
+    maison = os.path.expanduser("~")
     projets = choix or [p for d in ("Documents/Unreal Projects", "Documents/UnrealProjects", "UnrealProjects", "Unreal Projects", "Documents") for p in glob.glob(f"{maison}/{d}/*/*.uproject")]
     if len(projets) != 1 or not os.path.isfile(projets[0]): sys.exit("Donne le chemin du projet : python3 unreal/installe.py \"chemin/Nuage.uproject\"" + "".join("\n  trouve : " + p for p in projets if os.path.isfile(p)))
     projet = os.path.abspath(projets[0]); ue = moteur(maison)
     if not ue: sys.exit("Unreal introuvable. Lance : UE=/chemin/du/moteur python3 unreal/installe.py   (le dossier qui contient Engine)")
+    if subprocess.run(["pgrep", "-x", "UnrealEditor"], capture_output=True).returncode == 0: sys.exit("Unreal est ouvert : enregistre, ferme-le, puis relance.")
+    return projet, ue
+
+
+def main():
+    projet, ue = projet_et_moteur([a for a in sys.argv[1:] if not a.startswith("--")])
     editeur = f"{ue}/Engine/Binaries/Linux/UnrealEditor"; print("Projet :", projet, "\nUnreal :", ue)
     cibles = glob.glob(os.path.join(os.path.dirname(projet), "Source/*Editor.Target.cs"))
     if not cibles: sys.exit("Ce projet n'a pas de code C++ : dans Unreal, Tools > New C++ Class, puis relance.")
-    if subprocess.run(["pgrep", "-x", "UnrealEditor"], capture_output=True).returncode == 0: sys.exit("Unreal est ouvert : enregistre, ferme-le, puis relance.")
 
     change(projet, lambda a: inscrit(a, ICI), "Plugin inscrit"); change(os.path.join(os.path.dirname(projet), "Config/DefaultEngine.ini"), sm5, "Niveau graphique SM5")
     print("\n== Scenes (la carte graphique forme les nuages d'avance : quelques minutes, une seule fois)", flush=True); import bruitages, exporte; bruitages.sons(); exporte.exporte_tout()
