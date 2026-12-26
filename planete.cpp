@@ -46,7 +46,8 @@ int main(int ac,char**av){rs=ac>1?atoi(av[1])*7919+17:17;int sd=rs&1023;const in
  PL.resize(np);for(auto&p:PL)p.c.resize(N);
  for(int i=0;i<N;i++){V q=P[i]+V{fb(P[i]*3,sd),fb(P[i]*3,sd+9),fb(P[i]*3,sd+18)}*.3;int b=0;for(int k=1;k<np;k++)if(dot(q,g[k])>dot(q,g[b]))b=k;own[i]=b;Cr&c=PL[b].c[i];D m=-9;for(int k=0;k<7;k++)m=max(m,cr0[k]-acos(min(1.,max(-1.,dot(P[i],cc[k])))));m+=.16*fb(P[i]*4,sd+30);
   if(m>0){c.cont=1;c.th=min(38.,26+m*150)+2.5*fb(P[i]*7,sd+40);c.depot(SOCLE,0,0);}else{c.th=7;c.age=min(160.,60+90*fb(P[i]*2,sd+50)+40);}}
- vector<V> hs(11);for(auto&p:hs)p=rdir();vector<float> choc(64*64,0);vector<int8_t> no(N);vector<float> dgr(N);D vmoy=0;
+ vector<V> hs(11);for(auto&p:hs)p=rdir();struct Pt{int k,p;V q;int t;bool nait;};vector<Pt> piste;vector<V> pan=hs;vector<int> ne;{const uint32_t g0=rs;rs^=0x5bd1e995;while(pan.size()<34)pan.push_back(rdir());for(size_t k=0;k<pan.size();k++)ne.push_back(rnd()*(T-4));rs=g0;} // 34 panaches fixes ; leur trace suit la plaque qui passe dessus
+ vector<float> choc(64*64,0);vector<int8_t> no(N);vector<float> dgr(N);D vmoy=0;
  for(int t=0;t<T;t++){
   int n=PL.size();
   // --- 1. Bilan des forces de chaque plaque : traction des plaques plongeantes, poussée des dorsales, frein du manteau, collision
@@ -81,7 +82,7 @@ int main(int ac,char**av){rs=ac>1?atoi(av[1])*7919+17:17;int sd=rs&1023;const in
     for(size_t q=0;q<f.size();q++){int i=f[q];if(no[i]>=0)continue;int o=pr[q]>>4,c=pr[q]&15;// un trou bordé de part et d'autre par la même plaque, ou par deux plaques qui ne s'écartent pas, est un arrondi de grille et non une dorsale
      bool ferme=c>=6;for(int e=0;e<4&&!ferme;e++){int a=VOI[i*8+e],b=VOI[i*8+e+4],pa=no[a],pb=no[b];if(pa<0||pb<0)continue;ferme=pa==pb||dot(cr(PL[pa].w,P[i])-cr(PL[pb].w,P[i]),P[a]-P[b])/len(P[a]-P[b])*RT/1e4<.4;}
      Cr nv;if(ferme){for(int e=0;e<8;e++){int j=VOI[i*8+e];if(no[j]==o){nv=PL[o].c[cell(PL[o].R.T(P[j]))];break;}}}if(nv.vide()){nv=Cr();nv.th=7;nv.age=0;}no[i]=o;PL[o].c[cell(PL[o].R.T(P[i]))]=nv;for(int e=0;e<8;e++)if(no[VOI[i*8+e]]<0)h.push_back(VOI[i*8+e]);}f.swap(h);}}
-  own=no;
+  own=no;for(size_t k=0;k<pan.size();k++)if(t>=ne[k]){const int q=own[cell(pan[k])];piste.push_back({(int)k,q,PL[q].R.T(pan[k]),t,t==ne[k]});}
   // lambeau d'océan coincé dans un continent (six voisins sur huit) : il est soudé au continent, comme dans une vraie suture
   for(int i=0;i<N;i++){Cr&c=PL[own[i]].c[cell(PL[own[i]].R.T(P[i]))];if(c.cont)continue;int m=0;const Cr*b=nullptr;for(int e=0;e<8;e++){int j=VOI[i*8+e];const Cr&v=PL[own[j]].c[cell(PL[own[j]].R.T(P[j]))];if(v.cont&&!v.vide()){m++;if(!b||v.th<b->th)b=&v;}}if(m>=6){Cr q=*b;c=q;}}
   // --- 3. Altitude (isostasie), érosion, dépôts selon le milieu
@@ -101,15 +102,16 @@ int main(int ac,char**av){rs=ac>1?atoi(av[1])*7919+17:17;int sd=rs&1023;const in
    else if(c.nl==0||t%4==0)c.depot(PELAG,t,.003*dt);
    for(auto&p:hs)if(dot(p,P[i])>cos(1.6*pas/RT)&&rnd()<.5){c.depot(BASALTE,t,.12*dt);if(!c.cont)c.th=min(16.,c.th+.5*dt);}}
   // --- 4. Soudure après une longue collision, et cassure des plaques trop grandes
-  for(int a=0;a<n&&a<64;a++)for(int b=a+1;b<n&&b<64;b++)if(PL[a].on&&PL[b].on&&choc[a*64+b]>1500){for(int i=0;i<N;i++){V q=PL[a].R*P[i];int j=cell(PL[b].R.T(q));if(PL[a].c[i].vide()&&own[cell(q)]==b&&!PL[b].c[j].vide())PL[a].c[i]=PL[b].c[j];}PL[b].on=false;PL[b].c.clear();for(auto&o:own)if(o==b)o=a;for(int k=0;k<64;k++){choc[min(k,b)*64+max(k,b)]=0;}}
+  for(int a=0;a<n&&a<64;a++)for(int b=a+1;b<n&&b<64;b++)if(PL[a].on&&PL[b].on&&choc[a*64+b]>1500){for(int i=0;i<N;i++){V q=PL[a].R*P[i];int j=cell(PL[b].R.T(q));if(PL[a].c[i].vide()&&own[cell(q)]==b&&!PL[b].c[j].vide())PL[a].c[i]=PL[b].c[j];}for(auto&s:piste)if(s.p==b){s.q=PL[a].R.T(PL[b].R*s.q);s.p=a;}PL[b].on=false;PL[b].c.clear();for(auto&o:own)if(o==b)o=a;for(int k=0;k<64;k++){choc[min(k,b)*64+max(k,b)]=0;}}
   int act=0,big=0;for(int p=0;p<n;p++)if(PL[p].on){act++;if(PL[p].aire>PL[big].aire||!PL[big].on)big=p;}
   // sept grandes plaques et une foule de petites (Bird 2003, Mallard 2016) : la cassure tombe rarement au milieu
   if(t<T-5&&((t%4==1&&PL[big].aire>.22*4*M_PI*RT*RT)||(t%4==3&&act<15))){int p=big;if(rnd()<.45){D u=0,q=rnd()*4*M_PI*RT*RT;for(int k=0;k<n;k++)if(PL[k].on){u+=PL[k].aire;if(u>q){p=k;break;}}}const D of=PL[p].aire>.2*4*M_PI*RT*RT?.12*rnd():.10+.34*rnd();V c0{0,0,0};for(int i=0;i<N;i++)if(own[i]==p){const Cr&c=PL[p].c[cell(PL[p].R.T(P[i]))];c0=c0+P[i]*(c.cont?3:1);}c0=nrm(c0);V ax=nrm(cr(c0,rdir()));int s2=rnd()*999;D prise=0;for(int i=0;i<N;i++)if(own[i]==p&&dot(P[i],ax)+.22*fb(P[i]*3,s2)>of)prise+=AIRE[i];if(prise>.004*4*M_PI*RT*RT&&PL.size()<120){PL.push_back(Pl());PL.back().c.resize(N);PL.back().R=PL[p].R;PL.back().w=PL[p].w+ax*.004;
    for(int i=0;i<N;i++){V q=PL[p].R*P[i];if(dot(q,ax)+.22*fb(q*3,s2)>of&&!PL[p].c[i].vide()){Cr c=PL[p].c[i];PL.back().c[i]=c;PL[p].c[i].th=0;}else if(!PL[p].c[i].vide()&&PL[p].c[i].cont&&dot(q,ax)+.22*fb(q*3,s2)>of-.05)PL[p].c[i].th*=.80;}
-   for(int i=0;i<N;i++)if(own[i]==p&&dot(P[i],ax)+.22*fb(P[i]*3,s2)>of)own[i]=PL.size()-1;}}
+   for(auto&s:piste)if(s.p==p){V q=PL[p].R*s.q;if(dot(q,ax)+.22*fb(q*3,s2)>of)s.p=PL.size()-1;}for(int i=0;i<N;i++)if(own[i]==p&&dot(P[i],ax)+.22*fb(P[i]*3,s2)>of)own[i]=PL.size()-1;}}
   if(t%25==24){D l=0,s=0,ao=0,no2=0;for(int i=0;i<N;i++){l+=(Z[i]>0)*AIRE[i];s+=AIRE[i];const Cr&c=PL[own[i]].c[cell(PL[own[i]].R.T(P[i]))];if(!c.cont){ao+=c.age*AIRE[i];no2+=AIRE[i];}}printf("%3.0f Ma  plaques %d  vitesse %.1f cm/an  terres %.0f %%  âge moyen océan %.0f Ma  océan %.0f %%  sommet %.0f m  mer %.0f\n",(t+1)*dt,act,vmoy,l/s*100,ao/no2,no2/s*100,*max_element(Z.begin(),Z.end()),mer);fflush(stdout);}
  }
  // Sorties : cartes 1440 x 720 et journal
  int w=1440,h=720;FILE*f=fopen("out/planete.bin","wb");vector<float> o(w*h*12);for(int y=0;y<h;y++)for(int x=0;x<w;x++){D lo=(x+.5)/w*2*M_PI-M_PI,la=M_PI/2-(y+.5)/h*M_PI;V p{cos(la)*cos(lo),cos(la)*sin(lo),sin(la)};p=nrm(p+V{fb(p*40,sd+60,4),fb(p*40,sd+70,4),fb(p*40,sd+80,4)}*(1.6*M_PI/2/K));int i=cell(p);const Pl&q=PL[own[i]];const Cr&c=q.c[cell(q.R.T(p))];float*r=&o[(y*w+x)*12];r[0]=Z[i];r[1]=c.cont?-1:c.age;r[2]=own[i];r[3]=c.th;r[4]=c.pli;r[5]=c.tp<0?-1:(T-1-c.tp)*dt;r[6]=c.nl;V E=nrm(cr(V{0,0,1},p)),Nn=cr(p,E),d=q.R*V{c.cx,c.cy,c.cz},v=cr(q.w,p)*(RT/1e4);r[7]=dot(d,E);r[8]=dot(d,Nn);int k=c.nl-1;while(k>0&&c.l[k].e<.04f)k--;r[9]=c.nl?c.l[k].k:PELAG;r[10]=dot(v,E);r[11]=dot(v,Nn);}fwrite(o.data(),4,o.size(),f);fclose(f);
+ f=fopen("out/panaches.bin","wb");for(auto&s:piste){const V a=PL[s.p].R*s.q;if(own[cell(a)]!=s.p)continue;const float g[6]={(float)a.x,(float)a.y,(float)a.z,(float)((T-1-s.t)*dt),(float)s.nait,(float)s.k};fwrite(g,4,6,f);}fclose(f); // traces encore visibles : position, âge (Ma), naissance du panache, numéro
  f=fopen("out/journal.csv","w");fprintf(f,"lat,lon,alt,epaisseur,pli_km,age_orogenese,dir,vitesse,journal\n");for(int i=0;i<N;i++){const Pl&q=PL[own[i]];const Cr&c=q.c[cell(q.R.T(P[i]))];if(!c.cont)continue;V d=q.R*V{c.cx,c.cy,c.cz},r=P[i],E=nrm(cr(V{0,0,1},r)),Nn=cr(r,E);
   fprintf(f,"%.2f,%.2f,%.0f,%.1f,%.1f,%.0f,%.0f,%.2f,",asin(r.z)*57.2958,atan2(r.y,r.x)*57.2958,Z[i],c.th,c.pli,c.tp<0?-1.:(T-1-c.tp)*dt,atan2(dot(d,E),dot(d,Nn))*57.2958,len(cr(q.w,r))*RT/1e4);for(int k=0;k<c.nl;k++)fprintf(f,"%s%s:%.0f:%.0f",k?"|":"",NDEP[c.l[k].k],(T-c.l[k].t0)*dt,c.l[k].e*1000);fprintf(f,"\n");}fclose(f);}

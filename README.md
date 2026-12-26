@@ -13,4 +13,4 @@ python3 nuages/unreal/installe.py           # les nuages dans Unreal (Unreal fer
 - **La planète** : les programmes de la racine. Mode d'emploi dans `LISEZMOI.md`, état du projet dans `REPRISE.md`.
 - **Les nuages** : le dossier `nuages/`, repris de `nuage-simulation` avec son historique. Mode d'emploi dans `nuages/README.md`.
 
-Limites : Unreal ne montre pas encore la planète entière, seulement des scènes de nuages. Une partie du relief écrit après le 26 décembre, 1 h 57 est encore à refaire (points chauds, vieilles chaînes, anciennes calottes). `plus-recent/meso.cpp` attend un fichier `out/structure.bin` que `terre.cpp` n'écrit pas encore.
+Limites : Unreal ne montre pas encore la planète entière, seulement des scènes de nuages. Les écarts avec la vraie Terre sont dans `REPRISE.md`.

@@ -1,6 +1,6 @@
 """Du niveau méso au massif : python3 point.py plaque i j -> out6/site.txt (couches, plis, failles, altitude, rivières, climat). Sans i j : propose des points."""
 import numpy as np,sys,csv,os
-N=sys.argv[1];f=open(f'out/meso_{N}.bin','rb');n,dx,la0,lo0=np.fromfile(f,'f4',4);n=int(n);h,lac,Q,pl,ro,ic,pq,cv,rc,ax,ay,am,ci,db,cra=np.fromfile(f,'f4').reshape(15,n,n);R=6371.;a0,o0=np.radians(la0),np.radians(lo0)
+N=sys.argv[1];f=open(f'out/meso_{N}.bin','rb');n,dx,la0,lo0=np.fromfile(f,'f4',4);n=int(n);h,lac,Q,pl,ro,ic,pq,cv,rc,ax,ay,am,ci,db,cra=np.fromfile(f,'f4').reshape(16,n,n)[:15];R=6371.;a0,o0=np.radians(la0),np.radians(lo0)
 def lieu(i,j):
     x,y=(i+.5-n/2)*dx,(n/2-j-.5)*dx;r=np.hypot(x,y)+1e-6;c=r/R;return np.arcsin(np.cos(c)*np.sin(a0)+y*np.sin(c)*np.cos(a0)/r),o0+np.arctan2(x*np.sin(c),r*np.cos(a0)*np.cos(c)-y*np.sin(a0)*np.sin(c))
 if len(sys.argv)<4:

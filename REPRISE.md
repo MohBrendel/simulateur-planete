@@ -35,23 +35,26 @@ Le volcan de la plaque 39 et le massif à faille viennent de l'ancienne planète
 Vue du cratère : `bash capture.sh 6 -300 380 90 -70 0 0 55 25 "Cratere" 34 -.3 cza=3000 tza=2705 brume=50000` (environ 7 minutes).
 
 ## Où en est la planète
-| | Vraie Terre | Tirage 8 | Tirage 7 |
-|---|---|---|---|
-| Terres émergées | 28,9 % | 29,0 % | 26,0 % |
-| Altitude moyenne | 817 m | 818 m | 745 m |
-| Sous 200 m | 29,1 % | 35,5 % | 34,2 % |
-| Au-dessus de 2 000 m | 10,3 % | 11,7 % | 9,9 % |
-| Dimension des côtes (20 à 320 km) | 1,143 | 1,167 | 1,143 |
-| Loi des îles (exposant) | 0,53 | 0,92 | 0,88 |
-| Écart d'altitude à 100 km | 241 m | 422 m | 368 m |
-| Alignement des chaînes | 0,385 | 0,328 | 0,344 |
+| | Vraie Terre | Tirage 8 | Tirage 7 | Tirage 8 à 1 h 57 |
+|---|---|---|---|---|
+| Terres émergées | 28,9 % | 29,3 % | 26,1 % | 29,0 % |
+| Altitude moyenne | 817 m | 808 m | 705 m | 818 m |
+| Sous 200 m | 29,1 % | 28,2 % | 29,5 % | 35,5 % |
+| Au-dessus de 2 000 m | 10,3 % | 11,5 % | 8,7 % | 11,7 % |
+| Au-dessus de 4 000 m | 2,8 % | 1,9 % | 0,6 % | 3,8 % |
+| Dimension des côtes (20 à 320 km) | 1,143 | 1,093 | 1,054 | 1,167 |
+| Îles de plus de 2 000 km² | 169 | 359 | 326 | |
+| Écart d'altitude à 100 km | 241 m | 317 m | 259 m | 422 m |
+| Alignement des chaînes | 0,385 | 0,534 | 0,515 | 0,328 |
+| Plus grand fleuve (m³/s) | 209 000 | 37 400 | 28 400 | 11 100 |
+| Bassins fermés | un cinquième | 20 % | 43 % | |
 
 ## À faire, dans l'ordre proposé
-1. Relief trop accidenté à 100 km (422 m contre 241).
-2. Trop de petites îles par rapport aux grandes.
-3. Fleuves trop petits : 11 000 m³/s au plus.
-4. Cuvettes intérieures remplies par la mer : en faire des lacs ou des déserts de sel.
-5. Brancher `meso.cpp` sur `out/terre.bin` : il lit encore `planete.bin`, donc ses côtes ne sont pas celles de la carte.
+1. Côtes encore un peu lisses (1,05 à 1,09 contre 1,143) et deux fois trop d'îles moyennes, surtout celles des arcs.
+2. Chaînes un peu trop parallèles ; relief de la planète 8 encore trop accidenté à 100 km (317 m contre 241).
+3. Bassins fermés trop nombreux sur la planète 7, fleuves encore petits.
+4. Dunes et buttes de karst : plus fines que 10 km, donc seulement marquées par la roche ; à dessiner aux étages fins.
+5. `meso N` suit la planète à 20 à 40 m près en altitude moyenne et à 94 à 98 % sur les côtes ; la version perdue faisait 2 à 5 m et 98 %.
 6. Ensuite seulement, les détails : neige du volcan liée au climat (mise à la main vers 2 500 m), fumerolles et soufre, ravines du niveau méso en peigne, bords de coulée anguleux de loin, vue au sol d'un front de glace.
 
 Les captures du volcan, des coulées et du glacier (massif 4) datent d'avant une correction de `scene.py` : les blocs y étaient calés sur le terrain d'un autre massif. Elles sont à refaire si on y revient.
