@@ -1,6 +1,6 @@
 """Carte d'une plaque : python3 meso_carte.py N [x0 y0 côté] -> fin/Plaque N.png ; avec un cadre (en mailles de 5 km), un détail agrandi."""
 import numpy as np,cv2,sys
-N=sys.argv[1];f=open(f'out/meso_{N}.bin','rb');n,dx,la0,lo0=np.fromfile(f,'f4',4);n=int(n);h,lac,Q,pl,ro,ic,pq,cv,rc,ax,ay,am,ci,db,cra=np.fromfile(f,'f4').reshape(15,n,n);E=1;cad=[int(v) for v in sys.argv[2:5]];n0=n;q0=Q*.45/3.156e7;x0=y0=0
+N=sys.argv[1];f=open(f'out/meso_{N}.bin','rb');n,dx,la0,lo0=np.fromfile(f,'f4',4);n=int(n);h,lac,Q,pl,ro,ic,pq,cv,rc,ax,ay,am,ci,db,cra=np.fromfile(f,'f4').reshape(16,n,n)[:15];E=1;cad=[int(v) for v in sys.argv[2:5]];n0=n;q0=Q*.45/3.156e7;x0=y0=0
 if cad:
     a,b,c=cad;x0,y0=a,b;s=np.s_[b:b+c,a:a+c];h,lac,Q,pl,ro,ic,pq,cv=[v[s] for v in(h,lac,Q,pl,ro,ic,pq,cv)];E=max(1,round(1500/c));n=c
 fl=lambda a,s:cv2.GaussianBlur(a,(0,0),s)
@@ -9,7 +9,7 @@ g=np.random.default_rng(4);up=lambda a,k=cv2.INTER_CUBIC:a if E==1 else cv2.resi
 terre=h>0;H=up(h.astype('f4'));T=up(terre.astype('f4'),cv2.INTER_LINEAR)>.5;H=np.where(T,np.maximum(H,1),np.minimum(H,-1))
 br=fl(g.normal(0,1,H.shape).astype('f4'),1.2*E);br/=br.std();b2=fl(g.normal(0,1,H.shape).astype('f4'),6*E);b2/=b2.std()
 # roche en surface, limites fondues ; pays sec plus clair et plus roux, pays humide plus sombre ; aucun végétal
-CR=np.array([(150,132,118),(196,190,172),(150,150,138),(184,146,104),(138,134,122),(168,150,122),(206,190,160),(120,116,110),(140,140,134),(92,86,82),(122,106,98),(92,102,90)],float)
+CR=np.array([(150,132,118),(196,190,172),(150,150,138),(184,146,104),(138,134,122),(168,150,122),(206,190,160),(120,116,110),(140,140,134),(92,86,82),(122,106,98),(92,102,90),(196,178,144),(226,222,210)],float)
 C=np.stack([up(fl(CR[ro.astype(int),k].astype('f4'),1.6)) for k in range(3)],-1);P=up(fl(pl.astype('f4'),3));sec=np.clip(1-P/.55,0,1)[...,None];hum=np.clip((P-.8)/1.6,0,1)[...,None]
 C=C*(1-.42*sec)+np.array([214,182,136])*.42*sec;C=C*(1-.20*hum);bas=np.clip(1-H/260,0,1)[...,None]*.40;C=C*(1-bas)+np.array([176,164,136])*bas
 C=C*(1+.05*br+.05*b2)[...,None];ha=np.clip((H-2600)/2200,0,1)[...,None];C=C*(1-.35*ha)+np.array([150,146,142])*.35*ha
