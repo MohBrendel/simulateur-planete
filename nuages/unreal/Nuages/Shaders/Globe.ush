@@ -22,10 +22,22 @@ float3 GlobeSoleil(float3 p, float3 s) {
   return exp(-GLOBE_RAYLEIGH*8.*GlobeChemin(GLOBE_R/8., h/8., c) - GLOBE_BRUME*1.11*1.2*GlobeChemin(GLOBE_R/1.2, h/1.2, c) - GLOBE_OZONE*15.*GlobeChemin(GLOBE_R/15., 0., c));
 }
 
-float3 GlobeNuages(Texture2D Nue, SamplerState NueS, float3 p, float lod) { return Texture2DSampleLevel(Nue, NueS, GlobeUV(normalize(p)), lod).rgb; }
+// Les images de la meteo, l'une apres l'autre. temps : en images ; images : leur nombre, le film boucle ; duree : secondes de meteo entre deux
+struct FGlobeFilm { float Temps, Images, Duree; };
+
+// Part de nuages de l'etage e au-dessus de n. Entre deux images, le vent porte la premiere en avant et la seconde en arriere : elles se rejoignent en route
+float GlobeNuage(Texture2DArray Nue, SamplerState NueS, FGlobeFilm f, float3 n, float3 vent, int e, float lod) {
+  float i = floor(f.Temps), t = f.Temps - i; float3 pas = vent*f.Duree/(GLOBE_R*1000.); i = fmod(i, f.Images);
+  return lerp(Texture2DArraySampleLevel(Nue, NueS, float3(GlobeUV(normalize(n - pas*t)), i), lod)[e], Texture2DArraySampleLevel(Nue, NueS, float3(GlobeUV(normalize(n + pas*(1. - t))), fmod(i + 1., f.Images)), lod)[e], t);
+}
+
+// Vent (m/s) de l'etage e : images rangees par etage, puis par heure
+float3 GlobeVent(Texture2DArray Vent, SamplerState VentS, FGlobeFilm f, float3 n, int e) {
+  float i = floor(f.Temps), t = f.Temps - i; i = fmod(i, f.Images); float2 uv = GlobeUV(n); return (lerp(Texture2DArraySampleLevel(Vent, VentS, float3(uv, i*3. + e), 0.).rgb, Texture2DArraySampleLevel(Vent, VentS, float3(uv, fmod(i + 1., f.Images)*3. + e), 0.).rgb, t) - 128./255.)*128.;
+}
 
 // o : l'oeil ; d : le regard ; s : vers le soleil ; pixel : angle d'un pixel. Rend la lumiere, et dans a la part cachee de ce qu'il y a derriere
-float4 GlobeVue(Texture2D Sol, SamplerState SolS, Texture2D Pente, SamplerState PenteS, Texture2D Nue, SamplerState NueS, float3 o, float3 d, float3 s, float pixel) {
+float4 GlobeVue(Texture2D Sol, SamplerState SolS, Texture2D Pente, SamplerState PenteS, Texture2DArray Nue, SamplerState NueS, Texture2DArray Vent, SamplerState VentS, FGlobeFilm film, float3 o, float3 d, float3 s, float pixel) {
   float2 air = GlobeCoupe(o, d, GLOBE_AIR), sol = GlobeCoupe(o, d, GLOBE_R); if (air.y < 0.) return 0.;
   bool touche = sol.x > 0.; float debut = max(air.x, 0.), fin = touche ? sol.x : air.y; float3 lumiere = 0., reste = 1.;
   // L'air, en 24 pas : le bleu vient de la, le rouge du couchant aussi
@@ -41,7 +53,7 @@ float4 GlobeVue(Texture2D Sol, SamplerState SolS, Texture2D Pente, SamplerState 
   float4 c = Texture2DSampleLevel(Sol, SolS, uv, lod); c.rgb *= c.rgb; float2 q = Texture2DSampleLevel(Pente, PenteS, uv, lod).rg*2. - 1.; q *= abs(q)*.5;
   float3 nr = normalize(n - 5.*(1. - c.a)*(q.x*est + q.y*nord));                               // pentes de 10 km en 10 km, grossies 5 fois : sinon rien ne se voit d'aussi loin
   float3 ombre = 1., tangente = s - haut*n; tangente /= max(length(tangente), 1e-3);
-  float3 u = 0.; for (int k = 0; k < 3; k++) u[k] = GlobeNuages(Nue, NueS, n + tangente*min(GLOBE_HAUT[k]/max(haut, .05), 60.)/GLOBE_R, lod)[k];
+  float3 u = 0., vent[3]; for (int k = 0; k < 3; k++) { vent[k] = GlobeVent(Vent, VentS, film, n, k); u[k] = GlobeNuage(Nue, NueS, film, n + tangente*min(GLOBE_HAUT[k]/max(haut, .05), 60.)/GLOBE_R, vent[k], k, lod); }
   float clair = (1. - .75*u.x)*(1. - .5*u.y)*(1. - .2*u.z); float3 ciel = .10*float3(.55, .75, 1.)*smoothstep(-.10, .35, haut), jour = GlobeSoleil(p, s);
   float3 fond = c.rgb*(jour*max(dot(nr, s), 0.)*smoothstep(-.03, .03, haut)*clair + ciel);
   if (c.a > 0. && haut > 0.) {                                                                 // reflet du soleil sur les vagues, vent de 7 m/s (Cox et Munk 1954)
@@ -49,8 +61,8 @@ float4 GlobeVue(Texture2D Sol, SamplerState SolS, Texture2D Pente, SamplerState 
     fond += c.a*jour*clair*min(GLOBE_PI*F*dd/(4.*max(vue, .05)), 8.);
   }
   for (int e = 0; e < 3; e++) {                                                                // chaque etage a son altitude : ils glissent l'un devant l'autre quand on bouge
-    float3 w = (o + d*GlobeCoupe(o, d, GLOBE_R + GLOBE_HAUT[e]).x); float3 nw = normalize(w); float a = GlobeNuages(Nue, NueS, w, lod)[e], muw = dot(nw, s);
-    float relief = a - GlobeNuages(Nue, NueS, nw + tangente*max(18., sol.x*pixel*2.)/GLOBE_R, lod)[e];                    // le bord tourne vers le soleil est plus clair
+    float3 w = (o + d*GlobeCoupe(o, d, GLOBE_R + GLOBE_HAUT[e]).x); float3 nw = normalize(w); float a = GlobeNuage(Nue, NueS, film, nw, vent[e], e, lod), muw = dot(nw, s);
+    float relief = a - GlobeNuage(Nue, NueS, film, nw + tangente*max(18., sol.x*pixel*2.)/GLOBE_R, vent[e], e, lod);                    // le bord tourne vers le soleil est plus clair
     // Un ciel a moitie couvert l'est par des nuages minces : ils cachent moins que leur part. Avec a*a, la planete renvoie a peu pres ce que compte planete.c (ALBEDO)
     float cache = saturate(GLOBE_CACHE[e]*a*a*(1. + .35*(1. - vue)/max(vue, .25)));
     float3 eclat = .78*GlobeSoleil(w, s)*(.12*smoothstep(-.12, .1, muw) + .88*max(muw, 0.))*clamp(1. + .9*relief, .55, 1.35)*lerp(1., .86, a*(e < 2)) + .8*ciel;
@@ -58,3 +70,6 @@ float4 GlobeVue(Texture2D Sol, SamplerState SolS, Texture2D Pente, SamplerState 
   }
   return float4(lumiere + reste*fond, 1.);
 }
+
+// Vue par quelqu'un qui ne tourne pas avec la planete : elle tourne sous ses yeux, le soleil ne bouge pas. heure : heures ecoulees
+float3 GlobeTourne(float3 v, float heure) { float c, s; sincos(heure*GLOBE_PI/12., s, c); return float3(c*v.x + s*v.y, c*v.y - s*v.x, v.z); }
