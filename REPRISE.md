@@ -38,21 +38,21 @@ Vue du cratère : `bash capture.sh 6 -300 380 90 -70 0 0 55 25 "Cratere" 34 -.3 
 | | Vraie Terre | Tirage 8 | Tirage 8 à 1 h 57 |
 |---|---|---|---|
 | Terres émergées | 28,9 % | 29,3 % | 29,0 % |
-| Altitude moyenne | 817 m | 844 m | 818 m |
+| Altitude moyenne | 817 m | 821 m | 818 m |
 | Sous 200 m | 29,1 % | 27,8 % | 35,5 % |
-| Au-dessus de 2 000 m | 10,3 % | 12,4 % | 11,7 % |
-| Au-dessus de 4 000 m | 2,8 % | 2,3 % | 3,8 % |
-| Dimension des côtes (20 à 320 km) | 1,143 | 1,074 | 1,167 |
-| Loi des îles (exposant) | 0,53 | 1,17 | 0,92 |
-| Écart d'altitude à 100 km | 241 m | 325 m | 422 m |
-| Alignement des chaînes | 0,385 | 0,523 | 0,328 |
+| Au-dessus de 2 000 m | 10,3 % | 11,7 % | 11,7 % |
+| Au-dessus de 4 000 m | 2,8 % | 2,0 % | 3,8 % |
+| Dimension des côtes (20 à 320 km) | 1,143 | 1,073 | 1,167 |
+| Loi des îles (exposant) | 0,53 | 1,16 | 0,92 |
+| Écart d'altitude à 100 km | 241 m | 316 m | 422 m |
+| Alignement des chaînes | 0,385 | 0,533 | 0,328 |
 
 ## À faire, dans l'ordre proposé
-1. Côtes devenues trop lisses (1,074 contre 1,143) et trop de petites îles.
-2. Relief encore trop accidenté à 100 km (325 m contre 241).
-3. Fleuves trop petits : 12 500 m³/s au plus (Amazone : 209 000).
+1. Côtes devenues trop lisses (1,073 contre 1,143) et trop de petites îles.
+2. Relief encore trop accidenté à 100 km (316 m contre 241).
+3. Fleuves trop petits : 13 100 m³/s au plus (Amazone : 209 000).
 4. Dunes et buttes de karst : plus fines que 10 km, donc seulement marquées par la roche ; à dessiner aux étages fins.
-5. `meso N` suit la planète à 20 à 40 m près en altitude moyenne et à 92 à 98 % sur les côtes ; la version perdue faisait 2 à 5 m et 98 %.
+5. `meso N` suit la planète à 20 à 40 m près en altitude moyenne et à 94 à 98 % sur les côtes ; la version perdue faisait 2 à 5 m et 98 %.
 6. Ensuite seulement, les détails : neige du volcan liée au climat (mise à la main vers 2 500 m), fumerolles et soufre, ravines du niveau méso en peigne, bords de coulée anguleux de loin, vue au sol d'un front de glace.
 
 Les captures du volcan, des coulées et du glacier (massif 4) datent d'avant une correction de `scene.py` : les blocs y étaient calés sur le terrain d'un autre massif. Elles sont à refaire si on y revient.

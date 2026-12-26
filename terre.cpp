@@ -107,6 +107,8 @@ int main(){montre();grilles();const int PW=1440,PH=720,NC=12;VF PL(PW*(size_t)PH
   for(int c=0;c<N;c++)AB[c]=br(P[c],60,.46f,3,131);AB=etire(AB,[&](int c){return sD[c]<0?A[c]:nrm(cr(P[c],BO[sD[c]].n));},10,8,[&](int c){return co[c]<.5f;});}
  printf("plis et cassures (%.0f s)\n",montre());fflush(stdout);
  // ---- 4. Relief de départ
+ // force des chocs, fondue sur 70 km : sans cela la chaîne s'arrête net là où une autre limite devient la plus proche
+ VF CS(N),CB(N),AS(N);for(int c=0;c<N;c++)if(sF[c]>=0){const Bo&b=BO[sF[c]];(b.cp&&b.cq?(des[c]?CS:CB):AS)[c]=FO[c]*(b.cq&&!b.cp?0:1);}flou(CS,70);flou(CB,70);flou(AS,70);
  VF h(N),PM(N);
  #pragma omp parallel for
  for(int c=0;c<N;c++){const V3 p=P[c];const Bo*f=sF[c]<0?nullptr:&BO[sF[c]];const F d=dF[c],se=FO[c];F z;
@@ -120,8 +122,8 @@ int main(){montre();grilles();const int PW=1440,PH=720,NC=12;VF PL(PW*(size_t)PH
    if(f&&des[c]){z=mix(z,-3400.f,.5f*se*sm(600,150,d))+se*(1950+900*br(p,170,.6f,3,165))*expf(-powf((d-185)/48,2));}
   }else{ // CONTINENT : épaisseur de croûte, bombements lents, puis chaînes
    F m=Z0[c]/1000,j=OR[c];z=(m<0?210*m:240*m+190*m*m*(.25f+.75f*max(j,sm(1,4,m))))+130*sm(120,420,BC[c]);z+=290*br(p,3400,.9f,4,181);
-   if(f){F w=se*(f->cq?0:1)*expf(-powf(max(0.f,fabsf(d-235)-55)/(110+60*se),2));z=max(z,z*.3f+2900*w);}
-   F plat=0;if(f&&f->cp&&f->cq){const F t=d+45*br(p,480,.7f,4,215),W=120+60*min(f->cv,6.f);if(des[c]){const F fin=sm(W+130,W,t);z=max(z,mix(z,se*(3000*sm(0,85,t)+1300*expf(-powf((t-75)/38,2))+900*expf(-powf((t-W)/45,2))),fin));plat=se*sm(90,150,t)*sm(W-20,W-90,t);}else z=min(z,mix(z,250.f,.8f*se*sm(330,90,t)));} // large si le choc est rapide
+   if(f){F w=AS[c]*expf(-powf(max(0.f,fabsf(d-235)-55)/(110+60*se),2));z=max(z,z*.3f+2900*w);}
+   F plat=0;if(f){const F t=d+45*br(p,480,.7f,4,215),W=120+60*min(f->cv,6.f);{const F fin=sm(W+130,W,t);z=max(z,mix(z,CS[c]*(3000*sm(0,85,t)+1300*expf(-powf((t-75)/38,2))+900*expf(-powf((t-W)/45,2))),fin));plat=CS[c]*sm(90,150,t)*sm(W-20,W-90,t);}z=min(z,mix(z,max(250.f,.8f*CS[c]*z),.8f*CB[c]*sm(330,90,t)));} // large si le choc est rapide
    F force=(1-.8f*plat)*max({j*sm(.5f,6,PI[c]),f?se*sm(560,140,d)*(des[c]?1:.35f):0,.8f*DE[c],.14f*sm(1,10,PI[c])}),zz=max(0.f,z);
    z+=(50+.10f*zz)*force*(.60f*R1[c]+.38f*R2[c]+1.1f*br(p,120,.6f,5,217))+45*force*max(0.f,R1[c]);
    {const F u=VX[c]*(1-j)*sm(1.5f,7,PI[c]);z+=u*(260+170*R1[c]);} // vieille suture : une chaîne usée (Oural, Appalaches)               // rides parallèles
