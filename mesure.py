@@ -51,4 +51,4 @@ if __name__=='__main__':
     for q in sys.argv[1:] or ['planete']:
         if q=='terre':z,t=terre_reelle();mesure(z,'Terre réelle',t)
         elif q=='planete':mesure(planete(),'planète 45 km')
-        else:z=np.fromfile(q,'f4');h=int(round((len(z)/2)**.5));mesure(z.reshape(h,2*h),q)
+        else:mesure(np.fromfile(q,'f4',2160*4320).reshape(2160,4320),q)
