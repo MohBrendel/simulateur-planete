@@ -11,7 +11,7 @@ ICI = os.path.dirname(os.path.abspath(__file__)); sys.path[:0] = [ICI, os.path.d
 import carte, exporte, traduit
 from catalogue import SIMULEES
 relais = lambda g, dt: max(240. if g.u["Tmer"] and g.vraie else 8. if g.etire_z else 25., 8. * dt)      # s, comme dans Simu.h
-DOSSIER = os.path.join(ICI, "apercu")
+DOSSIER, SOL = os.path.join(ICI, "apercu"), (.09, .075, .055)      # la couleur du sol, une terre nue
 
 
 def vers_soleil(haut, azimut): h, a = np.radians([haut, azimut]); return np.array([np.cos(h) * np.cos(a), np.cos(h) * np.sin(a), np.sin(h)])      # repere d'Unreal : y vers la droite
@@ -98,7 +98,7 @@ class Rendu:
         o = self.c.texture((L, H), 4, dtype="f4"); o.bind_to_image(0, read=False, write=True); [t.use(i) for i, t in enumerate(self.tex)]; self.p.run((L + 7) // 8, (H + 7) // 8); self.c.finish(); q = np.frombuffer(o.read(), np.float32).reshape(H, L, 4)
         if brut: return q
         y = np.linspace(1, -1, H)[:, None] * H / L * np.tan(np.radians(champ / 2)); z = np.sin(np.arctan(y) + np.radians(site)); f = np.where(z > 0, 1 - np.clip(z, 0, 1), 0)[..., None]**3
-        fond = np.where(z[..., None] > 0, np.array([.05, .13, .42]) + f * np.array([.30, .34, .25]), np.array([.05, .07, .035])) * np.ones((H, L, 1)); x = q[..., :3] + fond * (1 - q[..., 3:]); l = np.sort((x @ [.21, .72, .07]).ravel()); x *= min(.18 * 2**1.6 / np.exp(np.log(l[int(.6 * l.size):int(.97 * l.size)]).mean()), 1.32 / (.25 * np.dot(v["CoulHaut"], [.21, .72, .07]) + .13))      # l'exposition de scene.py : reglee sur les hautes lumieres
+        fond = np.where(z[..., None] > 0, np.array([.05, .13, .42]) + f * np.array([.30, .34, .25]), np.array(SOL)) * np.ones((H, L, 1)); x = q[..., :3] + fond * (1 - q[..., 3:]); l = np.sort((x @ [.21, .72, .07]).ravel()); x *= min(.18 * 2**1.6 / np.exp(np.log(l[int(.6 * l.size):int(.97 * l.size)]).mean()), 1.32 / (.25 * np.dot(v["CoulHaut"], [.21, .72, .07]) + .13))      # l'exposition de scene.py : reglee sur les hautes lumieres
         x = x * (2.51 * x + .03) / (x * (2.43 * x + .59) + .14); return (np.clip(x, 0, 1)**(1 / 2.2) * 255).astype(np.uint8)
 
 

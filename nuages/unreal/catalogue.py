@@ -37,12 +37,12 @@ SIMULEES = {   # cle : (titre, phrase, preréglage de nuage.py, reglages, vue)
     "orage": ("Cumulonimbus", "Une tour, une enclume, la foudre et la grêle", "orage",
               dict(LARGEUR=54000, RESOLUTION=192, ETIRE=4, HAUTEUR=13700, BULLE=2, RAYON_CHAUD=9000, CHALEUR_SOL=200, EVAPORATION_SOL=120, CISAILLEMENT=7), dict(vitesse=15, camera=(-3000, -27000, 500), regard=(86, 12), soleil=(26, 215))),
     "supercellule": ("Supercellule", "L'orage entier tourne sur lui-même", "supercellule", dict(LARGEUR=54000, RESOLUTION=160, ETIRE=6, ETIRE_Z=2.5, CREUX=1, FREIN=.01, ASSECHE=1, HUMIDITE_ALTITUDE=25), dict(vitesse=20, suivi=2500, camera=(-6000, -31000, 500), regard=(80, 13), soleil=(16, 205))),
-    "tornade": ("Tornade", "Le tourbillon se resserre, la pression chute et le nuage descend", "tornade",      # mailles de 20 m au coeur. Le tourbillon se noue d'abord sur des mailles de 30 m (ebauche) : a 20 m des le depart, la trompe tarde. Air humide : base basse. Frottement de Roberts et Xue 2017
+    "tornade": ("Tornade", "Le tourbillon se resserre, la pression chute et le nuage descend", "tornade",      # mailles de 20 m au coeur. Air humide : base basse. Frottement de Roberts et Xue 2017
                 dict(RESOLUTION=144, ETIRE=6, ETIRE_Z=3, CREUX=1, FREIN=.01, CISAILLEMENT=10, CHALEUR_SOL=40, EVAPORATION_SOL=100, HUMIDITE_SOL=83),
                 dict(vitesse=5, suivi=1000, camera=(-1500, -500, 70), regard=(18, 12), soleil=(18, 150), bourgeons=.7)),
     "cyclone": ("Cyclone", "Un air qui tourne à peine, sur une mer chaude : des orages naissent, s'enroulent en murs, et l'œil s'ouvre", "cyclone",      # reduit deux fois. Des couches de 280 m pres de la mer, par ou l'air entre, et des mailles de 1,5 km presque egales partout : plus larges au bord, aucun orage n'y nait et le cyclone reste un seul mur
                 dict(LARGEUR=320000, RESOLUTION=192, PLAT=5.5, ETIRE=1.5, ETIRE_Z=2, HAUTEUR=21000, ECHELLE=2, PERTURBATION=20, TOURBILLON=160, STABILITE=3.7, HUMIDITE_ALTITUDE=85, CREUX=1),
-                dict(vapeur=0.3, vitesse=120, camera=(-150000, 0, 80000), regard=(0, -27), soleil=(34, 130), bourgeons=2.2, relief=.7)),
+                dict(vapeur=0.3, vitesse=120, camera=(-130000, 0, 125000), regard=(0, -45), soleil=(34, 130), bourgeons=2.2, relief=.7, seuil=.001)),
     "mer_chaude": ("Mer chaude", "Une mer à 30 °C sous un alizé : aucune tempête au départ, des cumulus puis des averses et des tours montent d'eux-mêmes", "cyclone",
                    dict(LARGEUR=48000, RESOLUTION=192, PLAT=1.5, ETIRE_Z=2, HAUTEUR=17000, ECHELLE=3, VENT=7, PERTURBATION=0, HUMIDITE_ALTITUDE=80, SEUIL_PLUIE=1),
                    dict(vapeur=.15, tuiles=0, vitesse=20, camera=(-16000, 0, 300), regard=(0, 13), soleil=(38, 130), bourgeons=.6)),
