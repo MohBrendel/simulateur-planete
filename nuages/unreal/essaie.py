@@ -7,19 +7,19 @@ ICI = os.path.dirname(os.path.abspath(__file__)); RACINE = os.path.dirname(ICI);
 def lance(nom, *commande, **env):
     t = time.time(); r = subprocess.run(commande, cwd=RACINE, capture_output=True, text=True, errors="replace", env={**os.environ, **env}); print(f"{'bon ' if not r.returncode else 'RATE'} {nom:28} {time.time() - t:4.0f} s", flush=True)
     if r.returncode: lignes = (r.stdout + r.stderr).splitlines(); print("\n".join(x[:300] for x in [x for x in lignes if "error" in x][:12] or lignes[-12:]))
-    avis = [x for x in r.stderr.splitlines() if re.search(r"Source/Nuages/\w+\.\w+:\d+:\d+: warning", x)]; print(*avis, sep="\n", end="\n" if avis else ""); return not r.returncode and not avis
+    avis = [x for x in r.stderr.splitlines() if re.search(r"Source/\w+/\w+\.\w+:\d+:\d+: warning", x)]; print(*avis, sep="\n", end="\n" if avis else ""); return not r.returncode and not avis
 
 
 def moteur():
     """Compile le C++ du plugin, sans un avertissement, puis le fait tourner."""
     d = tempfile.mkdtemp(); bon = True
-    for f in os.listdir(f"{ICI}/Nuages/Source/Nuages"):       # un fichier par « include » d'Unreal, qui renvoie au faux moteur
-        for i in re.findall(r'#include "([\w/.]+)"', open(f"{ICI}/Nuages/Source/Nuages/{f}", encoding="utf-8").read()):
-            if not os.path.isfile(f"{ICI}/Nuages/Source/Nuages/{i}"): os.makedirs(os.path.dirname(f"{d}/{i}"), exist_ok=True); open(f"{d}/{i}", "w").write('#include "Faux.h"\n')
+    for f in [f"{m}/{f}" for m in ("Nuages", "NuagesVisite") for f in os.listdir(f"{ICI}/Nuages/Source/{m}")]:       # un fichier par « include » d'Unreal, qui renvoie au faux moteur
+        for i in re.findall(r'#include "([\w/.]+)"', open(f"{ICI}/Nuages/Source/{f}", encoding="utf-8").read()):
+            if not os.path.isfile(os.path.join(ICI, "Nuages/Source", os.path.dirname(f), i)): os.makedirs(os.path.dirname(f"{d}/{i}"), exist_ok=True); open(f"{d}/{i}", "w").write('#include "Faux.h"\n')
     options = ["-std=c++20", "-O1", "-Wall", "-Wextra", "-Wshadow", "-Wno-unused-parameter", f"-I{d}", f"-I{ESSAIS}", f'-DRACINE="{ICI}"', f'-DDOSSIER="{d}"', "-lz"]
-    for nom, editeur in (("essai", 1), ("essai", 0), ("bac", 1), ("foudre", 1), ("suite", 1), ("globe", 1)): bon &= lance(f"compile {nom}{'' if editeur else ' (jeu)'}", "g++", f"{ESSAIS}/{nom}.cpp", "-o", f"{d}/{nom}{editeur}", f"-DWITH_EDITOR={editeur}", *options)
+    for nom, editeur in (("essai", 1), ("essai", 0), ("bac", 1), ("foudre", 1), ("suite", 1), ("globe", 1), ("terrain", 1)): bon &= lance(f"compile {nom}{'' if editeur else ' (jeu)'}", "g++", f"{ESSAIS}/{nom}.cpp", "-o", f"{d}/{nom}{editeur}", f"-DWITH_EDITOR={editeur}", *options)
     if not bon: return False
-    return all([lance("memes calculs que carte.py", sys.executable, ESSAIS + "/compare.py", ESSAI=d + "/essai1")] + [lance(n, f"{d}/{n}1", d + "/bac.bin") for n in ("globe", "suite", "bac", "foudre")])      # la comparaison d'abord : les autres modifient le bac a sable enregistre
+    return all([lance("memes calculs que carte.py", sys.executable, ESSAIS + "/compare.py", ESSAI=d + "/essai1")] + [lance(n, f"{d}/{n}1", d + "/bac.bin") for n in ("terrain", "globe", "suite", "bac", "foudre")])      # la comparaison d'abord : les autres modifient le bac a sable enregistre
 
 
 if __name__ == "__main__":

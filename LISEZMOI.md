@@ -43,6 +43,9 @@ Textures dessinées, pour Calcaire :
 Couleur : sRGB. Normale : format DirectX. ORH : rouge = ombre des creux, vert = rugosité, bleu = hauteur.
 Taille réelle : Calcaire et Grain 6,4 m ; Marne 4 m ; Éboulis 3,2 m. Grain est un gris neutre, à teinter.
 
+### Visiter toute la planète
+`python3 nuages/unreal/visite.py`, après `nuages/unreal/installe.py` : de l'espace jusqu'au sol, partout. Voir `nuages/README.md`.
+
 ## 4. Le calcul
 `Calcul/` : programmes C++ sans dépendance.
 `bash compile.sh` (ou `g++ -O3 -march=native -fopenmp -std=c++20 -fno-math-errno -ffp-contract=off fichier.cpp -o programme`). Ne pas remettre `-ffast-math` : les arrondis changent alors à chaque retouche du code, et l'érosion déplace les montagnes. Sous Visual Studio : `/fp:precise`.

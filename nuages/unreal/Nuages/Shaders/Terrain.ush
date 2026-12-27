@@ -1,0 +1,27 @@
+// Le grain du sol, plus fin que le maillage : p en metres sur la face, modulo 1024 (Sol.h), donc un bruit qui se repete tous les 1024 m pour ne pas montrer de couture.
+#pragma once
+
+float TerrainAlea(int2 c, int n)
+{
+	uint2 u = uint2(c & (n - 1));
+	uint h = u.x*0x27d4eb2du ^ u.y*0x165667b1u;
+	h ^= h >> 15;
+	h *= 0x85ebca6bu;
+	h ^= h >> 13;
+	return float(h & 0xffffu)/65535.;
+}
+
+/** De -1 a 1 ; n : mailles sur 1024 m, une puissance de deux. */
+float TerrainGrain(float2 p, int n)
+{
+	float2 q = p*(float(n)/1024.), i = floor(q), f = q - i;
+	int2 c = int2(i);
+	f = f*f*(3. - 2.*f);
+	return 2.*lerp(lerp(TerrainAlea(c, n), TerrainAlea(c + int2(1, 0), n), f.x), lerp(TerrainAlea(c + int2(0, 1), n), TerrainAlea(c + int2(1, 1), n), f.x), f.y) - 1.;
+}
+
+float3 TerrainCouleur(float3 c, float2 p, float loin)      // loin : distance a l'oeil, metres
+{
+	float g = .16*TerrainGrain(p, 8192)*exp(-loin/25.) + .14*TerrainGrain(p + 311., 1024)*exp(-loin/250.) + .10*TerrainGrain(p + 97., 128)*exp(-loin/2500.);
+	return pow(max(c, 0.), 2.2)*.65*(1. + g);
+}

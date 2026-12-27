@@ -1,0 +1,67 @@
+// Le sol pose dans Unreal, avec un faux moteur : repere, sens des triangles, chargement en vol, marche. Sur une petite planete inventee : sol.bin n'est pas dans le depot.
+#include "Faux.h"
+#include <chrono>
+#include <future>
+// Ce que Faux.h a de trop simple pour ce fichier : de vraies matrices, des composants qui retiennent leurs points, un acteur qui sait ou il est
+struct FMatrixV { FVector L[4]; FMatrixV(FVector a, FVector b, FVector c, FVector d) : L{ a, b, c, d } {} }; struct FTransformV { FMatrixV M; explicit FTransformV(FMatrixV m) : M(m) {} FVector Applique(FVector v) const { return M.L[0] * v.X + M.L[1] * v.Y + M.L[2] * v.Z + M.L[3]; } };
+struct FColorV { uint8 R, G, B, A; FColorV(int r, int g, int b, int a = 255) : R(uint8(r)), G(uint8(g)), B(uint8(b)), A(uint8(a)) {} static const FColorV Red, White; }; inline const FColorV FColorV::Red(255, 0, 0), FColorV::White(255, 255, 255);
+struct FProcMeshTangent {}; struct UEngineV { void AddOnScreenDebugMessage(int, float, FColorV, FString s) { puts(*s); } }; static UEngineV* GEngineV = new UEngineV;
+template<class T> struct TArrayV : std::vector<T> { void Reserve(int32 n) { this->reserve(n); } void Add(const T& x) { this->push_back(x); } void Append(const T* p, int32 n) { this->insert(this->end(), p, p + n); } int32 Num() const { return int32(this->size()); } };
+struct FPlatformTime { static double Seconds() { return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(); } };
+template<class T> struct TFutureV { std::shared_ptr<std::future<T>> f; T v; bool IsReady() const { return f->wait_for(std::chrono::seconds(0)) == std::future_status::ready; } void Wait() const { f->wait(); } const T& Get() { v = f->get(); return v; } };
+template<class F> auto AsyncV(EAsyncExecution, F f) { using T = decltype(f()); return TFutureV<T>{ std::make_shared<std::future<T>>(std::async(std::launch::async, f)), T() }; }
+struct UProceduralMeshComponent : USceneComponent
+{
+	static inline int nb = 0; FTransformV t{ FMatrixV({}, {}, {}, {}) }; TArrayV<FVector> P; UProceduralMeshComponent() { ++nb; } void SetCollisionEnabled(ECollisionEnabled::Type) {} void SetCastShadow(bool) {} void SetVisibility(bool) {} void SetRelativeTransform(FTransformV x) { t = x; }
+	void CreateMeshSection(int32 s, const TArrayV<FVector>& p, const TArrayV<int32>&, const TArrayV<FVector>& n, const TArrayV<FVector2D>& u, const TArrayV<FColorV>& c, const TArrayV<FProcMeshTangent>&, bool) { assert(p.Num() == n.Num() && p.Num() == u.Num() && p.Num() == c.Num()); if (!s) P = p; }
+	void SetMaterial(int32, UMaterialInterface*) {} void RegisterComponent() {} void DestroyComponent() { --nb; delete this; }
+};
+struct APlayerCameraManagerV { FVector ou; FVector GetCameraLocation() const { return ou; } }; static APlayerCameraManagerV Cam; struct UGameplayStaticsV { static APlayerCameraManagerV* GetPlayerCameraManager(void*, int) { return &Cam; } };
+struct ADefaultPawnV : ADefaultPawn { FVector ou; void SetActorLocation(FVector v) { ou = v; } FVector GetActorLocation() const { return ou; } };
+#define FMatrix FMatrixV
+#define FTransform FTransformV
+#define FColor FColorV
+#define GEngine GEngineV
+#define TArray TArrayV
+#define TFuture TFutureV
+#define Async AsyncV
+#define APlayerCameraManager APlayerCameraManagerV
+#define UGameplayStatics UGameplayStaticsV
+#define ADefaultPawn ADefaultPawnV
+#define NUAGESVISITE_API
+#undef IMPLEMENT_MODULE
+#define IMPLEMENT_MODULE(a, b)
+#define private public
+#include "../Nuages/Source/NuagesVisite/Terrain.cpp"
+#undef private
+#include "../Nuages/Source/Nuages/Sol.cpp"
+FString NuagesDonnees() { return DOSSIER; }
+
+static void Planete_()      // 1000 m d'altitude partout au nord de l'equateur, 100 m de fond au sud
+{
+	FILE* f = fopen(DOSSIER "/sol.bin", "wb"); const int32 t[4] = { 8192, 4096, 2048, 1024 }; fwrite("SOL1", 1, 4, f); fwrite(t, 4, 4, f); const size_t N = 8192u * 4096u, n = N / 16; std::vector<int16_t> h(N, 2000); std::fill(h.begin() + N / 2, h.end(), int16_t(-200)); fwrite(h.data(), 2, N, f);
+	std::vector<uint8_t> z(N, 0); for (int k = 0; k < 5; ++k) fwrite(z.data(), 1, N, f); std::vector<uint8_t> c(n, 15); fwrite(c.data(), 1, n, f); c.assign(n, 100); fwrite(c.data(), 1, n, f); c.assign(n, 5); fwrite(c.data(), 1, n, f); z.assign(N / 4 * 3, 128); fwrite(z.data(), 1, z.size(), f); std::vector<float> v(360 * 720 * 4, .5f); fwrite(v.data(), 4, v.size(), f); fclose(f);
+}
+
+int main()
+{
+	Planete_(); const Terrain& Sol = NuagesLeSol(); assert(Sol.C.L);
+	// Le repere : l'est est en X, le nord en -Y ; la pose des morceaux rend le meme point que le calcul direct
+	const D3 A = Unite(D3{ .6, .5, .4 }); const FAxes Ax(A); const D3 P = Unite(A + D3{ .001, .002, -.001 }) * (R + 800.); const FVector V = Monde(Ax, P); assert(Long(Planete(Ax, V) - P) < 1e-6 && std::fabs(Dot(Ax.Haut, Ax.Est)) < 1e-12 && Ax.Sud.z < 0.);
+	const D3 Ce = Unite(A + D3{ .0005, 0., 0. }) * R, D = P - Ce; const FVector W = Place(Ax, Ce).Applique(FVector(D.x, -D.y, D.z) * 100.); assert((W - V).Size() < 1e-3); const FTransform T = Place(Ax, Ce); assert(FVector::DotProduct(FVector::CrossProduct(T.M.L[0], T.M.L[1]), T.M.L[2]) > .999);      // rotation, pas un miroir
+	// Unreal voit de face un triangle dont (P1 - P2) ^ (P0 - P2) sort du sol
+	{ const auto M = Prepare({ 2, 9, 100, 300 }); int faux = 0; for (int32 i = 0; i < 64 * 64 * 6; i += 3) { const FVector a = M->P[M->T[i]], b = M->P[M->T[i + 1]], c = M->P[M->T[i + 2]]; faux += FVector::DotProduct(FVector::CrossProduct(b - c, a - c), M->N[M->T[i]]) <= 0.; } assert(!faux); }
+	// Le vol : on descend tout droit, puis on marche au sol ; les morceaux suivent et ne s'accumulent pas
+	ANuagesVisiteur J; ANuagesTerrain S; S.BeginPlay(); J.Vole(0., FVector(0., 0., 0.), 0., 0., 1.);
+	for (int i = 0; i < 2600; ++i)
+	{
+		J.Vole(1 / 60., i < 2000 ? FVector(0., 0., -1.) : FVector(1., 0., 0.), i < 2000 ? 0. : .2, 0., i < 2000 ? 1. : 4.); Cam.ou = J.GetActorLocation(); if (i % 4 == 0) S.Tick(1 / 60.f); assert(Cam.ou.Size() < 1e10);
+		if (i > 2100) assert(std::fabs(J.Hauteur) < .01);
+	}
+	do { S.Tick(1 / 60.f); for (auto& c : S.Chantiers) c.Travail.Wait(); } while (!S.Chantiers.empty());      // le temps que tout arrive
+	int vus = 0, fond = 0; double sol = 0., mieux = 1e30; for (auto& p : S.Poses) if (p.second.bVisible) { ++vus; fond = std::max(fond, p.first.n); const auto* C = p.second.Maille; if (p.first.n > 15) for (int32 k = 0; k < 65 * 65; ++k) { const FVector q = C->t.Applique(C->P[k]); const double d = std::hypot(q.X - Cam.ou.X, q.Y - Cam.ou.Y); if (d < mieux) { mieux = d; sol = q.Z; } } }
+	printf("au sol : %d morceaux montres, etage %d ; pied a %.2f m du sol\n", vus, fond, (Cam.ou.Z - sol) / 100. - OEIL); fflush(stdout); assert(vus > 150 && vus < 1500 && fond >= 17 && std::fabs((Cam.ou.Z - sol) / 100. - OEIL) < .5);
+	const int32 avant = UProceduralMeshComponent::nb; J.Ou = Unite(J.Ou) * (R + 3e6); J.Vole(0., FVector(0., 0., 0.), 0., 0., 1.); Cam.ou = J.GetActorLocation(); for (int i = 0; i < 700; ++i) { S.Tick(1 / 60.f); for (auto& c : S.Chantiers) c.Travail.Wait(); }
+	printf("en memoire : %d au sol, %d apres etre remonte\n", avant, UProceduralMeshComponent::nb); assert(avant < 2500 && UProceduralMeshComponent::nb < 300);      // ce qui ne sert plus est rendu
+	const double T0 = J.Site; J.Vole(1 / 60., FVector(), 90., 200., 1.); assert(J.Site == 89. && T0 < 89.); S.EndPlay(EEndPlayReason::Quit); remove(DOSSIER "/sol.bin"); puts("Tout est bon.");
+}
