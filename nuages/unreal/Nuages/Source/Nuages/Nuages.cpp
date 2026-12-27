@@ -132,20 +132,11 @@ void ANuages::ChangeScene(const FString& Cle)
 	}
 	if (TSharedPtr<FNuageSimu, ESPMode::ThreadSafe> L = MakeShared<FNuageSimu, ESPMode::ThreadSafe>(); FPaths::FileExists(FPaths::Combine(NuagesDonnees(), Cle + TEXT(".loin.bin"))) && L->Charge(NuagesDonnees(), Cle + TEXT(".loin"))) S->Lointain = L;
 	Simu = S; Regard = FNuageRegard(); Installe();
-	const FNuageScene& R = S->Scene; Finesse = 100; Finesses = { 100 }; for (int32 Part : { 125, 150, 200 }) if (FPaths::FileExists(FPaths::Combine(NuagesDonnees(), FString::Printf(TEXT("%s.%d.bin"), *Cle, Part)))) Finesses.Add(Part);
+	const FNuageScene& R = S->Scene;
 	HautSoleil = R.Haut; CapSoleil = R.Azimut; Vitesse = Allure = R.Vitesse; bRecule = false; EclairVoulu = Suite = -1; Coeur = FVector3f::ZeroVector; Etage = FVector2f(0.f, 0.f); VitesseVol = FMath::Max(120.f, .04f * FMath::Sqrt(R.Cx * R.Cx + R.Cy * R.Cy)); bPlace = true; Science.Altitude = R.Base + .3f * S->Hauteur(); Science.Position = 0.f;
 	if (R.Heure > 0.f) { bJournee = true; Heure = R.Heure; JourAnnee = 196.f; Latitude = 45.f; DureeJour = 60.f; DureeSaison = 0.f; } else if (bSuivait) bJournee = false;      // une scene qui suit sa journee : le soleil du 16 juillet, a l'heure du nuage
 	RemetAtelier(); bTerre = S->bTerre; if (bTerre) LitBac(); if (UGameViewportClient* Ecran = GetWorld()->GetGameViewport()) Ecran->SetHideCursorDuringCapture(!bTerre);
 	Horloge = ChargeVue = 0.; Trajet = Porte = PorteVu = VentSenti = FVector::ZeroVector; Elan = S->Scene.Pose > 0.f ? FVector(-S->Scene.Fx, S->Scene.Fy, 0.) : FVector::ZeroVector; Reserve = Mouille = SolBlanc = 0.f; Eclair = FNuageEclair(); Prepare.Reset(); if (Moteur) Moteur->Tait();
-}
-
-/** Continue le meme nuage sur des mailles plus fines ou plus larges. Part : une valeur de Finesses. */
-void ANuages::Affine(int32 Part)
-{
-	if (!Simu || Part == Finesse || Simu->Lis().bArret) return;
-	TSharedPtr<FNuageSimu, ESPMode::ThreadSafe> S = MakeShared<FNuageSimu, ESPMode::ThreadSafe>();
-	if (!S->Charge(NuagesDonnees(), Part == 100 ? Depart : FString::Printf(TEXT("%s.%d"), *Depart, Part), true)) { UE_LOG(LogNuages, Error, TEXT("Mailles illisibles : %s, %d %%"), *Depart, Part); return; }
-	S->Reprend(Simu); Simu = S; Finesse = Part; Installe(); bBacChange = bTerre; DernierBac = -1.;      // le relief se redessine sur les nouvelles mailles
 }
 
 /** Accorde les images, les materiaux et la boite aux mailles de Simu. */
@@ -181,7 +172,7 @@ void ANuages::Va(int32 Ou)
 	FVector De = Joueur->GetActorLocation() / 100. - C; De.Z = 0.; De = De.Size() > 1. ? De.GetSafeNormal() : FVector(-1., 0., 0.);
 	const FVector P = Ou == 1 ? FVector(C.X, C.Y, Mi) + De * Gros : Ou == 2 ? FVector(C.X, C.Y, FMath::Max(.3 * Bas, 40.)) + De * 200. : Ou == 3 ? C : Ou == 4 ? FVector(C.X, C.Y, Dessus + .5 * Gros) + De * Gros : FVector(C.X, C.Y, Ou == 5 ? 400. : 3000.) + De * (Ou == 5 ? FMath::Max(5. * Gros, 12000.) : 170000.);
 	const FVector Vers = Ou == 3 ? De * -1. : (FVector(C.X, C.Y, Ou == 2 ? P.Z + 900. : Ou == 4 ? Dessus : Ou == 6 ? 30000. : Mi) - P).GetSafeNormal(); FRotator A = Vers.Rotation(); A.Pitch = FMath::Clamp(A.Pitch, -80., 80.);
-	if (Simu->Mer)                                                    // un cyclone : au bord de l'oeil, sous le mur, au fond de l'oeil, a la verticale, puis de loin
+	if (Simu->Mer && Simu->Scene.Creux > 0.f)                                                    // un cyclone : au bord de l'oeil, sous le mur, au fond de l'oeil, a la verticale, puis de loin
 	{
 		static const double Ecarts[7] = { 0., 17e3, 21e3, 0., 0., 9e4, 2.4e5 }, Hauts[7] = { 0., 18e3, 250., 1200., 1.2e5, 6e3, 1.4e5 }, Vises[7] = { 0., 6e3, 1500., 7e3, 0., 9e3, 0. };
 		const FVector Q = FVector(C.X, C.Y, Hauts[Ou]) + De * Ecarts[Ou], D = FVector(C.X, C.Y, Vises[Ou]) + (Ou == 3 ? De * -15e3 : FVector::ZeroVector) - Q; FRotator B = D.Rotation(); B.Pitch = FMath::Clamp(B.Pitch, -89., 80.); Joueur->SetActorLocation(Q * 100.); Tete->SetControlRotation(B); return;

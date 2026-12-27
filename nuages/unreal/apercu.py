@@ -10,8 +10,8 @@ import numpy as np
 ICI = os.path.dirname(os.path.abspath(__file__)); sys.path[:0] = [ICI, os.path.dirname(ICI)]
 import carte, exporte, traduit
 from catalogue import SIMULEES
-relais = lambda g, dt: max(240. if g.u["Tmer"] else 8. if g.etire_z else 25., 8. * dt)      # s, comme dans Simu.h
-DOSSIER = os.path.join(ICI, "apercu")
+relais = lambda g, dt: max(240. if g.u["Tmer"] and g.vraie else 8. if g.etire_z else 25., 8. * dt)      # s, comme dans Simu.h
+DOSSIER, SOL = os.path.join(ICI, "apercu"), (.09, .075, .055)      # la couleur du sol, une terre nue
 
 
 def vers_soleil(haut, azimut): h, a = np.radians([haut, azimut]); return np.array([np.cos(h) * np.cos(a), np.cos(h) * np.sin(a), np.sin(h)])      # repere d'Unreal : y vers la droite
@@ -29,11 +29,11 @@ class Images:
         self.g, self.c = g, g.ctx; s = traduit.traduit().replace('#include "/Engine/Public/Platform.ush"', "").replace('#include "/Plugin/Nuages/Montre.ush"', open(ICI + "/Nuages/Shaders/Montre.ush", encoding="utf-8").read())
         for i, n in enumerate(traduit.TAMPONS): s = s.replace(f"> b_{n};", f"> b_{n} : register(u{i});")
         s = s.replace("RWTexture3D<float4> image;", "RWTexture3D<float4> image : register(u14);")
-        self.p = {n: self.c.compute_shader(re.sub(r"layout\(binding = 14, rgba32f\)", "layout(binding = 0, rgba16f)", glsl(f"#define NOYAU {n}\n#define MER 0\n" + s, "Calcule"))) for n in ("COUVRE", "MONTRE", "SUIT", "DEPLACE", "FIN", "RECOLLE", "PEAU", "SONDE", "RAFFINE")}
+        self.p = {n: self.c.compute_shader(re.sub(r"layout\(binding = 14, rgba32f\)", "layout(binding = 0, rgba16f)", glsl(f"#define NOYAU {n}\n#define MER 0\n" + s, "Calcule"))) for n in ("COUVRE", "MONTRE", "SUIT", "DEPLACE", "FIN", "RECOLLE", "PEAU", "SONDE")}
         self.chemin, self.autre = (self.c.buffer(np.zeros(6 * g.N // 8, np.float32)) for _ in range(2)); self.t = self.tour = self.part = 0.; self.fin = self.c.buffer(reserve=108 * g.N), self.c.buffer(reserve=108 * g.N); self.neuve = 1; self.vue = None      # vue : seuil et opacite, si la scene a une peau fine
 
     def va(self, nom, forme, image=None, **v):
-        p = self.p[nom]; v = dict(n=self.g.n, nz=self.g.nz, dx=self.g.dx, t00=self.g.u["t00"], o_sol=self.g.u["o_sol"], frein=self.g.u["frein"], Tmer=self.g.u["Tmer"], repere=self.g.repere, etire=self.g.etire, etire_z=self.g.etire_z, **v); noms = {k.split(".")[-1]: k for k in p}
+        p = self.p[nom]; v = dict(n=self.g.n, nz=self.g.nz, dx=self.g.dx, t00=self.g.u["t00"], o_sol=self.g.u["o_sol"], frein=self.g.u["frein"], Tmer=self.g.u["Tmer"], repere=self.g.repere, etire=self.g.etire, etire_z=self.g.etire_z, plat=self.g.plat, **v); noms = {k.split(".")[-1]: k for k in p}
         for k, x in v.items():
             if "p_" + k in noms: p[noms["p_" + k]] = x
         if image: image.bind_to_image(0, read=False, write=True)
@@ -49,14 +49,6 @@ class Images:
         g, (a, b), forme = self.g, self.fin, (self.g.n, self.g.n, self.g.nz); g.condense(); self.va("COUVRE", forme, vue=self.vue); a.bind_to_storage_buffer(1); b.bind_to_storage_buffer(2); self.va("FIN", forme, dt=dt, couleur=self.neuve); self.neuve = 0
         b.bind_to_storage_buffer(0); g.etat.bind_to_storage_buffer(1); self.va("RECOLLE", forme, vue=self.vue, creux=g.creux()); self.fin = b, a
 
-    def reprend(self, v):
-        """L'air d'une autre Carte v passe sur les mailles de celle-ci, comme Herite() dans Simu.h."""
-        g = self.g; tout = ((3, g.eau), (4, g.profils), (5, g.phi), (6, g.rhs), (7, g.niv), (8, g.surf), (9, g.compte), (10, g.vmax))
-        for quoi, neuf, vieux in ((2, g.profils, v.profils), (1, g.surf, v.surf), (0, g.etat, v.etat)):
-            neuf.bind_to_storage_buffer(0); vieux.bind_to_storage_buffer(1); g.profils.bind_to_storage_buffer(4); v.profils.bind_to_storage_buffer(5)
-            self.va("RAFFINE", (2 * g.n, 2 * g.n, g.nz), couleur=quoi, m=v.n, mz=v.nz, a0=v.dx, saute=(0., 1.))
-        g.pression = 0.; [b.bind_to_storage_buffer(i) for i, b in tout]
-
     def montre(self, r):
         g = self.g; im, gl = (self.c.texture3d(f, 4, dtype="f2") for f in ((g.n, g.n, g.nz), (g.n // 2, g.n // 2, g.nz // 2 * 3))); s = tuple(map(float, vers_soleil(r["haut"], r["azimut"]) * [1, -1, 1])); w = dict(vue=exporte.VOILES(r, g.dx))
         g.etat.bind_to_storage_buffer(0); self.va("COUVRE", im.size, **w); self.va("MONTRE", im.size, im, soleil=s, **w); self.chemin.bind_to_storage_buffer(0); g.etat.bind_to_storage_buffer(1); self.va("DEPLACE", gl.size, gl, a0=self.tour, h_=self.part)
@@ -70,9 +62,9 @@ class Images:
 
 def calcule(cle, minutes=None, n=None):
     """Mene une scene jusqu'a l'instant voulu et garde ses images 3D."""
-    os.makedirs(DOSSIER, exist_ok=True); v = SIMULEES[cle][4]; fin, t0, vu = 60 * (minutes or v["formation"] + 8), time.time(), {}
+    os.makedirs(DOSSIER, exist_ok=True); v = {**exporte.COMMUN, **SIMULEES[cle][4]}; fin, t0, vu = 60 * (minutes or v["formation"] + 8), time.time(), {}
     def suivi(g, c):
-        images = Images(g); r = dict(base=exporte.plancher(c), etire=c["ETIRE"], etire_z=c["ETIRE_Z"], **exporte.vue(v, g.dx, exporte.fine(c), c["LARGEUR"], exporte.plancher(c))); images.vue = exporte.VOILES(r, g.dx) if r["fin"] else None; vu.update(images=images, r=r); return images.suit
+        images = Images(g); r = dict(base=exporte.plancher(c), etire=c["ETIRE"], etire_z=c["ETIRE_Z"], plat=c["PLAT"], **exporte.vue(v, g.dx * c["PLAT"]**.5, exporte.fine(c), c["LARGEUR"], exporte.plancher(c))); images.vue = exporte.VOILES(r, g.dx) if r["fin"] else None; vu.update(images=images, r=r); return images.suit
     g, c, F = exporte.mene(cle, fin, suivi, **({"RESOLUTION": n} if n else {})); images, r = vu["images"], vu["r"]
     print(f"{cle} : {fin / 60:.0f} min calculees en {time.time() - t0:.0f} s", flush=True)
     im, gl, fi = images.montre(r); np.savez(f"{DOSSIER}/{cle}.npz", im=im, gl=gl, fi=fi[..., :1], t=images.t, dx=g.dx, **{"r_" + k: x for k, x in r.items() if k != "dx"})
@@ -96,7 +88,7 @@ class Rendu:
         for i, k in enumerate(re.findall(r"uniform sampler3D (\w+);", g)): g = g.replace(f"uniform sampler3D {k};", f"layout(binding = {'IGBF'.index(k.split('Combined')[1][0])}) uniform sampler3D {k};")
         self.p = c.compute_shader(g); self.noms = {k.split(".")[-1]: k for k in self.p}; self.tex = [c.texture3d(a.shape[2::-1], a.shape[3], a.tobytes(), dtype="f2") for a in (im, gl, b, fi)]
         for t in self.tex: t.repeat_x = t.repeat_y = t.repeat_z = False
-        n = im.shape[1] - 1; self.v = dict(Taille=(carte.largeurs(n, q["etire"]).sum() * dx,) * 2 + (carte.couches(im.shape[0], q["etire_z"]).sum() * dx,), Mailles=(n, n, im.shape[0]), Derive=(0, 0, 0), Soleil=tuple(vers_soleil(q["haut"], q["azimut"])), Base=q["base"], Tuiles=q["tuiles"], Epaisseur=q["epaisseur"], Fin=float(fine), Relief=q["relief"], Opacite=q["opacite"], Flou=q["flou"], Vapeur=q["vapeur"], Voile=q.get("voile", 0.), Etire=q["etire"], EtireZ=q["etire_z"], CoulSoleil=(9., 8.4, 7.2), CoulHaut=(9.6, 9.4, 9.2), CoulCiel=(.23, .28, .37), EclairLieu=(0, 0, 0), EclairBout=(1, 0, 0), EclairCouleur=(0, 0, 0), Bourgeons=q["bourgeons"], Temps=10., Rond=7.848e-8, Trou=0., Debut=0.)
+        n = im.shape[1] - 1; self.v = dict(Taille=(carte.largeurs(n, q["etire"], q["plat"]).sum() * dx,) * 2 + (carte.couches(im.shape[0], q["etire_z"]).sum() * dx,), Mailles=(n, n, im.shape[0]), Derive=(0, 0, 0), Soleil=tuple(vers_soleil(q["haut"], q["azimut"])), Base=q["base"], Tuiles=q["tuiles"], Epaisseur=q["epaisseur"], Fin=float(fine), Relief=q["relief"], Opacite=q["opacite"], Flou=q["flou"], Vapeur=q["vapeur"], Voile=q.get("voile", 0.), Etire=q["etire"], EtireZ=q["etire_z"], CoulSoleil=(9., 8.4, 7.2), CoulHaut=(9.6, 9.4, 9.2), CoulCiel=(.23, .28, .37), EclairLieu=(0, 0, 0), EclairBout=(1, 0, 0), EclairCouleur=(0, 0, 0), Bourgeons=q["bourgeons"], Temps=10., Rond=7.848e-8, Trou=0., Debut=0.)
 
     def image(self, oeil, cap, site, champ=60, L=640, H=400, brut=False, **k):
         c, s = np.cos(np.radians([cap, site])), np.sin(np.radians([cap, site])); a = np.array([c[0] * c[1], s[0] * c[1], s[1]]); d = np.array([-s[0], c[0], 0])
@@ -106,7 +98,7 @@ class Rendu:
         o = self.c.texture((L, H), 4, dtype="f4"); o.bind_to_image(0, read=False, write=True); [t.use(i) for i, t in enumerate(self.tex)]; self.p.run((L + 7) // 8, (H + 7) // 8); self.c.finish(); q = np.frombuffer(o.read(), np.float32).reshape(H, L, 4)
         if brut: return q
         y = np.linspace(1, -1, H)[:, None] * H / L * np.tan(np.radians(champ / 2)); z = np.sin(np.arctan(y) + np.radians(site)); f = np.where(z > 0, 1 - np.clip(z, 0, 1), 0)[..., None]**3
-        fond = np.where(z[..., None] > 0, np.array([.05, .13, .42]) + f * np.array([.30, .34, .25]), np.array([.05, .07, .035])) * np.ones((H, L, 1)); x = q[..., :3] + fond * (1 - q[..., 3:]); l = np.sort((x @ [.21, .72, .07]).ravel()); x *= min(.18 * 2**1.6 / np.exp(np.log(l[int(.6 * l.size):int(.97 * l.size)]).mean()), 1.32 / (.25 * np.dot(v["CoulHaut"], [.21, .72, .07]) + .13))      # l'exposition de scene.py : reglee sur les hautes lumieres
+        fond = np.where(z[..., None] > 0, np.array([.05, .13, .42]) + f * np.array([.30, .34, .25]), np.array(SOL)) * np.ones((H, L, 1)); x = q[..., :3] + fond * (1 - q[..., 3:]); l = np.sort((x @ [.21, .72, .07]).ravel()); x *= min(.18 * 2**1.6 / np.exp(np.log(l[int(.6 * l.size):int(.97 * l.size)]).mean()), 1.32 / (.25 * np.dot(v["CoulHaut"], [.21, .72, .07]) + .13))      # l'exposition de scene.py : reglee sur les hautes lumieres
         x = x * (2.51 * x + .03) / (x * (2.43 * x + .59) + .14); return (np.clip(x, 0, 1)**(1 / 2.2) * 255).astype(np.uint8)
 
 
@@ -134,11 +126,9 @@ def verifie():
     P = np.frombuffer(g.profils.read(), np.float32).reshape(-1, nz + 2); tombe = []; k = 9
     for glace, pluie in ((2e-4, 0), (6e-3, 0), (0, 1e-3)): e[:] = 0; e[3, k, 20, 20] = 262 / P[3, k + 1] - g.u["t00"]; e[6, k, 20, 20] = glace / P[0, k + 1]; e[5, k, 20, 20] = pluie / P[0, k + 1]; g.etat.write(e); b = g.ctx.buffer(np.zeros(25, np.float32)); b.bind_to_storage_buffer(10); im.va("SONDE", (n, n, nz), sonde=(20, 20, k)); tombe.append(np.frombuffer(b.read(), np.float32)[20:23])
     print("pluie, grele, neige a la camera (mm/h) :", *(np.round(x, 1) for x in tombe)); assert [int(x.argmax()) for x in tombe] == [2, 1, 0] and all(x.max() > .99 * x.sum() for x in tombe) and tombe[0][2] / (3600 * 2e-4) < 1.5
-    # Le meme nuage sur des mailles plus fines : ni l'eau ni le nuage ne changent, et le calcul continue. Puis un coup de froid : l'humidite relative reste, le nuage aussi
+    # Un coup de froid : l'humidite relative reste, le nuage aussi
     def bilan(g): g.condense(); P = np.frombuffer(g.profils.read(), np.float32).reshape(-1, g.nz + 2)[0, 1:-1]; w = (np.outer(g.largeurs, g.largeurs) * (P * g.epais)[:, None, None]) * g.dx**3; e = np.frombuffer(g.etat.read(), np.float32).reshape(7, g.nz, g.n, g.n); return np.array([(e[4:].sum(0) * w).sum(), (np.frombuffer(g.eau.read(4 * g.N), np.float32).reshape(g.nz, g.n, g.n) * w).sum(), np.abs(e[2]).max()])
-    g, c, F = exporte.depart("averse", type("Vraie", (carte.Carte,), {}), RESOLUTION=64); F = exporte.forme("averse", g, c, F, 720); v, garde = g, {k: np.frombuffer(getattr(g, k).read(), np.float32).copy() for k in ("etat", "profils", "surf")}; a = bilan(v)
-    g, c, _ = exporte.depart("averse", type("Vraie", (carte.Carte,), {}), RESOLUTION=80, couches=8, HAUTEUR=c["HAUTEUR"]); Images(g).reprend(type("Vieille", (), dict(n=v.n, nz=v.nz, dx=v.dx, **{k: g.ctx.buffer(x) for k, x in garde.items()}))); b = bilan(g); exporte.forme("averse", g, c, F, 780, debut=720); d = bilan(g)
-    print(f"mailles {v.n} vers {g.n} : eau {b[0] / a[0] - 1:+.1e}, nuage {b[1] / a[1] - 1:+.0%}, ascendance {a[2]:.1f}, {b[2]:.1f} puis {d[2]:.1f} m/s"); assert abs(b[0] / a[0] - 1) < .01 and abs(b[1] / a[1] - 1) < .25 and .5 < d[2] / a[2] < 2
+    g, c, F = exporte.depart("averse", type("Vraie", (carte.Carte,), {}), RESOLUTION=80); exporte.forme("averse", g, c, F, 780); d = bilan(g)
     for _ in range(25): g.saison(-.2)
     e = bilan(g); print(f"5 degres de moins : eau x {e[0] / d[0]:.3f}, nuage x {e[1] / d[1]:.3f}"); assert abs(e[0] / d[0] / np.exp(-.325) - 1) < .02 and abs(e[1] / d[1] - 1) < .25
     # Chaque noyau d'image ne lit que les tampons que Dessine() lui donne : Unreal s'arrete net s'il en manque un

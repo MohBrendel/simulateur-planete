@@ -14,7 +14,7 @@ RAYON    = 637e3     # m. La Terre : 6371e3. Dix fois plus petite, on en fait le
 ROTATION = 2.4       # heures par tour. Dix fois plus petite que la Terre, elle doit tourner dix fois plus vite pour garder les memes tempetes
 JOUR     = 24.       # heures d'un midi a l'autre. Plus court, le sol n'a pas le temps de chauffer assez pour faire naitre des cumulus
 SAISON   = None      # degres. Latitude ou le soleil passe au zenith, de -23 a 23, pour une date figee. None : les saisons tournent
-DEPART   = 172       # jour de l'annee au premier instant. 172 = 21 juin, 355 = 21 decembre
+DEPART   = 215       # jour de l'annee au premier instant. 172 = 21 juin, 355 = 21 decembre. 215 = 3 aout : la mer du nord est a son plus chaud, la saison des cyclones commence
 INCLINE  = 23.44     # degres. Inclinaison de l'axe : 0, plus de saisons
 COURANTS = True      # les vents poussent la mer, qui deplace sa chaleur
 FACE     = 32        # mailles par cote. La planete en compte 6 x FACE x FACE
@@ -58,10 +58,14 @@ class Grille(ctypes.Structure):
     _fields_ = [(k, ctypes.c_int) for k in "CEK"] + [(k, ctypes.c_void_p) for k in ("ab", "loin", "nl", "cote", "aire", "r", "phis", "sig")] + [("omega", ctypes.c_double)]
 
 
-def sphere(n):
-    """Cube gonfle en sphere. Rend centres, aires (part de la sphere), aretes (deux mailles, normale x longueur), les 4 aretes de chaque maille et les 2 coins de chaque arete (normale = du premier au second, tourne d'un quart de tour)."""
+def sphere(n, centre=None, zoom=1.):
+    """Cube gonfle en sphere. Rend centres, aires (part de la sphere), aretes (deux mailles, normale x longueur), les 4 aretes de chaque maille et les 2 coins de chaque arete (normale = du premier au second, tourne d'un quart de tour).
+    centre, zoom : les mailles se resserrent zoom fois autour de cette direction et s'ecartent d'autant de l'autre cote, sans se deformer (Schmidt 1977 ; Harris 2016)."""
     t = np.tan(np.linspace(-np.pi / 4, np.pi / 4, n + 1)); y, x = np.meshgrid(t, t, indexing="ij"); u = np.ones_like(x)
     coins = unit(np.stack([np.stack(f, -1) for f in ((u, x, y), (-x, u, y), (-u, -x, y), (x, -u, y), (-y, x, u), (y, x, -u))]))
+    if zoom != 1:
+        z = (zoom**2 - 1) / (zoom**2 + 1); m = coins[..., :1]; k = (z + m) / (1 + z * m); coins = np.concatenate([k, coins[..., 1:] * np.sqrt((1 - z * z)) / (1 + z * m)], -1)
+        c = unit(np.asarray(centre, float)); est = unit(np.cross([0, 0, 1.], c)); coins = unit(coins @ np.array([c, est, np.cross(c, est)]))
     A, B, D, E = coins[:, :-1, :-1], coins[:, :-1, 1:], coins[:, 1:, 1:], coins[:, 1:, :-1]
     tri = lambda a, b, c: 2 * np.arctan2(abs((a * np.cross(b, c)).sum(-1)), 1 + (a * b).sum(-1) + (b * c).sum(-1) + (a * c).sum(-1))
     aire = (tri(A, B, D) + tri(A, D, E)).ravel(); r = unit(A + B + D + E).reshape(-1, 3); C = len(r); vus, ab, nl, bouts, noms = {}, [], [], [], {}; cote = np.zeros((C, 4), np.int32)
@@ -87,7 +91,7 @@ class Mer:
         from scipy.sparse.linalg import splu
         self.p = p; E, V = len(p.ab), bouts.max() + 1; e = np.arange(E); un = np.ones(E); a, b = p.ab.T; self.eau = p.terre <= .5; self.libre = self.eau[a] & self.eau[b]; f = 2 * p.omega * p.r[:, 2]; self.f, self.frein = f, .07 * 2 * p.omega
         self.d = (p.r[b] - p.r[a]) * p.rayon; self.long = np.linalg.norm(p.nl, axis=1); self.B = B = csr_matrix((np.r_[un, -un], (np.r_[e, e], np.r_[bouts[:, 1], bouts[:, 0]])), (E, V)); self.C = C = csr_matrix((np.r_[un, -un], (np.r_[e, e], np.r_[b, a])), (E, p.C))
-        M = csr_matrix((np.full(8 * p.C, .125), (np.repeat(np.arange(p.C), 8), bouts[p.cote].ravel())), (p.C, V)); r = 2 * p.omega * p.pas_h * np.where(self.libre, 1, 1e6)      # le courant du bord ouest fait une maille ; les terres freinent tant que rien n'y passe : chaque continent trouve seul sa valeur, et un courant peut faire le tour du pole
+        M = csr_matrix((np.full(8 * p.C, .125), (np.repeat(np.arange(p.C), 8), bouts[p.cote].ravel())), (p.C, V)); r = 2 * p.omega * .5 * (p.taille[a] + p.taille[b]) * np.where(self.libre, 1, 1e6)      # le courant du bord ouest fait une maille ; les terres freinent tant que rien n'y passe : chaque continent trouve seul sa valeur, et un courant peut faire le tour du pole
         self.A = splu((B.T @ (diags(.5 * (f[a] + f[b])) @ C @ M + diags(r * np.linalg.norm(self.d, axis=1) / self.long) @ B))[1:, 1:].tocsc()); self.vent = np.zeros((3, p.C)); self.poids = self.duree = 0.; self.tourbillons = self.derive = np.zeros(E)
 
     def pousse(self, duree):
@@ -110,12 +114,12 @@ class Mer:
     def chaleur(self): p = self.p; return 4.1e6 * ((MELANGE * p.Ts + FOND * p.fond) * p.aire)[self.eau].sum()
 
 class Planete:
-    def __init__(self, face=FACE, rayon=RAYON, rotation=ROTATION, terrain=None):
+    def __init__(self, face=FACE, rayon=RAYON, rotation=ROTATION, terrain=None, centre=None, zoom=1.):
         self.rayon, self.omega, self.t, self.terrain = rayon, 2 * np.pi / (rotation * 3600), 0., terrain or Terrain()
-        self.r, aire, self.ab, self.loin, nl, self.cote, bouts = sphere(face); self.C = C = len(self.r); self.aire, self.nl = aire * rayon**2, nl * rayon; self.pas_h = np.sqrt(4 * np.pi / C)
-        a = np.random.default_rng(1); e = unit(self.r[:, None] + a.normal(0, .3 * self.pas_h, (C, 24, 3))); h = self.terrain.altitude(e, 9)      # relief moyen de la maille
+        self.r, aire, self.ab, self.loin, nl, self.cote, bouts = sphere(face, centre, zoom); self.C = C = len(self.r); self.aire, self.nl = aire * rayon**2, nl * rayon; self.pas_h = np.sqrt(4 * np.pi / C); self.taille = np.full(C, self.pas_h) if zoom == 1 else np.sqrt(aire); self.zoom = zoom      # taille : largeur de chaque maille, en rayons
+        a = np.random.default_rng(1); e = unit(self.r[:, None] + a.normal(0, .3, (C, 24, 3)) * self.taille[:, None, None]); h = self.terrain.altitude(e, 9)      # relief moyen de la maille
         self.terre = (h > 0).mean(1).round(); self.haut = np.maximum(h, 0).mean(1); self.phis = G * self.haut
-        lat = np.arcsin(self.r[:, 2]); T0 = 301 - 38 * np.sin(lat)**2; self.Ts = T0 - .0065 * self.haut
+        lat = np.arcsin(self.r[:, 2]); T0 = 301 - 38 * np.sin(lat - np.radians(5) * (np.sin(2 * np.pi * (DEPART - 140) / 365) if SAISON is None else 0))**2; self.Ts = T0 - .0065 * self.haut
         self.ps = P0 * np.exp(-self.haut * G / (RD * 280)); s = .5 * (SIGMA[1:] + SIGMA[:-1]); self.Q = np.zeros((5, K, C)); p = s[:, None] * self.ps
         T = np.maximum(T0 * (p / P0)**.19, 205.); self.Q[0] = T / (p / P0)**(RD / 1005); es = 610.94 * np.exp(17.625 * (T - 273.15) / (T - 30.11)); self.Q[1] = np.where(p > 2e4, .7 * .622 * es / p * s[:, None], 1e-6)
         self.Q[2:] += a.normal(0, .5, (3, K, C)); self.Q[2:] -= np.einsum("ikc,ci->kc", self.Q[2:], self.r) * self.r.T[:, None]
@@ -123,7 +127,7 @@ class Planete:
         self.etages, self.eaux, self.espace = np.zeros((3, C)), np.zeros((3, C)), np.zeros((2, C))
         self.fond = self.Ts - 7 * np.cos(lat)**2; self.courants = Mer(self, bouts) if COURANTS else None
         self.lib = charge_c("planete"); self.sig = SIGMA.copy(); self.g = Grille(C, len(self.ab), K, *(x.ctypes.data for x in (self.ab, self.loin, self.nl, self.cote, self.aire, self.r, self.phis, self.sig)), self.omega)
-        self.dt = .75 * .72 * self.pas_h * rayon / 340
+        self.dt = .75 * .72 * self.pas_h / zoom * rayon / 340
 
     def soleil(self, t=None):
         """Direction du soleil, dans le repere qui tourne avec la planete."""
@@ -191,8 +195,12 @@ def tests():
     p = Planete(16); m = p.courants; lat = np.arcsin(p.r[:, 2]); m.vent[:] = -1e-4 * np.cos(3 * lat) * np.cross([0, 0, 1.], p.r).T * m.eau; m.poids = 1.; a = m.chaleur(); t0 = p.Ts.copy(); m.duree = 30 * 86400.; m.coule(); b = m.chaleur(); q = np.zeros(p.C); np.add.at(q, p.ab[:, 1], m.tourbillons); np.add.at(q, p.ab[:, 0], -m.tourbillons)
     print(f"Courants : chaleur {b / a - 1:+.0e}, jusqu'a {abs(p.Ts - t0)[m.eau].max():.1f} degC en un mois"); assert abs(b / a - 1) < 1e-12 and (p.Ts == t0)[~m.eau].all() and abs(q[m.eau]).max() < 1e-4 * abs(m.tourbillons).max()
     p.Ts[:] = p.fond[:] = 290.; m.duree = 86400.; m.coule(); assert abs(p.Ts - 290)[m.eau].max() < 1e-3
-    hiver = p.soleil(0)[2], p.soleil(182.5 * 86400)[2]; assert SAISON is not None or hiver[0] > .39 and hiver[1] < -.39
+    hiver = p.soleil((172 - DEPART) * 86400)[2], p.soleil((354.5 - DEPART) * 86400)[2]; assert SAISON is not None or hiver[0] > .39 and hiver[1] < -.39
     t = Terrain(); q = unit(np.random.default_rng(0).standard_normal((50000, 3))); h = t.altitude(q); print(f"Mers {(h < 0).mean() * 100:.0f} %, sommet {h.max():.0f} m"); assert abs((h < 0).mean() - MERS) < .05
+    # Un faible tourbillon sur une mer a 29 degC devient un cyclone en trois jours. Sans l'air que les orages avalent (MELE a 0), il reste a 5 hPa
+    c = np.array([np.cos(.26), 0, np.sin(.26)]); p = Planete(16, 6371e3, 24., type("Plat", (), {"altitude": lambda s, q, detail=0: np.full(q.shape[:-1], -100.)})(), c, 5.); s = .5 * (SIGMA[1:] + SIGMA[:-1]); T = np.maximum(300 * s**.19, 200); p.Ts[:] = p.fond[:] = 302; p.ps[:] = 1.01e5
+    p.Q[0] = (T / (s * 1.01)**(RD / 1005))[:, None]; p.Q[1] = np.where(s > .2, .75 * .622 * 610.94 * np.exp(17.625 * (T - 273.15) / (T - 30.11)) / (s * 1.01e5), 1e-6)[:, None]; d = np.arccos(np.clip(p.r @ c, -1, 1)) * p.rayon; e = np.cross(c, p.r); e /= np.linalg.norm(e, axis=1)[:, None] + 1e-9; x = d / 200e3
+    p.Q[2:] = ((15 * x * np.exp(.5 - .5 * x * x))[:, None] * e).T[:, None] * np.clip((s - .15) / .7, 0, 1)[:, None]; p.avance(3 * 86400.); creux = (np.median(p.ps[d < 2e6]) - p.ps[d < 1.5e6].min()) / 100; print(f"Un tourbillon de 15 m/s, trois jours plus tard : {creux:.0f} hPa de creux"); assert creux > 10
     print("Tout est bon.")
 
 

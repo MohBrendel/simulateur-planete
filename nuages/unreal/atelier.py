@@ -21,8 +21,8 @@ REGLAGES = [
     ("CISAILLEMENT", "Vent", "Cisaillement sur 6 km", "m/s", 0, 45, 0), ("VENT_TOURNE", "Vent", "Vent qui tourne avec l'altitude", "", 0, 1, 1), ("PERTURBATION", "Vent", "Rotation de départ", "m/s", 0, 30, 0), ("TOURBILLON", "Vent", "Largeur de cette rotation", "km", .5, 5, 1), ("SONDE_VENT", "Vent", "Force du vent", "%", 0, 250, 0),
     ("PLUIE", "Pluie", "Force de la pluie", "", 0, 3, 1), ("SEUIL_PLUIE", "Pluie", "Eau avant qu'il pleuve", "g/kg", .1, 4, 1),
     ("LARGEUR", "Finesse du calcul", "Largeur du domaine", "km", 2, 100, 1), ("HAUTEUR", "Finesse du calcul", "Hauteur du domaine", "km", .5, 18, 1), ("RESOLUTION", "Finesse du calcul", "Mailles par côté", "", 64, 256, 0),
-    ("ETIRE", "Finesse du calcul", "Resserrement au centre", "", 0, 7, 1), ("ETIRE_Z", "Finesse du calcul", "Resserrement près du sol", "", 0, 3.5, 1), ("GRAINE", "Finesse du calcul", "Variante", "", 1, 50, 0),
-    ("formation", "Finesse du calcul", "Âge du nuage à l'ouverture", "min", 1, 360, 0), ("ebauche", "Finesse du calcul", "Dont ébauche rapide", "min", 0, 360, 0),
+    ("ETIRE", "Finesse du calcul", "Resserrement au centre", "", 0, 7, 1), ("ETIRE_Z", "Finesse du calcul", "Resserrement près du sol", "", 0, 3.5, 1), ("PLAT", "Finesse du calcul", "Mailles plates", "", 1, 10, 1), ("GRAINE", "Finesse du calcul", "Variante", "", 1, 50, 0),
+    ("formation", "Finesse du calcul", "Âge du nuage à l'ouverture", "min", 0, 360, 0), ("ebauche", "Finesse du calcul", "Dont ébauche rapide", "min", 0, 360, 0),
     ("relief", "Aspect, tout de suite", "Relief des bourgeons", "", 0, 1.2, 2), ("bourgeons", "Aspect, tout de suite", "Taille des bourgeons", "", .1, 3, 2), ("vapeur", "Aspect, tout de suite", "Bords vaporeux", "", 0, 1, 2), ("opacite", "Aspect, tout de suite", "Opacité", "1/m", .0003, .3, 4)]
 BORNES = {r[0]: r[4:6] for r in REGLAGES}
 KM = "LARGEUR", "HAUTEUR"
@@ -37,7 +37,7 @@ def valeurs(cle):
         elif k in ("TEMPERATURE_SOL", "HUMIDITE_SOL", "HUMIDITE_ALTITUDE", "STABILITE", "INVERSION", "BULLE", "CISAILLEMENT", "VENT_TOURNE", "PERTURBATION"): x = None if couche or (mer and k in ("BULLE", "VENT_TOURNE")) else c[k]
         elif k == "TOURBILLON": x = None if couche or mer else c[k] if c[k] <= 5 else 1.5      # sans rotation de depart, la valeur de nuage.py est celle d'un cyclone
         elif k == "MER": x = c[k]
-        elif k in ("ETIRE", "ETIRE_Z"): x = c[k] if v["tuiles"] == 1 else None      # une couche se repete : ses mailles restent egales
+        elif k in ("ETIRE", "ETIRE_Z", "PLAT"): x = c[k] if v["tuiles"] == 1 else None      # une couche se repete : ses mailles restent egales
         elif k == "RELIEF": x = c[k] or None
         elif k == "SOULEVEMENT": x = c[k] if couche else None
         elif k in ("CHALEUR_SOL", "EVAPORATION_SOL") and mer: x = None
@@ -69,7 +69,7 @@ def ajoute(d):
     for k, n in (("camera", 3), ("regard", 2), ("soleil", 2)):
         if k in d.get("vue", {}): v[k] = tuple(float(x) for x in d["vue"][k])[:n]
     if "vitesse" in d.get("vue", {}): v["vitesse"] = float(d["vue"]["vitesse"])
-    v["ebauche"] = min(v.get("ebauche", 0), .9 * v["formation"])
+    v["ebauche"] = min(v.get("ebauche", 0), .9 * v.get("formation", 0))
     SIMULEES[cle] = nom, f"D'après {titre.lower()}", socle, reglages, v; return cle
 
 
