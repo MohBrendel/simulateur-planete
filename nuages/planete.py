@@ -14,7 +14,7 @@ RAYON    = 637e3     # m. La Terre : 6371e3. Dix fois plus petite, on en fait le
 ROTATION = 2.4       # heures par tour. Dix fois plus petite que la Terre, elle doit tourner dix fois plus vite pour garder les memes tempetes
 JOUR     = 24.       # heures d'un midi a l'autre. Plus court, le sol n'a pas le temps de chauffer assez pour faire naitre des cumulus
 SAISON   = None      # degres. Latitude ou le soleil passe au zenith, de -23 a 23, pour une date figee. None : les saisons tournent
-DEPART   = 172       # jour de l'annee au premier instant. 172 = 21 juin, 355 = 21 decembre
+DEPART   = 215       # jour de l'annee au premier instant. 172 = 21 juin, 355 = 21 decembre. 215 = 3 aout : la mer du nord est a son plus chaud, la saison des cyclones commence
 INCLINE  = 23.44     # degres. Inclinaison de l'axe : 0, plus de saisons
 COURANTS = True      # les vents poussent la mer, qui deplace sa chaleur
 FACE     = 32        # mailles par cote. La planete en compte 6 x FACE x FACE
@@ -119,7 +119,7 @@ class Planete:
         self.r, aire, self.ab, self.loin, nl, self.cote, bouts = sphere(face, centre, zoom); self.C = C = len(self.r); self.aire, self.nl = aire * rayon**2, nl * rayon; self.pas_h = np.sqrt(4 * np.pi / C); self.taille = np.full(C, self.pas_h) if zoom == 1 else np.sqrt(aire); self.zoom = zoom      # taille : largeur de chaque maille, en rayons
         a = np.random.default_rng(1); e = unit(self.r[:, None] + a.normal(0, .3, (C, 24, 3)) * self.taille[:, None, None]); h = self.terrain.altitude(e, 9)      # relief moyen de la maille
         self.terre = (h > 0).mean(1).round(); self.haut = np.maximum(h, 0).mean(1); self.phis = G * self.haut
-        lat = np.arcsin(self.r[:, 2]); T0 = 301 - 38 * np.sin(lat)**2; self.Ts = T0 - .0065 * self.haut
+        lat = np.arcsin(self.r[:, 2]); T0 = 301 - 38 * np.sin(lat - np.radians(5) * (np.sin(2 * np.pi * (DEPART - 140) / 365) if SAISON is None else 0))**2; self.Ts = T0 - .0065 * self.haut
         self.ps = P0 * np.exp(-self.haut * G / (RD * 280)); s = .5 * (SIGMA[1:] + SIGMA[:-1]); self.Q = np.zeros((5, K, C)); p = s[:, None] * self.ps
         T = np.maximum(T0 * (p / P0)**.19, 205.); self.Q[0] = T / (p / P0)**(RD / 1005); es = 610.94 * np.exp(17.625 * (T - 273.15) / (T - 30.11)); self.Q[1] = np.where(p > 2e4, .7 * .622 * es / p * s[:, None], 1e-6)
         self.Q[2:] += a.normal(0, .5, (3, K, C)); self.Q[2:] -= np.einsum("ikc,ci->kc", self.Q[2:], self.r) * self.r.T[:, None]
@@ -195,8 +195,12 @@ def tests():
     p = Planete(16); m = p.courants; lat = np.arcsin(p.r[:, 2]); m.vent[:] = -1e-4 * np.cos(3 * lat) * np.cross([0, 0, 1.], p.r).T * m.eau; m.poids = 1.; a = m.chaleur(); t0 = p.Ts.copy(); m.duree = 30 * 86400.; m.coule(); b = m.chaleur(); q = np.zeros(p.C); np.add.at(q, p.ab[:, 1], m.tourbillons); np.add.at(q, p.ab[:, 0], -m.tourbillons)
     print(f"Courants : chaleur {b / a - 1:+.0e}, jusqu'a {abs(p.Ts - t0)[m.eau].max():.1f} degC en un mois"); assert abs(b / a - 1) < 1e-12 and (p.Ts == t0)[~m.eau].all() and abs(q[m.eau]).max() < 1e-4 * abs(m.tourbillons).max()
     p.Ts[:] = p.fond[:] = 290.; m.duree = 86400.; m.coule(); assert abs(p.Ts - 290)[m.eau].max() < 1e-3
-    hiver = p.soleil(0)[2], p.soleil(182.5 * 86400)[2]; assert SAISON is not None or hiver[0] > .39 and hiver[1] < -.39
+    hiver = p.soleil((172 - DEPART) * 86400)[2], p.soleil((354.5 - DEPART) * 86400)[2]; assert SAISON is not None or hiver[0] > .39 and hiver[1] < -.39
     t = Terrain(); q = unit(np.random.default_rng(0).standard_normal((50000, 3))); h = t.altitude(q); print(f"Mers {(h < 0).mean() * 100:.0f} %, sommet {h.max():.0f} m"); assert abs((h < 0).mean() - MERS) < .05
+    # Un faible tourbillon sur une mer a 29 degC devient un cyclone en trois jours. Sans l'air que les orages avalent (MELE a 0), il reste a 5 hPa
+    c = np.array([np.cos(.26), 0, np.sin(.26)]); p = Planete(16, 6371e3, 24., type("Plat", (), {"altitude": lambda s, q, detail=0: np.full(q.shape[:-1], -100.)})(), c, 5.); s = .5 * (SIGMA[1:] + SIGMA[:-1]); T = np.maximum(300 * s**.19, 200); p.Ts[:] = p.fond[:] = 302; p.ps[:] = 1.01e5
+    p.Q[0] = (T / (s * 1.01)**(RD / 1005))[:, None]; p.Q[1] = np.where(s > .2, .75 * .622 * 610.94 * np.exp(17.625 * (T - 273.15) / (T - 30.11)) / (s * 1.01e5), 1e-6)[:, None]; d = np.arccos(np.clip(p.r @ c, -1, 1)) * p.rayon; e = np.cross(c, p.r); e /= np.linalg.norm(e, axis=1)[:, None] + 1e-9; x = d / 200e3
+    p.Q[2:] = ((15 * x * np.exp(.5 - .5 * x * x))[:, None] * e).T[:, None] * np.clip((s - .15) / .7, 0, 1)[:, None]; p.avance(3 * 86400.); creux = (np.median(p.ps[d < 2e6]) - p.ps[d < 1.5e6].min()) / 100; print(f"Un tourbillon de 15 m/s, trois jours plus tard : {creux:.0f} hPa de creux"); assert creux > 10
     print("Tout est bon.")
 
 

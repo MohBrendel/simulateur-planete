@@ -66,7 +66,8 @@ float dense(float k) { return k < p_vue.z ? p_vue.y : .0147; }      // les deux 
 #if NOYAU == COUVRE                                         // chaque maille est-elle dans le nuage ? 0 a 1, rangee dans rhs, libre entre deux pas
 [numthreads(4, 4, 4)] void Calcule(uint3 fil : SV_DispatchThreadID, uint3 groupe : SV_GroupID, uint rang : SV_GroupIndex) {
   if (rang == 0u) { g_bas = 0xffffffffu; g_haut = 0u; } GroupMemoryBarrierWithGroupSync();
-  int3 c = int3(fil); if (all(c.xy < p_n) && c.z < p_nz) { int o = I(c.z, c.y, c.x); float2 q = opaque(o, c.z); float x = c.z == p_nz-1 ? 0. : saturate(q.x/(seuil(c.z)*(1. - .6*q.y))); b_rhs[o] = x; InterlockedMin(g_bas, asuint(x));
+  int3 c = int3(fil); if (all(c.xy < p_n) && c.z < p_nz) { int o = I(c.z, c.y, c.x); float2 q = opaque(o, c.z); float x = c.z == p_nz-1 ? 0. : saturate(q.x/(seuil(c.z)*(1. - .6*q.y))); if (place(float2(p_n - 1, 0)).x*p_dx > 1e5) x = lerp(x, saturate(log2(max(q.x, 1e-9)/5e-5)/7.6), smoothstep(6000., 9000., hauteur(float(c.z))*p_dx)); b_rhs[o] = x;      // le voile d'un cyclone n'a pas de surface : la couverture y dit l'opacite, de 5e-5 a 1e-2 par metre, comme dans Rendu.ush
+    InterlockedMin(g_bas, asuint(x));
     // sans nuage mais pas vide : la pluie, et la poussiere que le vent leve au ras du sol. Trop peu pour la peau, assez pour que les rayons s'y arretent
     if (r(c.z)*(b_s[5*T()+o] + b_s[6*T()+o]) > 2e-6 || (p_frein > 0. && p_Tmer <= 0. && hauteur(float(c.z))*p_dx < 600.)) x = max(x, .0005); InterlockedMax(g_haut, asuint(x)); }
   GroupMemoryBarrierWithGroupSync(); if (rang == 0u) { int b = bloc(int3(groupe)); b_rhs[b] = asfloat(g_bas); b_rhs[b+1] = asfloat(g_haut); }

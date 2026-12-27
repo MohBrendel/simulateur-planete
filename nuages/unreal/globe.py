@@ -24,18 +24,20 @@ def meteo(neuf, large=32, fin=96):
     chemin = os.path.join(RENDU, "globe.npz"); terrain = planete.Releve(os.path.join(RACINE, "out/terre.bin")); assert affine.PAS == PAS; monde = lambda n: planete.Planete(n, 6371e3, 24., terrain); champs = "ps Q Ts sol fond etages eaux".split()
     if not neuf and os.path.exists(chemin):
         d = np.load(chemin)
-        if "vent" in d and str(d["nom"]) == terrain.nom and int(d["film"]) == FILM: return monde(fin), {k: d[k] for k in d.files}
+        if "tot_ps" in d and str(d["nom"]) == terrain.nom and int(d["film"]) == FILM: return monde(fin), {k: d[k] for k in d.files}
     p = monde(large); os.makedirs(RENDU, exist_ok=True)
     for j in range(20): p.avance(86400.); print(f"meteo : jour {j + 1} sur 24", flush=True)
     f = monde(fin); resserre(p, f)
-    for j in range(3): f.avance(86400.); print(f"meteo : jour {j + 21} sur 24", flush=True)
+    for j in range(3):
+        f.avance(86400.); print(f"meteo : jour {j + 21} sur 24", flush=True)
+        if j == 0: tot = dict({"tot_" + k: getattr(f, k).astype(np.float32) for k in champs}, tot_t=f.t, tot_vent=f.courants.vent.copy(), tot_poids=f.courants.poids)      # la zone partira de la : il faut quatre jours a une tempete pour grandir dans ses mailles fines
     t0 = f.t; vent, poids = f.courants.vent.copy(), f.courants.poids; suite = []; c, veille = affine.Carte(f.r, 2048), affine.HEURES // PAS
     for i in range(-veille, FILM):
         suite.append({k: getattr(f, k).astype(np.float32) for k in champs})
         if i == 0: froid, debut = c.lit(f.Ts).reshape(2048, 4096), f.soleil()
         if i >= 0: film("", i, affine.affine(f, [x["Q"][1:] for x in suite[-1 - veille:]], 2048, c)[0], f, affine.Carte(f.r, 256) if i == 0 else None); print(f"film du globe : image {i + 1} sur {FILM}", flush=True)
         if i < FILM - 1: f.avance(PAS * 3600.)
-    d = dict(nom=terrain.nom, film=FILM, froid=froid, soleil=debut, t0=t0, vent=vent, poids=poids, **{k: np.array([x[k] for x in suite]) for k in champs}); np.savez(chemin, **d); return f, d
+    d = dict(tot, nom=terrain.nom, film=FILM, froid=froid, soleil=debut, t0=t0, vent=vent, poids=poids, **{k: np.array([x[k] for x in suite]) for k in champs}); np.savez(chemin, **d); return f, d
 
 
 def film(quoi, i, nues, p, carte=None):
@@ -49,6 +51,15 @@ def au_sol(c, ps, Q):
     """Ce que l'ecran affiche, sur la carte c : temperature de l'air ramenee au sol, vent de la couche la plus basse (une centaine de metres), pression."""
     import numpy as np, planete
     return np.array([c.lit(x) for x in (Q[0, 0] * (ps / planete.P0)**(planete.RD / 1005), *Q[2:, 0], ps)], np.float32)
+
+
+def tempete(g, d):
+    """La plus forte tempete tropicale du globe au milieu du film : un creux de pression au-dessus de la mer, entre 5 et 18 degres, et de l'air plus chaud en altitude en son centre. Rend latitude et longitude, ou rien."""
+    import numpy as np, planete
+    from scipy.spatial import cKDTree
+    i = len(d["ps"]) - FILM // 2; ps, s = d["ps"][i], .5 * (planete.SIGMA[1:] + planete.SIGMA[:-1]); mer = ps * np.exp(g.haut * planete.G / (planete.RD * 288)); T = (d["Q"][i, 0, 6:8] * (s[6:8, None] * ps / planete.P0)**(planete.RD / 1005)).mean(0); lat, lon = np.degrees(np.arcsin(g.r[:, 2])), np.degrees(np.arctan2(g.r[:, 1], g.r[:, 0]))
+    c = np.flatnonzero((g.terre < .5) & (abs(lat) > 5) & (abs(lat) < 18)); autour = cKDTree(g.r).query_ball_point(g.r[c], 900 / RAYON); creux = np.array([np.median(mer[v]) - mer[a] if T[a] > np.median(T[v]) + .5 else 0 for a, v in zip(c, autour)]); k = c[creux.argmax()]
+    if creux.max() > 300: print(f"tempete tropicale : {creux.max() / 100:.0f} hPa de creux", flush=True); return round(lat[k]), round(lon[k])
 
 
 def choisit(h):
@@ -67,12 +78,13 @@ def zone(g, d, lat, lon, face=64, zoom=7.):
     a, b = np.radians([lat, lon]); centre = np.array([np.cos(a) * np.cos(b), np.cos(a) * np.sin(b), np.sin(a)]); f = planete.Planete(face, 6371e3, 24., g.terrain, centre, zoom); veille = affine.HEURES // PAS
     def pose(i): [getattr(g, k).__setitem__(..., d[k][i]) for k in "ps Q Ts sol fond etages eaux".split()]
     def poids(de, vers, larg): w, i = cKDTree(de.r).query(vers.r, k=21); w = np.exp(-1.1 * (w / larg)**2) * de.aire[i] + 1e-30; w /= w.sum(1, keepdims=True); return csr_matrix((w.ravel(), i.ravel(), np.arange(0, w.size + 1, 21)), (vers.C, de.C))
-    pose(0); g.t = float(d["t0"]); g.courants.vent[:] = d["vent"]; g.courants.poids = float(d["poids"]); resserre(g, f)
+    [getattr(g, k).__setitem__(..., d["tot_" + k]) for k in "ps Q Ts sol fond etages eaux".split()]; g.t = float(d["tot_t"]); g.courants.vent[:] = d["tot_vent"]; g.courants.poids = float(d["tot_poids"]); resserre(g, f); f.avance(float(d["t0"]) - g.t)
+    bord = .3 * np.clip(np.arccos(np.clip(f.r @ centre, -1, 1)) * RAYON / 1000 - 1, 0, 1)      # la zone est guidee de loin seulement : le globe, trop grossier, y eteindrait les tempetes qu'elle fait grandir
     monte, descend = poids(f, g, g.pas_h), poids(g, f, g.pas_h); passe = [f.Q[1:].astype(np.float32)]; ici = (centre, 1300 / RAYON); k = affine.Carte(f.r, 2048, ici, f.taille); petite = affine.Carte(f.r, 128, ici, f.taille); releves = []
     for i in range(1 - veille, FILM):
         f.avance(PAS * 3600.); pose(i + veille)
         for q in (0, 2, 3, 4):
-            for c in range(3, planete.K): f.Q[q, c] += .3 * (descend @ (g.Q[q, c] - monte @ f.Q[q, c]))      # au-dela de 96 km, la zone garde les memes depressions que le globe (von Storch 2000)
+            for c in range(3, planete.K): f.Q[q, c] += bord * (descend @ (g.Q[q, c] - monte @ f.Q[q, c]))      # au-dela de 96 km, la zone garde les memes depressions que le globe (von Storch 2000)
         f.Q[2:] -= np.einsum("ikc,ci->kc", f.Q[2:], f.r) * f.r.T[:, None]; passe.append(f.Q[1:].astype(np.float32))
         if i >= 0: film("Z", i, affine.affine(f, passe[-4:], 2048, k)[0], f, affine.Carte(f.r, 256, ici, f.taille) if i == 0 else None); releves.append(au_sol(petite, f.ps, f.Q)); print(f"film de la zone : image {i + 1} sur {FILM}", flush=True)
     np.save(RENDU + "/zone.npy", releves); return [float(x) for x in k.zone[:9]]
@@ -104,15 +116,15 @@ def images(neuf=False, ou=None):
     """Toutes les images du globe (4096 x 2048) et de la zone. ou : latitude et longitude de la zone. Ce qui est deja calcule est garde. Rend la direction du soleil et le repere de la zone."""
     import json, subprocess, numpy as np
     from PIL import Image
-    os.chdir(RACINE); [sys.path.insert(0, d) for d in (RACINE, os.path.join(RACINE, "nuages"))]; g, d = meteo(neuf); import carte_terre as t
-    note = os.path.join(RENDU, "globe.json"); ancien = json.load(open(note)) if os.path.exists(note) else {}; ancien = ancien if isinstance(ancien, dict) and ancien.get("nom") == g.terrain.nom and not neuf else {}
+    os.chdir(RACINE); [sys.path.insert(0, d) for d in (RACINE, os.path.join(RACINE, "nuages"))]; g, d = meteo(neuf); import carte_terre as t, planete
+    note = os.path.join(RENDU, "globe.json"); ancien = json.load(open(note)) if os.path.exists(note) else {}; ancien = ancien if isinstance(ancien, dict) and (ancien.get("nom"), ancien.get("debut")) == (g.terrain.nom, planete.DEPART) and not neuf else {}
     taille = lambda a, f=Image.Resampling.BOX: np.asarray(Image.fromarray(a.astype(np.float32)).resize((4096, 2048), f)); proche = Image.Resampling.NEAREST; h = taille(t.h); x = np.maximum(h, 0)
     sol("", h, taille(t.lac, proche), taille(t.q, proche), taille(t.pl), taille(t.ro, proche), taille(t.tp), (np.roll(x, -1, 1) - np.roll(x, 1, 1)) / 2 / 9772 / np.maximum(np.sin((np.arange(2048) + .5) / 2048 * np.pi), .1)[:, None], -np.gradient(x, axis=0) / 9772, d["froid"])
-    ou = list(ou or ancien.get("ou") or choisit(t.h)); print("zone detaillee : latitude %g, longitude %g" % tuple(ou), flush=True)
+    ou = list(ou or ancien.get("ou") or tempete(g, d) or choisit(t.h)); print("zone detaillee : latitude %g, longitude %g" % tuple(ou), flush=True)
     if ou != ancien.get("ou") or not os.path.exists(RENDU + "/zone.npy"):
         subprocess.run(["bash", "compile.sh", "meso"], check=True); subprocess.run(["./meso", "zone", *map(str, ou)], check=True); m = np.fromfile("out/meso_zone.bin", np.float32); n = int(m[0]); m = m[4:].reshape(16, n, n)[:, 276:276 + 2048, 276:276 + 2048]      # 2048 km au milieu, a 1 km
-        y, x = np.gradient(np.maximum(m[0], 0)); sol("Z", m[0], m[1], m[2] / 3.156e7, m[3], m[4], m[15], x / 1000, -y / 1000); ancien = dict(nom=g.terrain.nom, soleil=[float(v) for v in d["soleil"]], ou=ou, zone=zone(g, d, *ou)); json.dump(ancien, open(note, "w"))
-    import affine, planete; c = affine.Carte(g.r, 180); v = affine.HEURES // PAS; releves = np.array([au_sol(c, d["ps"][v + i], d["Q"][v + i]) for i in range(FILM)]); fin = np.load(RENDU + "/zone.npy"); donnees = ICI + "/Nuages/Donnees"; os.makedirs(donnees, exist_ok=True)      # pour Globe.cpp
+        y, x = np.gradient(np.maximum(m[0], 0)); sol("Z", m[0], m[1], m[2] / 3.156e7, m[3], m[4], m[15], x / 1000, -y / 1000); ancien = dict(nom=g.terrain.nom, debut=planete.DEPART, soleil=[float(v) for v in d["soleil"]], ou=ou, zone=zone(g, d, *ou)); json.dump(ancien, open(note, "w"))
+    import affine; c = affine.Carte(g.r, 180); v = affine.HEURES // PAS; releves = np.array([au_sol(c, d["ps"][v + i], d["Q"][v + i]) for i in range(FILM)]); fin = np.load(RENDU + "/zone.npy"); donnees = ICI + "/Nuages/Donnees"; os.makedirs(donnees, exist_ok=True)      # pour Globe.cpp
     with open(donnees + "/globe.bin", "wb") as f: [np.asarray(x, np.float32).tofile(f) for x in ([FILM, PAS, VITESSE, depart(ancien), planete.DEPART + .5 + float(d["t0"]) / 86400 + 1, *ancien["zone"], 180, 128], releves, fin)]
     return ancien
 
