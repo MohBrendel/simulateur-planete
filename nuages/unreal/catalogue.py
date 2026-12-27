@@ -40,9 +40,9 @@ SIMULEES = {   # cle : (titre, phrase, preréglage de nuage.py, reglages, vue)
     "tornade": ("Tornade", "Le tourbillon se resserre, la pression chute et le nuage descend", "tornade",      # mailles de 20 m au coeur. Air humide : base basse. Frottement de Roberts et Xue 2017
                 dict(RESOLUTION=144, ETIRE=6, ETIRE_Z=3, CREUX=1, FREIN=.01, CISAILLEMENT=10, CHALEUR_SOL=40, EVAPORATION_SOL=100, HUMIDITE_SOL=83),
                 dict(vitesse=5, suivi=1000, camera=(-1500, -500, 70), regard=(18, 12), soleil=(18, 150), bourgeons=.7)),
-    "cyclone": ("Cyclone", "Un air qui tourne à peine, sur une mer chaude : des orages naissent, s'enroulent en murs, et l'œil s'ouvre", "cyclone",      # a sa vraie taille : reduit deux fois, l'oeil l'etait aussi et se remplissait. Mailles de 2 km au centre, couches de 280 m pres de la mer, par ou l'air entre. 1400 km de large : dans 640, l'air manquait et il ne murissait jamais
-                dict(LARGEUR=1400000, RESOLUTION=192, PLAT=8, ETIRE=6, ETIRE_Z=2, HAUTEUR=21000, ECHELLE=1, PERTURBATION=32, TOURBILLON=190, STABILITE=4., HUMIDITE_ALTITUDE=60, MER=28, LATITUDE=35, CREUX=1),
-                dict(vapeur=0.3, vitesse=240, camera=(-190000, 0, 300000), regard=(0, -58), soleil=(34, 130), bourgeons=2.2, relief=.7)),
+    "cyclone": ("Cyclone", "Déjà formé : un œil profond, son mur, et des bandes de pluie qui s'enroulent autour", "cyclone",      # reduit deux fois. Mailles de 470 m dans l'oeil, 1,5 km a 60 km : plus larges, peu d'orages y naissent autour du mur. Couches aussi epaisses que ces mailles : plus minces, l'air entre trop pres du centre et le mur se referme sur l'oeil. Forme a l'installation par la carte graphique : six heures, en partant d'une large tempete sans oeil
+                dict(LARGEUR=400000, RESOLUTION=256, ETIRE=6, ETIRE_Z=1.5, HAUTEUR=21000, ECHELLE=2, PERTURBATION=35, TOURBILLON=120, HUMIDITE_ALTITUDE=75, CREUX=1),
+                dict(vapeur=0.3, formation=360, vitesse=60, camera=(-72000, 0, 70000), regard=(0, -43), soleil=(34, 130), bourgeons=2.2, relief=.7)),
     "mer_chaude": ("Mer chaude", "Une mer à 30 °C sous un alizé : aucune tempête au départ, des cumulus puis des averses et des tours montent d'eux-mêmes", "cyclone",
                    dict(LARGEUR=48000, RESOLUTION=192, PLAT=1.5, ETIRE_Z=2, HAUTEUR=17000, ECHELLE=3, VENT=7, PERTURBATION=0, HUMIDITE_ALTITUDE=80, SEUIL_PLUIE=1),
                    dict(vapeur=.15, tuiles=0, vitesse=20, camera=(-16000, 0, 300), regard=(0, 13), soleil=(38, 130), bourgeons=.6)),
