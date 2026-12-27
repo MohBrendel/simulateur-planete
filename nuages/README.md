@@ -170,7 +170,9 @@ L'arcus et le nuage-mur ne sont pas dessinés. La pluie refroidit l'air et le ch
 
 La scène « Passage du front » (hors du menu : `supercellule-front`) laisse la caméra posée au sol (`pose=1` dans `catalogue.py`) : l'étagère arrive, la rafale souffle, la température chute, puis la pluie tombe.
 
-La scène « Supercellule à tornade » (hors du menu : `supercellule-tornade`) ne pose aucun tourbillon. Son vent tourne sur les 800 premiers mètres (`TOURNANT`), comme sous les supercellules à tornade mesurées par la campagne VORTEX2 (Coffer et Parker, 2017). À l'installation, l'orage entier vit d'abord sur des mailles larges. Le calcul relève chaque tourbillon qui descend près du sol, sous une ascendance et hors de la pluie (`guette` dans `exporte.py`). Il resserre ensuite ses mailles à 41 m sur les cinq meilleurs, trois minutes chacun, et ouvre la scène sur le plus fort (`chasse`). La tornade touche terre ou avorte : rien ne la force.
+La scène « Tornade » du menu (`mesocyclone`) s'ouvre sous une supercellule entière, déjà formée. À l'installation, l'orage vit d'abord 30 minutes sur des mailles larges, avec le vent des supercellules à tornade mesurées par la campagne VORTEX2 (Coffer et Parker, 2017) : il tourne sur les 800 premiers mètres (`TOURNANT`). Le calcul cherche ensuite où l'air monte et tourne le plus, resserre ses mailles à 19 m à cet endroit et laisse la tornade se nouer pendant cinq minutes. La caméra se pose à 1,6 km, du côté où la pluie la cache le moins.
+
+Une chose est donnée au passage : `circulation`, un supplément de rotation près du sol, sous l'ascendance (6 × 10⁴ m²/s, environ 10 m/s de vent à 700 m du centre). Les mailles de 100 m de la première étape en perdent trop : sans ce supplément, les tourbillons essayés n'ont pas dépassé 25 m/s. Le resserrement, la chute de pression, le nuage-mur, l'entonnoir et la poussière sont calculés. `circulation=0` dans `catalogue.py` laisse l'orage se débrouiller seul.
 
 La supercellule existe en trois airs de départ : classique, sèche (peu de pluie, base haute) et noyée (pluie partout, dessous bleu-vert). Seuls l'humidité, la stabilité et le vent changent.
 
