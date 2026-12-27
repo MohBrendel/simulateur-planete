@@ -334,7 +334,7 @@ FILS void Calcule(uint3 fil : SV_DispatchThreadID, uint rang : SV_GroupIndex) {
 FILS void Calcule(uint3 fil : SV_DispatchThreadID, uint rang : SV_GroupIndex) {
   COLONNE; int t = T(), o = sol(j, i)*p_n*p_n + l; float u = b_s[o] + p_repere.x, v = b_s[t+o] + p_repere.y;
 #if MER
-  float V = sqrt(u*u + v*v), f = 1./(1. + p_dt*p_echelle*1e-3*min(.8 + .065*V, 1.9)*V/p_dx);
+  float V = sqrt(u*u + v*v), f = 1./(1. + p_dt*p_echelle*1e-3*min(.8 + .065*V, 2.5)*V/p_dx);
   if (p_creux > 0.) b_s[3*t+o] += .5*V*V*(1. - f*f)/(CP*ex(0));      // ce que le frottement prend au vent rechauffe l'air (Bister et Emanuel 1998)
 #else
   float V = sqrt(u*u + v*v) + .3, f = 1./(1. + p_dt*(b_surf[2*p_n*p_n+l] == 1. ? .0015 : p_frein)*V/p_dx);

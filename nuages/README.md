@@ -16,10 +16,11 @@ pip install -r requirements.txt
 
 Ils ne sont pas dessinés d'avance : change les conditions et ils n'apparaissent plus.
 
-- **Cyclone** : au départ, un air humide qui tourne déjà (26 m/s à 80 km du centre), sans un nuage, sur une mer à 30 °C. Le reste vient du calcul : l'air monte en anneau, le cœur se réchauffe de 10 °C, la pression chute, l'air redescend au centre et ouvre l'œil, les bandes de pluie s'enroulent. Sur une mer à 22 °C, il reste presque deux fois plus faible.
+- **Cyclone** : au départ, un air humide qui tourne déjà (32 m/s à 190 km du centre), sans un nuage, sur une mer à 27 °C. Le reste vient du calcul : l'air monte en anneau, le cœur se réchauffe de 10 °C, la pression chute, l'air redescend au centre et ouvre l'œil, les bandes de pluie s'enroulent. Sur une mer à 22 °C, il reste presque deux fois plus faible.
   Trois effets le nourrissent ou le limitent : la mer s'évapore davantage sous la basse pression ; le frottement réchauffe l'air (Bister et Emanuel 1998) ; la turbulence horizontale empêche le mur de se refermer sur l'œil (`BRASSE` dans `nuage.comp`, d'après Bryan et Rotunno 2009).
-  Il est **réduit deux fois** (`ECHELLE`) : distances et durées divisées par 2, rotation de la Terre et échanges avec la mer multipliés d'autant (méthode DARE, Kuang 2005). Près de la mer, les couches ont 280 m d'épaisseur et les mailles 1,5 km de large (`PLAT`) : c'est par cette mince couche que l'air entre. Avec des couches trop épaisses, ou des mailles trop larges loin du centre, il ne reste qu'un seul mur.
-  L'œil dérive : le domaine le suit, pour que les mailles fines restent dessus. Au-dessus de 6 à 9 km, les bourgeons laissent place à un voile de glace, plus ou moins transparent selon la glace calculée, et peigné par le vent (`NuageFibres`). `python3 nuage.py cyclone` garde l'ancienne version, réduite dix fois et sans œil.
+  Il est à sa **vraie taille** : un domaine de 1 400 km, des mailles de 2 km au centre, des couches de 280 m près de la mer, par où l'air entre. Réduit deux fois, son œil l'était aussi et se remplissait ; dans un domaine de 640 km, il ne mûrissait jamais. Il lui faut dix-huit heures de météo, soit quatre minutes et demie à la vitesse de la scène, pour un œil d'une trentaine de kilomètres et un mur à 60 m/s. Limite connue : il continue ensuite à forcir, faute de laisser la mer refroidir sous lui.
+  Le frottement de la mer plafonne à 0,0025 au-delà de 26 m/s (mesuré par Donelan et al. 2004), et la turbulence mélange sur 1 000 m (Bryan 2012, calé sur des vols dans des ouragans).
+  L'œil dérive : le domaine le suit, pour que les mailles fines restent dessus. Vu de si loin, le nuage n'a pas de surface : son opacité vient directement de l'eau et de la glace calculées, un voile mince laisse voir la mer, un mur épais renvoie la lumière. Plus fin que les mailles, son relief est un bruit que le vent calculé emporte et étire : en haut des stries s'enroulent autour de l'œil, près de la mer des cumulus (`NuageRides`). Sa force est réglée sur six ouragans (Dorian, Florence, Ian, Larry, Lee, Sam) mesurés dans les images publiques du satellite GOES-16, à 500 m par pixel, entre 28 et 70 km de l'œil : la clarté y varie d'environ 1 % à chaque taille, de 1 à 16 km. Aucune image n'est utilisée comme texture. `python3 nuage.py cyclone` garde l'ancienne version, réduite dix fois et sans œil.
 - **Tornade** : on regarde de près sous un orage qui tourne. L'air instable et cette rotation large (12 m/s à 1,5 km) sont donnés, le resserrement ne l'est pas.
   Hors d'Unreal, l'entonnoir est plus fin que la grille : sa place et sa largeur sont tirées du tourbillon simulé, là où la pression baisse assez pour que l'air se condense.
 - **Supercellule** : l'orage entier, avec le vent qui change en montant. Il tourne, mais une tornade y reste rare, comme en vrai.
@@ -111,8 +112,8 @@ La neige ne fait pas de bruit : elle étouffe les aigus du vent et du tonnerre. 
 Le menu a cinq scènes (`MENU` dans `unreal/catalogue.py`). Toutes s'ouvrent à l'instant zéro, sans un nuage :
 - **cumulonimbus**, **supercellule** : une grosse bulle d'air tiède dans un air instable ; pour la supercellule, un vent qui change avec l'altitude ;
 - **tornade** : la même chose sous une large rotation, 12 m/s à 1,5 km ;
-- **cyclone** : une mer à 30 °C et une dépression tropicale sans nuage. L'œil, son mur, les bandes de pluie et l'air sec entre elles viennent du calcul ;
-- **mer chaude** : la même mer sous un air calme.
+- **cyclone** : une mer à 27 °C et une dépression tropicale sans nuage. L'œil, son mur, les bandes de pluie et l'air sec entre elles viennent du calcul ;
+- **mer chaude** : une mer à 30 °C sous un air calme.
 
 Les autres types de nuages (cumulus, stratus, cirrus…) restent dans `catalogue.py` pour les essais et l'atelier : ajoute leur clé à `MENU` pour les revoir. `FINESSE=1.5 python3 unreal/installe.py` resserre toutes les mailles 1,5 fois ; `FINESSE=0.75` allège si l'image rame.
 

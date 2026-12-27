@@ -42,9 +42,10 @@ float p_suivi;
 int F(int3 a) { int m = 2*p_n; return (a.z*m + (a.y%m + m)%m)*m + (a.x%m + m)%m; }
 float ras(int k) { return saturate((pr(k) - 79000.)/11000.); }      // 1 sous 1 km d'altitude, 0 au-dessus de 2 : la, la neige qui tombe est un rideau, plus un nuage
 // Opacite du nuage (1/m) et part de glace. 150 gouttes par cm3, cristaux de 35 microns ; en altitude la grele, melee de neige, fait corps avec le nuage
+bool cyclone() { return place(float2(p_n - 1, 0)).x*p_dx > 1e5; }
 float2 opaque(int o, int k) {
   int t = T(); float T_ = (b_s[3*t+o] + p_t00 + b_eau[t+o])*ex(k), f = liquide(T_), x = r(k)*b_eau[o], g = 1.5*r(k)*max(b_s[6*t+o], 0.)/.28;
-  return float2(11.67*pow(max(x*f, 1e-12), .6667) + 1.5*x*(1. - f)/.0321 + 5.*g*(1. - .75*flocons(r(k)*b_s[6*t+o], T_))*saturate((283. - T_)/10.)*(1. - ras(k)), 1. - f);      // un flocon reste quatre fois plus longtemps en l'air qu'un grelon : a masse egale, il compte moins
+  return float2(11.67*pow(max(x*f, 1e-12), .6667) + 1.5*x*(1. - f)/.0321 + (cyclone() ? 1. : 5.)*g*(1. - .75*flocons(r(k)*b_s[6*t+o], T_))*saturate((283. - T_)/10.)*(1. - ras(k)), 1. - f);      // un flocon reste quatre fois plus longtemps en l'air qu'un grelon : a masse egale, il compte moins
 }
 // Par bloc de 4 x 4 x 4 mailles, range apres la couverture : la plus petite et la plus grande. Un groupe entoure de blocs tous pleins ou tous vides n'a pas de surface a chercher
 int bloc(int3 b) { int m = p_n/4; return T() + 2*((clamp(b.z, 0, p_nz/4-1)*m + (b.y + m)%m)*m + (b.x + m)%m); }
@@ -66,7 +67,7 @@ float dense(float k) { return k < p_vue.z ? p_vue.y : .0147; }      // les deux 
 #if NOYAU == COUVRE                                         // chaque maille est-elle dans le nuage ? 0 a 1, rangee dans rhs, libre entre deux pas
 [numthreads(4, 4, 4)] void Calcule(uint3 fil : SV_DispatchThreadID, uint3 groupe : SV_GroupID, uint rang : SV_GroupIndex) {
   if (rang == 0u) { g_bas = 0xffffffffu; g_haut = 0u; } GroupMemoryBarrierWithGroupSync();
-  int3 c = int3(fil); if (all(c.xy < p_n) && c.z < p_nz) { int o = I(c.z, c.y, c.x); float2 q = opaque(o, c.z); float x = c.z == p_nz-1 ? 0. : saturate(q.x/(seuil(c.z)*(1. - .6*q.y))); if (place(float2(p_n - 1, 0)).x*p_dx > 1e5) x = lerp(x, saturate(log2(max(q.x, 1e-9)/5e-5)/7.6), smoothstep(6000., 9000., hauteur(float(c.z))*p_dx)); b_rhs[o] = x;      // le voile d'un cyclone n'a pas de surface : la couverture y dit l'opacite, de 5e-5 a 1e-2 par metre, comme dans Rendu.ush
+  int3 c = int3(fil); if (all(c.xy < p_n) && c.z < p_nz) { int o = I(c.z, c.y, c.x); float2 q = opaque(o, c.z); float x = c.z == p_nz-1 ? 0. : saturate(q.x/(seuil(c.z)*(1. - .6*q.y))); if (cyclone()) x = saturate(log2(max(q.x, 1e-9)/5e-5)/7.6); b_rhs[o] = x;      // vu de si loin, un nuage n'a pas de surface : la couverture d'un cyclone dit son opacite, de 5e-5 a 1e-2 par metre, comme dans Rendu.ush
     InterlockedMin(g_bas, asuint(x));
     // sans nuage mais pas vide : la pluie, et la poussiere que le vent leve au ras du sol. Trop peu pour la peau, assez pour que les rayons s'y arretent
     if (r(c.z)*(b_s[5*T()+o] + b_s[6*T()+o]) > 2e-6 || (p_frein > 0. && p_Tmer <= 0. && hauteur(float(c.z))*p_dx < 600.)) x = max(x, .0005); InterlockedMax(g_haut, asuint(x)); }
@@ -158,6 +159,7 @@ float3 souffle(int3 a) { return .5*float3(porte(0, a) + porte(0, a + int3(1,0,0)
 // La texture d'un nuage ne depend que de l'air ou il est, jamais de la scene. x : diametre des plus gros bourgeons (m). Ils grandissent avec la vigueur des remous (.2 dans une onde, .4 dans un petit cumulus, 2 dans une tour d'orage) et avec la hauteur deja gravie, comme tout panache (Morton, Taylor et Turner 1956) : la base est lisse, le sommet bourgeonne
 // y : force des stries, nulle ou l'air est brasse, tout pareil, ou change trop vite d'un point a l'autre, dans les mailles trop larges, et sous la pluie, qui vient de plus haut ; z : part de glace ; w : altitude d'ou vient cet air (km). L'eau s'en souvient, a 3 % pres : elle voyage avec lui, et l'air de depart en contient de moins en moins vers le haut
 float4 humeur(int3 a) {
+  if (cyclone()) { float w = 0.; for (int j = 0; j < 4; j++) w = max(w, b_avant[2*T() + I(clamp(a.z - 3*j, 0, p_nz-1), tour(a.y), tour(a.x))]); return float4(smoothstep(.5, 6., w), 0., 1., 0.); }      // un cyclone : la ou l'air monte dessous, la nappe bourgeonne ; ailleurs c'est un voile lisse
   int n = 0, k, t = T(); float3 x = souffle(a + int3(2,0,0)) - souffle(a - int3(2,0,0)), y = souffle(a + int3(0,2,0)) - souffle(a - int3(0,2,0)), z = souffle(a + int3(0,0,2)) - souffle(a - int3(0,0,2)); float3 e = float3(serre(tour(a.x)), serre(tour(a.y)), 1./epais(clamp(a.z, 0, p_nz-1)))/(4.*p_dx); x *= e.x; y *= e.y; z *= e.z;
   float S = sqrt(2.*(x.x*x.x + y.y*y.y + z.z*z.z) + (x.y + y.x)*(x.y + y.x) + (x.z + z.x)*(x.z + z.x) + (y.z + z.y)*(y.z + z.y)), V = S*pow(4.*p_dx*pow(1./(e.x*e.y*e.z*64.*p_dx*p_dx*p_dx), .3333), .6667), poids = 0., froid_ = 0., q = 0., pluie = 0., u[7];
   for (; n < 7; n++) {                                      // la ou il y a du nuage aux alentours, c'est son air qui compte
@@ -205,7 +207,8 @@ float couvre(float3 f) {                                    // couverture en un 
   if (any(c.xy >= p_n) || c.z >= p_nz) return;
   int o = I(c.z, c.y, c.x), t = T(); float2 q = opaque(o, c.z); float gel = saturate((283. - (b_s[3*t+o] + p_t00 + b_eau[t+o])*ex(c.z))/10.), S = vide ? b_rhs[o] : 0.;
   if (!vide) for (int e = 1; e < 3; e++) for (int a = 0; a < 27; a++) { int3 d = int3(a%3, a/3%3, a/9) - 1; S += b_rhs[I(clamp(c.z + e*d.z, 0, p_nz-1), tour(c.y + e*d.y), tour(c.x + e*d.x))]/float(2 << (3 + abs(d.x) + abs(d.y) + abs(d.z))); }
-  float tau = 0., dessus = 0., long_ = .8*p_dx, x = 0., ici = hauteur(float(c.z)), saut = p_etire_z > 0. ? 60./p_dx : 1.; for (int n = 0; n < 12; n++) { float3 loin = p_soleil*(x + .5*long_)/p_dx; float vers = couche(ici + loin.z); tau += .06*dense(vers)*long_*couvre(float3(maille(place(float2(c.xy)) + loin.xy), vers)); x += long_; long_ *= p_etire_z > 0. || p_vue.z < float(p_nz) ? 1.45 : 1.32; }      // plusieurs etages : l'ombre vient de plus loin
+  if (cyclone()) { S = 0.; for (int j = 0; j < 9; j++) { int2 d = int2(j%3, j/3) - 1; S += b_rhs[I(c.z, tour(c.y + d.y), tour(c.x + d.x))]/float(4 << (abs(d.x) + abs(d.y))); } S = lerp(S, b_rhs[o], smoothstep(4000., 8000., hauteur(float(c.z))*p_dx)); }      // pres de la mer, adouci d'une maille a plat, sans quoi les petits nuages se voyaient en carres
+  float tau = 0., dessus = 0., long_ = .8*p_dx, x = 0., ici = hauteur(float(c.z)), saut = p_etire_z > 0. ? 60./p_dx : 1.; for (int n = 0; n < 12; n++) { float3 loin = p_soleil*(x + .5*long_)/p_dx; float vers = couche(ici + loin.z); float plein = couvre(float3(maille(place(float2(c.xy)) + loin.xy), vers)); tau += long_*(cyclone() ? 5e-5*(exp2(7.6*plein) - 1.) : .06*dense(vers)*plein); x += long_; long_ *= p_etire_z > 0. || p_vue.z < float(p_nz) ? 1.45 : 1.32; }      // plusieurs etages : l'ombre vient de plus loin
   // Pluie, grele et neige au-dessus retiennent bien plus de lumiere que le nuage seul : la base d'un orage est sombre
   for (int h = 0; h < 6; h++) { float vers = couche(ici + float(h*h)*.6*saut); int z = min(int(vers + .001), p_nz-1), m = I(z, c.y, c.x); dessus += (h > 0 ? couvre(float3(float2(c.xy), vers)) : 0.)*min(dense(vers)*p_dx*saut/110., 1.) + 170.*r(z)*max(b_s[5*t+m] + b_s[6*t+m], 0.); }
   tau *= 1. + .25*min(dessus, 8.);

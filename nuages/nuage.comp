@@ -251,7 +251,7 @@ TAILLE(8, 8, 1);
 void main() {
   COLONNE; int t = T(), o = sol(j, i)*n*n + l; float u = s[o] + repere.x, v = s[t+o] + repere.y;
 #ifdef MER
-  float V = sqrt(u*u + v*v), f = 1./(1. + dt*echelle*1e-3*min(.8 + .065*V, 1.9)*V/dx);
+  float V = sqrt(u*u + v*v), f = 1./(1. + dt*echelle*1e-3*min(.8 + .065*V, 2.5)*V/dx);
   if (creux > 0.) s[3*t+o] += .5*V*V*(1. - f*f)/(CP*ex(0));      // ce que le frottement prend au vent rechauffe l'air (Bister et Emanuel 1998)
 #else
   float V = sqrt(u*u + v*v) + .3, f = 1./(1. + dt*(surf[2*n*n+l] == 1. ? .0015 : frein)*V/dx);
