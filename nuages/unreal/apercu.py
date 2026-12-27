@@ -10,7 +10,7 @@ import numpy as np
 ICI = os.path.dirname(os.path.abspath(__file__)); sys.path[:0] = [ICI, os.path.dirname(ICI)]
 import carte, exporte, traduit
 from catalogue import SIMULEES
-relais = lambda g, dt: max(240. if g.u["Tmer"] and g.vraie else 8. if g.etire_z else 25., 8. * dt)      # s, comme dans Simu.h
+relais = lambda g, dt: max(160. if g.u["Tmer"] and g.vraie else 8. if g.etire_z else 25., 8. * dt)      # s, comme dans Simu.h
 DOSSIER, SOL = os.path.join(ICI, "apercu"), (.09, .075, .055)      # la couleur du sol, une terre nue
 
 
