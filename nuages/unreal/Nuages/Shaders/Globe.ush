@@ -1,9 +1,13 @@
 // La planete vue de l'espace : sol, mer, nuages, air. Distances en km, centre en 0. Lu par le materiau M_Globe, et par globe.py --apercu qui le dessine sans Unreal.
 #pragma once
-static const float GLOBE_R = 6371., GLOBE_AIR = 6471., GLOBE_PI = 3.14159265;
-static const float3 GLOBE_RAYLEIGH = float3(5.802e-3, 13.558e-3, 33.1e-3), GLOBE_OZONE = float3(.65e-3, 1.881e-3, .085e-3);      // par km (Bruneton et Neyret 2008, Hillaire 2020)
+static const float GLOBE_R = 6371.;
+static const float GLOBE_AIR = 6471.;
+static const float GLOBE_PI = 3.14159265;
+static const float3 GLOBE_RAYLEIGH = float3(5.802e-3, 13.558e-3, 33.1e-3);
+static const float3 GLOBE_OZONE = float3(.65e-3, 1.881e-3, .085e-3);      // par km (Bruneton et Neyret 2008, Hillaire 2020)
 static const float GLOBE_BRUME = 2.0e-3;                                                       // air propre
-static const float3 GLOBE_HAUT = float3(2., 5., 10.), GLOBE_CACHE = float3(.92, .75, .35);     // altitude des nuages bas, moyens, hauts, et ce qu'ils cachent quand le ciel est couvert
+static const float3 GLOBE_HAUT = float3(2., 5., 10.);
+static const float3 GLOBE_CACHE = float3(.92, .75, .35);     // altitude des nuages bas, moyens, hauts, et ce qu'ils cachent quand le ciel est couvert
 
 float2 GlobeUV(float3 p) { return float2(atan2(p.y, p.x)/(2.*GLOBE_PI) + .5, .5 - asin(clamp(p.z, -1., 1.))/GLOBE_PI); }
 
@@ -27,7 +31,10 @@ struct FGlobeFilm { float Temps, Images, Duree; };
 
 // La zone detaillee : direction du centre, de l'est et du nord. Ses images sont carrees, distances justes depuis le centre
 struct FGlobeZone { float3 Centre, Est, Nord; };
-static const float ZONE_SOL = 1024., ZONE_NUE = 1300., ZONE_BORD = 1000., ZONE_FONDU = 350.;      // demi-largeurs des images (km), et rayon ou le globe reprend
+static const float ZONE_SOL = 1024.;
+static const float ZONE_NUE = 1300.;
+static const float ZONE_BORD = 1000.;
+static const float ZONE_FONDU = 350.;      // demi-largeurs des images (km), et rayon ou le globe reprend
 
 // Endroit de n dans une image de la zone (demi-largeur l), et part de la zone : 1 au centre, 0 au-dela du bord
 float3 GlobeZoneUV(FGlobeZone z, float3 n, float l) {
