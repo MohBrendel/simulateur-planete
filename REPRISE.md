@@ -35,24 +35,26 @@ Le volcan de la plaque 39 et le massif à faille viennent de l'ancienne planète
 Vue du cratère : `bash capture.sh 6 -300 380 90 -70 0 0 55 25 "Cratere" 34 -.3 cza=3000 tza=2705 brume=50000` (environ 7 minutes).
 
 ## Où en est la planète
-| | Vraie Terre | Tirage 8 | Tirage 7 | Tirage 8 à 1 h 57 |
-|---|---|---|---|---|
-| Terres émergées | 28,9 % | 29,0 % | 25,8 % | 29,0 % |
-| Altitude moyenne | 817 m | 784 m | 680 m | 818 m |
-| Sous 200 m | 29,1 % | 30,1 % | 31,4 % | 35,5 % |
-| Au-dessus de 2 000 m | 10,3 % | 10,6 % | 7,8 % | 11,7 % |
-| Au-dessus de 4 000 m | 2,8 % | 1,9 % | 0,7 % | 3,8 % |
-| Dimension des côtes (20 à 320 km) | 1,143 | 1,130 | 1,096 | 1,167 |
-| Îles de plus de 2 000 km² | 169 | 213 | 163 | |
-| Écart d'altitude à 100 km | 241 m | 338 m | 272 m | 422 m |
-| Alignement des chaînes | 0,385 | 0,220 | 0,236 | 0,328 |
-| Plus grand fleuve (m³/s) | 209 000 | 38 200 | 27 100 | 11 100 |
-| Bassins fermés | un cinquième | 14 % | 39 % | |
+| | Vraie Terre | Tirage 8 | Tirage 7 |
+|---|---|---|---|
+| Terres émergées | 28,9 % | 29,0 % | 25,8 % |
+| Altitude moyenne | 715 m | 683 m | 594 m |
+| Sous 200 m | 28,7 % | 31,1 % | 32,0 % |
+| Au-dessus de 2 000 m | 6,7 % | 6,9 % | 5,1 % |
+| Au-dessus de 4 000 m | 2,5 % | 1,6 % | 0,6 % |
+| Dimension des côtes (20 à 320 km) | 1,143 | 1,134 | 1,107 |
+| Îles de plus de 2 000 km² | 169 | 210 | 143 |
+| Écart d'altitude à 100 km | 241 m | 289 m | 230 m |
+| Alignement des chaînes | 0,385 | 0,376 | 0,417 |
+| Plus grands fleuves (milliers de m³/s) | 209, 41, 38, 38, 31 | 36, 22, 21, 17, 15 | 25, 21, 19, 17, 16 |
+| Bassins fermés | un cinquième | 12 % | 29 % |
+
+Les altitudes sont mesurées entre 60S et 60N : plus loin, la Terre compte les 3 000 m de glace de l'Antarctique, que `terre` ne contient pas (ils sont dans `poles`).
 
 ## À faire, dans l'ordre proposé
-1. Relief de la planète 8 trop accidenté à 100 km (338 m contre 241).
-2. Chaînes pas assez alignées depuis que les vallées y sont creusées (0,22 contre 0,385).
-3. Bassins fermés trop nombreux sur la planète 7 (39 % des terres contre un cinquième), fleuves encore petits.
+1. Trop peu de très hauts sommets : 1,6 et 0,6 % des terres au-dessus de 4 000 m, contre 2,5 %.
+2. Relief de la planète 8 encore un peu accidenté à 100 km (289 m contre 241).
+3. Bassins fermés trop nombreux sur la planète 7 (29 %) ; ses fleuves sont petits. Il coule trop d'eau en tout : 0,36 à 0,43 m par an contre 0,3.
 4. Dunes et buttes de karst : plus fines que 10 km, donc seulement marquées par la roche ; à dessiner aux étages fins.
 5. `meso N` suit la planète à 20 à 40 m près en altitude moyenne et à 94 à 98 % sur les côtes ; la version perdue faisait 2 à 5 m et 98 %.
 6. Ensuite seulement, les détails : neige du volcan liée au climat (mise à la main vers 2 500 m), fumerolles et soufre, ravines du niveau méso en peigne, bords de coulée anguleux de loin, vue au sol d'un front de glace.

@@ -35,8 +35,8 @@ def chaines(z,t):
     h=len(z);la,_=cadre(h);c=np.maximum(np.cos(la),.05)[:,None];km=np.pi*R/h;z=np.where(t,z,0).astype('f4');gx=(np.roll(z,-1,1)-np.roll(z,1,1))/(2*km*c);gy=np.gradient(z,km,axis=0);f=lambda a:cv2.GaussianBlur(a.astype('f4'),(0,0),75/km)
     a,b,d=f(gx*gx),f(gy*gy),f(gx*gy);k=(cv2.GaussianBlur(z,(0,0),50/km)>1000)&(np.abs(la)<np.pi/3)[:,None];w=(np.broadcast_to(c,z.shape)*np.sqrt(a+b))[k];return float((np.sqrt((a-b)**2+4*d*d)/(a+b+1e-9))[k]@w/w.sum())
 def mesure(z,nom,t=None):
-    t=z>0 if t is None else t;la,_=cadre(len(z));w=np.cos(la)[:,None]*np.ones(z.shape[1]);W=w[t].sum();f=lambda a,b=1e9:100*w[t&(z>a)&(z<=b)].sum()/W
-    D,_,n=dimension(t);B,ni,A=iles(t);H,L,S=rugosite(z,t);r=dict(terres=100*W/w.sum(),altitude_moyenne=(z*w)[t].sum()/W,sous_200=f(-1e9,200),sous_500=f(-1e9,500),sous_1000=f(-1e9,1000),plus_2000=f(2000),plus_4000=f(4000),D_cote=D,B_iles=B,nb_iles=ni,H_relief=H,ecart_100km=float(np.interp(100,L,S)),alignement=chaines(z,t))
+    t=z>0 if t is None else t;la,_=cadre(len(z));w=np.cos(la)[:,None]*np.ones(z.shape[1]);T=w[t].sum()/w.sum();w=w*(np.abs(la)<np.pi/3)[:,None];W=w[t].sum();f=lambda a,b=1e9:100*w[t&(z>a)&(z<=b)].sum()/W # altitudes entre 60S et 60N : la glace de l'Antarctique et du Groenland n'est pas du relief
+    D,_,n=dimension(t);B,ni,A=iles(t);H,L,S=rugosite(z,t);r=dict(terres=100*T,altitude_moyenne=(z*w)[t].sum()/W,sous_200=f(-1e9,200),sous_500=f(-1e9,500),sous_1000=f(-1e9,1000),plus_2000=f(2000),plus_4000=f(4000),D_cote=D,B_iles=B,nb_iles=ni,H_relief=H,ecart_100km=float(np.interp(100,L,S)),alignement=chaines(z,t))
     print(nom,{k:round(float(v),3 if abs(v)<10 else 1) for k,v in r.items()});return r
 def terre_reelle(h=2160):
     """Altitudes : pvlib (5 minutes d'arc) ; terre et mer : global-land-mask (1 minute)."""

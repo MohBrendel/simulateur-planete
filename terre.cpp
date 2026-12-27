@@ -160,6 +160,7 @@ int main(){montre();grilles();const int PW=1440,PH=720,NC=12;VF PL(PW*(size_t)PH
  // niveau marin : sur Terre, 28 % de la croûte continentale est sous l'eau
  VF ar(N);double tot=0;for(int c=0;c<N;c++){int i=c%K,j=c%(K*K)/K;D u=tan(((i+.5)/K*2-1)*M_PI/4),v=tan(((j+.5)/K*2-1)*M_PI/4),r=1+u*u+v*v;ar[c]=(1+u*u)*(1+v*v)/pow(r,1.5)*pow(M_PI/2/K,2)*RT*RT;tot+=ar[c];}
  auto niveau=[&](F part){vector<pair<F,F>> q;double s=0,u=0;for(int c=0;c<N;c++)if(co[c]>.5f){q.push_back({h[c],ar[c]});s+=ar[c];}sort(q.begin(),q.end());F m=0;for(auto&e:q){m=e.first;u+=e.second;if(u>part*s)break;}for(F&v:h)v-=m;return m;};printf("mer relevée de %.0f m\n",niveau(.27f));
+ for(F&v:h)v-=850*expf(-powf((v-2500)/1100,2)); // hors calottes, 6 % des terres dépassent 2 000 m et 2 % 4 000 m (10 % avec la glace de l'Antarctique) : peu de pays entre les plaines et les grandes chaînes
  // ---- 5. Climat : vents par ceintures, humidité prise à la mer, pluie sur les versants au vent, désert derrière
  const Niv&M=NV[2];const int km=M.k;VF hc(M.n),mo(M.n,.5f),ra(M.n),tp(M.n),bd(M.n);vector<int> am(M.n*(size_t)3);vector<V3> pc(M.n);VF mont(M.n);
  for(int c=0;c<M.n;c++){int f=c/(km*km),j=c%(km*km)/km,i=c%km;F s=0;for(int v=0;v<4;v++)for(int u=0;u<4;u++)s+=max(0.f,h[((size_t)f*K+4*j+v)*K+4*i+u]);hc[c]=s/16;mont[c]=hc[c]>1;pc[c]=dirc(f,i,j,km);}{VF a=mont;lisse(a,M,60);mont.swap(a);}
@@ -184,19 +185,23 @@ int main(){montre();grilles();const int PW=1440,PH=720,NC=12;VF PL(PW*(size_t)PH
  // ---- 6. Fleuves et érosion, lente sur les vieux pays, cent fois plus rapide en montagne : la chaîne remonte à mesure qu'on l'allège ; les derniers pas se font mer basse (-120 m), puis la mer remonte dans les vallées
  VF h1=h,fi(N),Q(N),SE(N);vector<int> rec(N),ord;const F KR[14]={.55f,.75f,1.9f,1.f,1.6f,1.5f,2.2f,1.5f,1.6f,.8f,.9f,.45f,2.f,2.f};enum{ALLU=12,SEL};
  auto coule=[&](int tour,F mer){ord.clear();vector<uint8_t> vu(N);priority_queue<pair<F,int>,vector<pair<F,int>>,greater<>> T;for(int c=0;c<N;c++)if(h[c]<=mer){vu[c]=1;fi[c]=h[c];rec[c]=c;bool b=false;for(int e=0;e<8;e++)b|=h[vo(c,e)]>mer;if(b)T.push({mer,c});}
-  while(!T.empty()){auto[z,c]=T.top();T.pop();if(rec[c]!=c)ord.push_back(c);for(int e=0;e<8;e++){int o=vo(c,e);if(vu[o])continue;vu[o]=1;rec[o]=c;fi[o]=max(h[o],z+.02f);T.push({fi[o],o});}}
+  while(!T.empty()){auto[z,c]=T.top();T.pop();if(rec[c]!=c)ord.push_back(c);for(int e=0;e<8;e++){int o=vo(c,e);if(vu[o])continue;vu[o]=1;rec[o]=c;fi[o]=max(h[o],z+.02f*(.3f+1.4f*alea(o,71)));T.push({fi[o],o});}}
   #pragma omp parallel for
   for(size_t q=0;q<ord.size();q++){int c=ord[q],r=rec[c];F b=0;for(int e=0;e<8;e++){int o=vo(c,e);F s=(fi[c]-max(mer,fi[o]))/(e&1?1.414f:1)*(.70f+.60f*alea(c*8+e,tour));if(s>b&&fi[o]<fi[c]){b=s;r=o;}}rec[c]=r;}
   fill(Q.begin(),Q.end(),0.f);for(size_t q=ord.size();q--;){int c=ord[q];Q[c]=max(0.f,Q[c]+(fi[c]-h[c]>3?PU[c]-EV[c]:RU[c])*ar[c]*1e6f);if(rec[c]!=c)Q[rec[c]]+=Q[c];}}; // un lac s'évapore : en pays sec il garde toute son eau et son seuil n'est pas entaillé
- VF qs(N),AD(N),lar(N);vector<uint8_t> LC(N);
+ VF qs(N),AD(N),lar(N),vol(N);vector<uint8_t> LC(N);vector<int> LK(N);
+ auto perce=[&](F mer,auto lac){for(size_t q=ord.size();q--;){int c=ord[q];if(fi[c]<h[c]+1||RU[c]<.10f||lac(c))continue;bool creux=true;for(int e=0;e<8;e++)creux&=h[vo(c,e)]>=h[c];if(!creux)continue;const F bas=h[c];for(int r=rec[c],k=1;h[r]>bas-.02f*k&&h[r]>mer&&rec[r]!=r;r=rec[r],k++){qs[r]+=(h[r]-bas+.02f*k)*ar[r];h[r]=max(mer+.5f,bas-.02f*k);}}}; // en pays humide un fleuve a eu le temps de scier son seuil
  const int TT=30;for(int t=0;t<TT;t++){const F mer=t>=TT-6?-120:0;if(t==TT-8)for(int c=0;c<N;c++)if(co[c]>.5f&&fabsf(h[c])<320){const F d=130*sm(320,90,fabsf(h[c]))*br(P[c],300,.55f,7,285);h[c]+=d;h1[c]+=d;} // la côte reste découpée malgré les sédiments ; les fleuves retaillent ensuite leur lit
   if(t%7==0||t==TT-7)taches([&](int c){return h[c]<=60;},[&](vector<int>&L){if(L.size()<25000)for(int c:L){const F z=25+.25f*max(-300.f,h[c])+75;if(z>h[c]){SE[c]+=z-h[c];h1[c]=max(h1[c],z);h[c]=z;}}}); // mer enfermée dans un continent : les fleuves l'ont comblée depuis longtemps, il en reste une plaine basse
   coule(t,mer);fill(qs.begin(),qs.end(),0.f);
-  if(t%3==0&&t<TT-6){for(size_t q=ord.size();q--;){int c=ord[q];if(fi[c]<h[c]+1||RU[c]<.10f)continue;bool creux=true;for(int e=0;e<8;e++)creux&=h[vo(c,e)]>=h[c];if(!creux)continue;const F bas=h[c];for(int r=rec[c],k=1;h[r]>bas-.02f*k&&h[r]>mer&&rec[r]!=r;r=rec[r],k++){qs[r]+=(h[r]-bas+.02f*k)*ar[r];h[r]=max(mer+.5f,bas-.02f*k);}}auto s=qs;coule(t,mer);qs=s;} // en pays humide un fleuve a eu le temps de scier son seuil
+  if((t%3==0&&t<TT-6)||t==TT-7){perce(mer,[](int){return false;});auto s=qs;coule(t,mer);qs=s;}
   for(int c=0;c<N;c++)LC[c]=h[c]>mer&&fi[c]>h[c]+1; // à noter avant d'éroder : une vallée qu'on vient de creuser n'est pas un lac
-  for(int c:ord){int r=rec[c];if(LC[c])continue;const F a=h[c];F L=len(P[c]-P[r])*RT*1e3f+1,E=5.5e-7f*KR[min<int>(SE[c]>30?ALLU:ro[c],13)]*2e5f*sqrtf(Q[c])/L*(mer<0?.45f:1)*mix(mer<0?.45f:.10f,1,sm(350,1700,h1[c])),hr=max(mer,LC[r]?fi[r]:h[r]);h[c]=(h[c]+E*hr)/(1+E);h[c]=min(max(h[c],hr+.05f),hr+.11f*L);qs[c]+=max(0.f,a-h[c])*ar[c];SE[c]=max(0.f,SE[c]+h[c]-a);}
+  for(int c:ord){int r=rec[c];if(LC[c])continue;const F a=h[c];F L=len(P[c]-P[r])*RT*1e3f+1,E=5.5e-7f*KR[min<int>(SE[c]>30?ALLU:ro[c],13)]*2e5f*expf(1.2f*cl(R2[c],-1.5f,1.5f))*sqrtf(Q[c])/L*(mer<0?.45f:1)*mix(mer<0?.45f:.10f,1,sm(350,1700,h1[c])),hr=max(mer,LC[r]?fi[r]:h[r]);h[c]=(h[c]+E*hr)/(1+E);h[c]=min(max(h[c],hr+.05f),hr+.11f*L);qs[c]+=max(0.f,a-h[c])*ar[c];SE[c]=max(0.f,SE[c]+h[c]-a);} // R2 : couches plissées, dures et tendres en bandes ; les vallées suivent les tendres, le long de la chaîne
   // ce que l'eau arrache se dépose : au fond des lacs, dans les plaines quand la pente tombe (Yuan 2019), le reste gagne la mer
-  copy(ar.begin(),ar.end(),AD.begin());for(size_t q=ord.size();q--;){int c=ord[q],r=rec[c];F d=0;if(LC[c])d=min(qs[c]/ar[c],fi[c]-h[c]);else d=min({.8f*qs[c]/AD[c]*sm(.004f,.0005f,(h[c]-max(mer,h[r]))/9800),30.f});h[c]+=d;SE[c]+=d;qs[c]=max(0.f,qs[c]-d*ar[c]);qs[r]+=qs[c];AD[r]+=AD[c];if(h[r]<=mer)lar[r]+=qs[c]/ar[r];}
+  // un lac reçoit sa boue sur tout son fond, en proportion de la profondeur : déposée le long des trajets, elle dressait des digues droites
+  copy(ar.begin(),ar.end(),AD.begin());fill(vol.begin(),vol.end(),0.f);for(int c:ord)if(LC[c]){LK[c]=LC[rec[c]]?LK[rec[c]]:c;vol[LK[c]]+=(fi[c]-h[c])*ar[c];}
+  for(size_t q=ord.size();q--;){int c=ord[q],r=rec[c];if(LC[c]){if(LK[c]==c){const F d=min(qs[c],vol[c]);vol[c]=d/vol[c];qs[c]-=d;}qs[r]+=qs[c];AD[r]+=AD[c];if(h[r]<=mer)lar[r]+=qs[c]/ar[r];continue;}F d=min({.8f*qs[c]/AD[c]*sm(.004f,.0005f,(h[c]-max(mer,h[r]))/9800),30.f});h[c]+=d;SE[c]+=d;qs[c]=max(0.f,qs[c]-d*ar[c]);qs[r]+=qs[c];AD[r]+=AD[c];if(h[r]<=mer)lar[r]+=qs[c]/ar[r];}
+  for(int c:ord)if(LC[c]){const F d=vol[LK[c]]*(fi[c]-h[c]);h[c]+=d;SE[c]+=d;}
   if(t%6==5)for(F s:{60.f,170.f,420.f}){for(int c=0;c<N;c++)if(h[c]>mer)lar[c]=0;double v=0,w=0;for(F x:lar)v+=x;flou(lar,s);for(int c=0;c<N;c++){if(h[c]>mer)lar[c]=0;w+=lar[c];}for(int c=0;c<N;c++)if(lar[c]>0){lar[c]*=v/max(w,1.);const F d=min(lar[c],max(0.f,mer-12-h[c])*.7f);h[c]+=d;SE[c]+=d;lar[c]-=d;}if(s>400)fill(lar.begin(),lar.end(),0.f);} // plateau continental, puis pied du talus
   {const VF o=h;
    #pragma omp parallel for
@@ -222,7 +227,7 @@ int main(){montre();grilles();const int PW=1440,PH=720,NC=12;VF PL(PW*(size_t)PH
  // miettes : une île ou une lagune d'une maille ou deux n'a pas de sens à 10 km, sauf les volcans
  taches([&](int c){return h[c]>0;},[&](vector<int>&L){if(L.size()<9){bool v=false;for(int c:L)v|=ro[c]==10||ro[c]==9;if(!v)for(int c:L)h[c]=-15;}});taches([&](int c){return h[c]<=0;},[&](vector<int>&L){if(L.size()<14)for(int c:L)h[c]=5;});
  {int n=0;for(int c:AT)if(h[c]<0&&TP[c]>21){h[c]=3;ro[c]=1;n++;}printf("%d atolls\n",n);}
- coule(99,0); // deltas : les grands fleuves avancent sur la mer peu profonde
+ coule(98,0);perce(0,[&](int c){return GL[c]>.1f||(sD[c]>=0&&dD[c]<300);});coule(99,0); // les retouches ci-dessus ont pu reboucher des sorties (lacs des glaces et des fossés gardés) ; puis deltas : les grands fleuves avancent sur la mer peu profonde
  {VF a=h;for(int c:ord){int r=rec[c];if(h[r]>0||Q[c]<1.2e11f||h[r]<-500)continue;F R=min(150.f,17*powf(Q[c]/1.2e11f,.38f));vector<int> L{r};vector<uint8_t> vu;unordered_set<int> s{r};for(size_t q=0;q<L.size()&&L.size()<900;q++){int k=L[q];F d=len(P[k]-P[r])*RT/R*(1+.6f*br(P[k],110,.7f,3,281));if(d<1&&h[k]<=0&&h[k]>-500)a[k]=max(a[k],mix(8,-45,d*d*1.3f));if(d<1)for(int e=0;e<8;e+=2){int o=vo(k,e);if(s.insert(o).second)L.push_back(o);}}}h=a;}
  // lacs : cuvettes laissées par les glaces, fossés d'effondrement
  VF LA(N,-1e9f);for(int c=0;c<N;c++)if(h[c]>4&&GL[c]>.4f)h[c]=max(2.f,h[c]-GL[c]*sm(1300,400,h[c])*42*max(0.f,.5f*br(P[c],48,.4f,3,292)-.45f*ST[c]-.25f));bilan();coule(100,0);
