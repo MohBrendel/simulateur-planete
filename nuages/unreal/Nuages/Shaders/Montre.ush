@@ -2,7 +2,8 @@
 float p_etire_z;                                           // couches plus epaisses vers le haut, comme couches() de carte.py ; hauteurs en mailles du sol
 float hauteur(float k) { float x = (k + .5)/float(p_nz); return p_etire_z > 0. ? sinh(p_etire_z*x)*float(p_nz)/p_etire_z : k + .5; }
 float couche(float z) { float x = z*p_etire_z/float(p_nz); return p_etire_z > 0. ? log(x + sqrt(x*x + 1.))/p_etire_z*float(p_nz) - .5 : z - .5; }
-float p_etire, p_plat;                                         // mailles plus larges vers les bords, comme largeurs() de carte.py ; positions en mailles du centre
+float p_etire;
+float p_plat;                                              // mailles plus larges vers les bords, comme largeurs() de carte.py ; positions en mailles du centre
 float2 place(float2 i) { float2 x = (i + .5)/float(p_n) - .5; return (p_etire > 0. ? sinh(p_etire*x)/p_etire : x)*float(p_n)*p_plat; }
 float mesureT(int o, int k) { return (b_s[3*T()+o] + p_t00 + b_eau[T()+o])*ex(k); }      // K
 float mesureP(int o, int k) { return .01*r(k)*(b_phi[o] - b_phi[k*p_n*p_n])*p_creux; }      // hPa, par rapport au coin du domaine ; p_creux : 1/duree du sous-pas de phi
@@ -149,7 +150,8 @@ float3 chemin(int a, int3 c) { int m = p_n/2, o = a + 6*((clamp(c.z, 0, p_nz/2-1
 #else
 RWTexture3D<float4> image;
 #if NOYAU == MELANGE                                        // entre deux etats calcules, l'image du moment
-Texture3D<float4> ima, imb;
+Texture3D<float4> ima;
+Texture3D<float4> imb;
 [numthreads(4, 4, 4)] void Calcule(uint3 fil : SV_DispatchThreadID) {      // une maille de plus en x et y, copie de la premiere : le domaine se repete sans couture
   int4 c = int4(int(fil.x)%p_m, int(fil.y)%p_m, int(fil.z), 0); image[fil] = lerp(ima.Load(c), imb.Load(c), p_h_);
 }

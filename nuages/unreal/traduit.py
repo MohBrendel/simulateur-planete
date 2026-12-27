@@ -37,6 +37,8 @@ def verifie():
     """Le shader d'Unreal, compile et execute ici sans Unreal, trouve-t-il les memes vents que le processeur ?"""
     import subprocess, tempfile
     assert open(SORTIE, encoding="utf-8").read() == traduit(), "Nuage.usf n'est plus a jour : relance traduit.py"
+    d = os.path.dirname(SORTIE); double = [f"{f} : {x[0]}" for f in os.listdir(d) for x in re.finditer(r"^(?!static|groupshared|return)\w+(<[^>]*>)? \w+(\[\w+\])?,[^(){}=;]*;", open(os.path.join(d, f), encoding="utf-8").read(), re.M)]
+    assert not double, f"un seul parametre par ligne, sinon Unreal ne trouve pas le deuxieme et s'arrete : {double}"
     assert not re.search(r"^(static const|groupshared) [^;(]*,", traduit(), re.M), "Unreal ne garde que le premier nom d'une declaration globale multiple"
     cpp = open(os.path.join(ICI, "Nuages/Source/Nuages/Simu.h"), encoding="utf-8").read(); assert ", ".join(NOYAUX) in cpp, "la liste des noyaux de Simu.h a change"
     from exporte import FLOTTANTS; assert re.search(r"struct FNuageScene\s*\{\s*float ([^;]+);", cpp)[1].lower().replace("\n", " ").replace("\t", "").split(", ") == [k.lower() for k in FLOTTANTS], "les reglages de scene de Simu.h ne sont plus ceux de exporte.py"
