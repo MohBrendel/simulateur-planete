@@ -17,7 +17,7 @@ static F vn(F x,F y,int s){int a=floorf(x),b=floorf(y);F u=x-a,v=y-b;u=u*u*u*(u*
 static F fb(F x,F y,int s,int o){F t=0,a=.5f,q=0;for(int k=0;k<o;k++){t+=a*(vn(x,y,s+k*17)*2-1);q+=a;F X=1.6f*x+1.2f*y;y=-1.2f*x+1.6f*y+3.1f;x=X+1.7f;a*=.5f;}return t/q;}
 static int SD=5;
 // --- Pile de couches : force de 0 (marne) à 1 (calcaire massif), tous les 25 cm de profondeur
-const F DZ=.25;static VF force_;static vector<uint8_t> unite;enum{GRES_,ANDE,CALC_,MARN,SOCL,RHYO,GRAN,TUFV,DOLO,CONG,SCHI,GNEI,QUAR,MARB,BASA,MICR,GRAB,CORN,GMAR,GDOL,CBLA,DLIT,VERT,LAVE,SCOR,CEND,NRO};static F HT;
+const F DZ=.25;static VF force_;static vector<uint8_t> unite;enum{GRES_,ANDE,CALC_,MARN,SOCL,RHYO,GRAN,TUFV,DOLO,CONG,SCHI,GNEI,QUAR,MARB,BASA,MICR,GRAB,CORN,GMAR,GDOL,CBLA,DLIT,VERT,LAVE,SCOR,CEND,DIOR,GABB,SERP,BASP,IGNI,AMPH,MICA,ARDO,GRET,GRAU,CRAI,GYPS,SELG,CHAR,RADI,ALLU,DUNE,LOES,MORA,ARGL,SABL,TOUR,POUR,LATE,NRO};static F HT;
 // Table unique des roches. Banc et interbanc : épaisseur (m) et force. Puis la façon de s'éroder, de 0 à 1 :
 // arr arêtes arrondies, taf tafoni, lap rigoles de dissolution, feu débit en feuillets. bloc : taille des blocs ; am : rugosité ; lit : litage visible (m)
 struct Roche{const char*nom;F e0,e1,f0,f1,i0,i1,fi;int iu;bool dure;F bloc,am,arr,taf,lap,feu,lit,c[3];};
@@ -49,14 +49,40 @@ static const Roche RO[NRO]={
  {"Roche verte",14,70,.72f,.90f,1,5,.46f,-1,1,.8f,1.1f,.12f,0,0,.35f,.9f,{.128f,.138f,.124f}},
  {"Lave récente",5,24,.80f,.95f,1,3,.40f,SCOR,1,.9f,1.2f,.05f,0,0,0,0,{.046f,.043f,.043f}},
  {"Scories",4,14,.24f,.36f,0,0,0,-1,1,.4f,.6f,.3f,0,0,0,1.2f,{.150f,.074f,.055f}},
- {"Cendre",2,8,.16f,.24f,0,0,0,-1,1,.3f,.5f,.3f,0,0,0,.8f,{.140f,.122f,.106f}}};
+ {"Cendre",2,8,.16f,.24f,0,0,0,-1,1,.3f,.5f,.3f,0,0,0,.8f,{.140f,.122f,.106f}},
+ // roches venues des couches de la planète : force d'après la résistance de roches.hpp, couleur patinée du même fichier
+ {"Diorite",   60,200,.86f,.96f, 0, 0,0,   -1,1,1.3f,.9f,.5f,.4f,0,0,0,{.157f,.129f,.108f}},
+ {"Gabbro",    60,180,.86f,.97f, 0, 0,0,   -1,1,1.2f,1.f,.35f,.2f,0,0,0,{.125f,.109f,.092f}},
+ {"Serpentinite",12,50,.40f,.58f,1, 5,.30f,-1,1, .5f,.8f,.25f,0,0,.5f,.5f,{.150f,.150f,.095f}},
+ {"Basalte en coulées",9,38,.78f,.95f,2,8,.30f,SCOR,1,.6f,1.f,.12f,.1f,0,0,0,{.096f,.075f,.064f}},
+ {"Ignimbrite",25,120,.60f,.80f, 3,12,.36f,TUFV,1,1.2f,.9f,.35f,.8f,0,0,0,{.420f,.320f,.230f}},
+ {"Amphibolite",25,90,.80f,.95f, 1, 5,.50f,-1,1, .8f,1.f,.15f,0,0,.35f,.6f,{.096f,.115f,.103f}},
+ {"Micaschiste",10,45,.46f,.66f, 1, 6,.34f,-1,1, .6f,.8f,.12f,0,0,.8f,.4f,{.223f,.200f,.150f}},
+ {"Ardoise",    8,40,.48f,.66f,  1, 5,.34f,-1,1, .5f,.8f,.05f,0,0,1,.35f,{.120f,.118f,.112f}},
+ {"Grès tendre", 8,45,.40f,.58f, 2, 9,.24f,-1,1,1.f,.7f,.6f,.9f,0,.1f,1.f,{.500f,.270f,.170f}},
+ {"Grauwacke",  1,  5,.52f,.70f, 1, 3,.26f,SCHI,1,.6f,.9f,.2f,0,0,.2f,.5f,{.205f,.185f,.145f}},
+ {"Craie",     20, 80,.34f,.46f, 1, 2,.60f,-1,1, .5f,.6f,.4f,0,.6f,0,1.f,{.600f,.585f,.520f}},
+ {"Gypse",      6, 30,.28f,.42f, 1, 6,.14f,MARN,1,.6f,.6f,.5f,0,.8f,.1f,.8f,{.560f,.550f,.520f}},
+ {"Sel",       10, 40,.14f,.24f, 1, 4,.10f,MARN,0,.4f,.5f,.5f,0,.8f,0,.5f,{.389f,.300f,.270f}},
+ {"Charbon",    1,  4,.16f,.26f, 6,20,.42f,SCHI,0,.3f,.5f,.2f,0,0,.6f,.3f,{.030f,.030f,.030f}},
+ {"Radiolarite",3, 14,.74f,.92f, 1, 4,.30f,SCHI,1,.4f,.9f,.05f,0,0,.5f,.15f,{.300f,.150f,.115f}},
+ // sol meuble : posé en couverture sur la roche, jamais dans la pile
+ {"Alluvions",    1,3,.10f,.14f,0,0,0,-1,0,.3f,.4f,1,0,0,0,0,{.290f,.215f,.135f}},
+ {"Dunes",        1,3,.08f,.12f,0,0,0,-1,0,.3f,.3f,1,0,0,0,0,{.620f,.420f,.215f}},
+ {"Loess",        1,3,.10f,.14f,0,0,0,-1,0,.3f,.3f,1,0,0,0,0,{.450f,.330f,.195f}},
+ {"Moraine",      1,3,.12f,.18f,0,0,0,-1,0,.6f,.6f,1,0,0,0,0,{.223f,.200f,.150f}},
+ {"Argile de lac",1,3,.08f,.12f,0,0,0,-1,0,.3f,.3f,1,0,0,0,0,{.311f,.267f,.190f}},
+ {"Sables",       1,3,.08f,.12f,0,0,0,-1,0,.3f,.3f,1,0,0,0,0,{.520f,.430f,.310f}},
+ {"Tourbe",       1,3,.06f,.10f,0,0,0,-1,0,.3f,.3f,1,0,0,0,0,{.034f,.027f,.020f}},
+ {"Roche pourrie",1,3,.12f,.18f,0,0,0,-1,0,.4f,.4f,1,0,0,0,0,{.230f,.135f,.080f}},
+ {"Latérite",     1,3,.20f,.30f,0,0,0,-1,0,.5f,.5f,1,0,0,0,0,{.190f,.060f,.026f}}};
 static void pile(const vector<pair<int,F>>&J){for(auto&j:J){const Roche&R=RO[j.first];int n=j.second/DZ,i=0,m=0;while(i<n){m++;F r=hs(m,j.first,SD+force_.size()%97),q=hs(m,j.first,SD+7);bool in=R.i1>0&&m%2==0;F ep=in?mix(R.i0,R.i1,q*q):mix(R.e0,R.e1,r),f=in?R.fi:mix(R.f0,R.f1,q);int u=in&&R.iu>=0?R.iu:j.first;
    int e=min(n-i,max(2,int(ep/DZ))),b=0;while(b<e){int lb=max(2,int(mix(j.first==MARN?2:3,j.first==MARN?5:16,hs(b+i,m,SD+3))/(j.first==CALC_?1:1.5f)));F g=f-(hs(b+i,m,SD+4)<.5?.10f:0);for(int k=0;k<lb&&b<e;k++,b++){force_.push_back(k==0?f*.72f:g);unite.push_back(u);}}i+=e;}}
  HT=force_.size()*DZ;}
 // --- Structure : chevauchements (rampes) puis plis de flambage, enlevés du plus récent au plus ancien
 struct Ch{F s0,L,zb,H,D;};static vector<Ch> CH;static F ca,sa,ZTOP,CS=0;static int SITE=0; // 0 calcaire sur marne ; 1 type Cinto, rhyolite sur granite ; 2 type Néouvielle, cornéennes rouille, marbre et schistes au contact du granite ; 3 type Balaïtous, granite sous un toit de cornéennes et de marbre
 // site 6 : un point pris sur la carte méso (point.py). Rien n'est réglé à la main : couches, plis, failles, altitude, rivières et climat viennent de la plaque.
-struct Point{int type=0,sd=60;F ztop=0,axe=0,plis=0,craton=0,pluie=1,neiges=3000,ampl=0,M[81]={};vector<pair<int,F>> pile;struct Ri{F x,y,q;};vector<Ri> riv;};static Point PO;static bool PT=false;
+struct Point{int type=0,sd=60,sol=-1;F ep=0,v[4]={1,0,1,0};F ztop=0,axe=0,plis=0,craton=0,pluie=1,neiges=3000,ampl=0,M[81]={};vector<pair<int,F>> pile;struct Ri{F x,y,q;};vector<Ri> riv;};static Point PO;static bool PT=false;
 struct Co{F c,s,d,rej,ep;};static vector<Co> FC; // failles coulissantes : normale, position, décalage horizontal (m), demi-largeur broyée
 // VOLCAN. Un édifice ancien, éventré en fer à cheval ; dedans, un jeune cône et son cratère ; autour, des cônes de scories alignés sur la fissure.
 // Les couches y sont parallèles aux pentes : la profondeur géologique se compte sous l'enveloppe du volcan, pas sous un plan.
@@ -70,7 +96,8 @@ static bool jeune(F x,F y){F r=hypotf(x,y),R=rcal(x,y);return (r<R||ouvre(x,y)>.
 static void litPoint(){FILE*f=fopen("out6/site.txt","r");int n=0;auto non=[]{puts("out6/site.txt illisible : lancer point.py");exit(1);};if(!f||fscanf(f,"%d %d %f %f %f %f %f %f %f",&PO.type,&PO.sd,&PO.ztop,&PO.axe,&PO.plis,&PO.craton,&PO.pluie,&PO.neiges,&PO.ampl)!=9||fscanf(f,"%d",&n)!=1)non();
  for(int i=0;i<n;i++){int k;F e;if(fscanf(f,"%d %f",&k,&e)!=2||k<0||k>=NRO)non();PO.pile.push_back({k,e});}if(fscanf(f,"%d",&n)!=1)non();FC.clear();for(int i=0;i<n;i++){F a,b,c,e;if(fscanf(f,"%f %f %f %f",&a,&b,&c,&e)!=4)non();FC.push_back({cosf(a),sinf(a),b,c,e});}
  for(F&m:PO.M)if(fscanf(f,"%f",&m)!=1)non();if(fscanf(f,"%d",&n)!=1)non();for(int i=0;i<n;i++){Point::Ri r;if(fscanf(f,"%f %f %f",&r.x,&r.y,&r.q)!=3)non();PO.riv.push_back(r);}
- if(PO.type==1){Volcan&v=VO;if(fscanf(f,"%f %f %f %f %f %f %f %f %f %f %f %d",&v.zb,&v.H0,&v.R0,&v.rc,&v.br,&v.x1,&v.y1,&v.H1,&v.R1,&v.r1,&v.p1,&n)!=12)non();VOL=true;for(int i=0;i<n;i++){Volcan::Co_ c;if(fscanf(f,"%f %f %f",&c.x,&c.y,&c.h)!=3)non();v.sc.push_back(c);}}fclose(f);}
+ if(PO.type==1){Volcan&v=VO;if(fscanf(f,"%f %f %f %f %f %f %f %f %f %f %f %d",&v.zb,&v.H0,&v.R0,&v.rc,&v.br,&v.x1,&v.y1,&v.H1,&v.R1,&v.r1,&v.p1,&n)!=12)non();VOL=true;for(int i=0;i<n;i++){Volcan::Co_ c;if(fscanf(f,"%f %f %f",&c.x,&c.y,&c.h)!=3)non();v.sc.push_back(c);}}
+ if(fscanf(f,"%d %f",&PO.sol,&PO.ep)!=2||PO.sol<ALLU||PO.sol>=NRO)PO.sol=-1;else for(F&v:PO.v)if(fscanf(f,"%f",&v)!=1){PO.v[0]=PO.v[2]=1;PO.v[1]=PO.v[3]=0;break;}fclose(f);} // sol meuble du pays, son épaisseur (m), vent des deux saisons (x, y du massif) : absent des anciennes fiches
 // distance signée à une faille coulissante : tracé presque droit, à peine ondulé
 static inline F dCo(const Co&f,F x,F y){return x*f.c+y*f.s-f.d+70*fb((-x*f.s+y*f.c)/2600,f.d/900,SD+340,3);}
 // Failles : plan incliné, rejet vertical, crochon (les couches se tordent en arrivant au plan), zone broyée

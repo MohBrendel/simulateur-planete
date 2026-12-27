@@ -10,7 +10,7 @@ Un générateur de Terre en C++ pour Unreal Engine 5.8.4. Il part du plus grand 
 1. `bash compile.sh` (g++ ; moins d'une minute). Ne jamais remettre `-ffast-math` : les arrondis changent à chaque retouche et l'érosion déplace les montagnes.
 2. `mkdir -p out out1 out2 out3 out4 out5 out6 fin`
 3. Python : `bpy` (Blender, pour les rendus), `opencv-python`, `scipy`, `pillow`. Pour `mesure.py` : `pvlib`, `h5py`, `global-land-mask`.
-4. Textures : si les archives `Textures 1`, `2`, `3` sont là, `python3 textures_reprise.py dossier` les remet dans `mat/`. Sans elles, les cartes de la planète marchent, pas les rendus de granite, de rhyolite et de volcan.
+4. Textures : si les archives `Textures 1`, `2`, `3` sont là, `python3 textures_reprise.py dossier` les remet dans `mat/`. Sans elles, les cartes de la planète marchent, pas les rendus de granite, de rhyolite et de volcan ; un massif pris sur une plaque (6) se rend alors en couleurs unies.
 5. La planète actuelle (tirage 8) : `./planete 8` (1 min 30), `./terre` (2 min), `./poles` (3 min), `python3 carte.py` → `fin/Terre relief.png`, `Terre globe.png`, `Terre poles.png`, `Terre plaques et massifs.png`.
 6. `python3 carte_couches.py` → `out/couches.png` : carte des roches et coupe du sous-sol.
 7. `python3 mesure.py terre planete` compare à la vraie Terre. Pour mesurer la carte à 10 km, extraire le premier des 9 champs de `out/terre.bin` et donner ce fichier.
@@ -58,12 +58,13 @@ La hauteur des montagnes n'est pas réglée sur la Terre : elle vient de la coll
 Les altitudes sont mesurées entre 60S et 60N : plus loin, la Terre compte les 3 000 m de glace de l'Antarctique, que `terre` ne contient pas (ils sont dans `poles`).
 
 ## À faire, dans l'ordre proposé
-1. Se servir des couches aux étages fins : `point.py` lit encore l'ancien journal des plaques. Le méso, lui, écrit la pile de chaque maille dans `out/meso_N_sol.bin` (même format que `out/couches.bin`), et `roches.hpp` donne la dureté, la pente, la falaise, les bancs et les couleurs.
+1. Textures par roche. Les couches vont maintenant du méso au massif : `point.py` lit `out/meso_N_sol.bin` (même format que `out/couches.bin`) et traduit les 41 roches de `roches.hpp` vers la table de `geo.hpp`. Les couleurs y sont unies et basiques. Un massif de 32 km ne prend qu'une pile, celle du point choisi.
 2. Deux fois plus de golfes et de caps de plus de 1 000 km² que sur Terre (entre 60S et 60N) : les continents de ces deux tirages sont plus morcelés.
 3. Il coule trop d'eau en tout : 0,35 à 0,37 m par an contre 0,3. Les fleuves restent petits ; ne pas les forcer.
-4. Dunes et buttes de karst : plus fines que 10 km, donc seulement marquées par la roche ; à dessiner aux étages fins.
-5. `meso N` suit la planète à 6 à 18 m près en altitude moyenne et à 92 à 98 % sur les côtes. Restent à reprendre : quelques deltas en galets ronds au pied des chaînes, des fleuves trop droits en plaine, et à 1 km de petits lacs en triangle le long des fleuves.
-6. Ensuite seulement, les détails : neige du volcan liée au climat (mise à la main vers 2 500 m), fumerolles et soufre, bords de coulée anguleux de loin, vue au sol d'un front de glace.
+4. Massif (64 m à 1 m) : certains lacs de vallée sortent en pointillé, et une plaine vue à 4 km montre encore quelques lignes droites de la grille.
+5. Buttes de karst : à dessiner aux étages fins. Les dunes le sont, dans le massif (`dune` de `relief.cpp`) : `terre` écrit le vent des deux saisons dans `out/vent.bin`, `point.py` le donne au massif, et le type suit le vent et le sable (barkhanes, transversales, longitudinales, en étoile). Un tour complet du vent dans la journée n'est pas compté.
+6. `meso N` suit la planète à 6 à 18 m près en altitude moyenne et à 92 à 98 % sur les côtes. Restent à reprendre : quelques deltas en galets ronds au pied des chaînes, des fleuves trop droits en plaine, et à 1 km de petits lacs en triangle le long des fleuves.
+7. Ensuite seulement, les détails : neige du volcan liée au climat (mise à la main vers 2 500 m), fumerolles et soufre, bords de coulée anguleux de loin, vue au sol d'un front de glace.
 
 Les captures du volcan, des coulées et du glacier (massif 4) datent d'avant une correction de `scene.py` : les blocs y étaient calés sur le terrain d'un autre massif. Elles sont à refaire si on y revient.
 

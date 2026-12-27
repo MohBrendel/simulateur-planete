@@ -43,7 +43,7 @@ static Rel relief_(F x,F y,F z,F d,F nx,F ny,F nzz,F sus,int nm,const Roche&ro,i
 // l'enveloppe de pyramides obliques ; là où deux facettes se rejoignent en creux passe une fissure.
 static F facette(F u,F v,F L,int s,F&joint,F al=1.7f){u/=L;v/=L*al;int i=floorf(u),j=floorf(v);F m1=-9,m2=-9;for(int b=-2;b<3;b++)for(int a=-2;a<3;a++){int I=i+a,J=j+b;F x=u-(I+.15f+.7f*hs(I,J,s)),y=v-(J+.15f+.7f*hs(I,J,s+1)),t=1.1f*(hs(I,J,s+2)-.5f),c=1-t*t*.5f;F X=x*c+y*t,Y=y*c-x*t;
   F h=.55f*hs(I,J,s+3)+.9f*(hs(I,J,s+4)-.5f)*X+.9f*(hs(I,J,s+5)-.5f)*Y-max(fabsf(X)*mix(.5f,1.7f,hs(I,J,s+6)),fabsf(Y)*mix(.4f,1.5f,hs(I,J,s+7)));if(h>m1){m2=m1;m1=h;}else m2=max(m2,h);}joint=(m1-m2)*L;return m1+.05f;}
-static bool massive(int u){return u==RHYO||u==GRAN||u==ANDE||u==TUFV||u==BASA||u==MICR||u==GNEI||u==MARB||u==CONG||u==GRAB||(alpin()&&u!=MARN);}
+static bool massive(int u){return u==RHYO||u==GRAN||u==ANDE||u==TUFV||u==BASA||u==MICR||u==GNEI||u==MARB||u==CONG||u==GRAB||u==DIOR||u==GABB||u==IGNI||u==AMPH||u==BASP||(alpin()&&u!=MARN);}
 // Niche creusée : toit franc, fond arrondi. Rend la profondeur (0 à 1) ; u le long de la paroi, v en hauteur
 static F niche(F u,F v,F L,F al,F prob,int s){u/=L;v/=L*al;int i=floorf(u),j=floorf(v);F m=0;for(int b=-1;b<2;b++)for(int a=-1;a<2;a++){if(hs(i+a,j+b,s)>prob)continue;F du=(u-(i+a+.5f+.5f*(hs(i+a,j+b,s+1)-.5f)))/.42f,dv=(v-(j+b+.5f+.5f*(hs(i+a,j+b,s+2)-.5f)))/.46f;dv*=dv>0?1.7f:.8f;F q=du*du+dv*dv;if(q<1)m=max(m,sqrtf(1-q)*mix(.4f,1,hs(i+a,j+b,s+3)));}return m;}
 // Veines : distance signée au plan de la veine la plus proche et demi-épaisseur. Serrées près des failles et des filons, rares ailleurs.
