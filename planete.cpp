@@ -33,7 +33,7 @@ static D fb(V p,int s,int o=5){D t=0,a=.5;for(int i=0;i<o;i++){t+=a*vn(p,s+i);p=
 enum Dep{SOCLE,CALC,MARNE,GRES,FLYSCH,MOLASSE,EVAP,HOUILLE,PELAG,BASALTE,ANDES,NB};
 static const char*NDEP[]={"Socle","Calcaire de plateforme","Marne","Grès continental","Flysch","Molasse","Évaporites","Houille","Dépôt de mer profonde","Basalte","Andésite"};
 struct Ev{uint8_t k,t0;float e;};const int NL=14; // t0 : pas de temps du début
-struct Cr{float th=0,age=0,pli=0,cx=0,cy=0,cz=0;int16_t tp=-1;uint8_t cont=0,nl=0;Ev l[NL];bool vide()const{return th<=0;}
+struct Cr{float th=0,age=0,pli=0,use=0,cx=0,cy=0,cz=0;int16_t tp=-1;uint8_t cont=0,nl=0;Ev l[NL];bool vide()const{return th<=0;}
  void depot(int k,int t,float e){if(nl&&l[nl-1].k==k){l[nl-1].e+=e;return;}if(nl==NL){int m=1;for(int i=1;i<NL;i++)if(l[i].e<l[m].e)m=i;memmove(l+m,l+m+1,sizeof(Ev)*(NL-1-m));nl--;}l[nl++]={(uint8_t)k,(uint8_t)t,e};}};
 struct Pl{vector<Cr> c;M R{{1,0,0,0,1,0,0,0,1}};V w{0,0,0};bool on=true;D aire=0;V vm{0,0,0};};
 static vector<Pl> PL;static vector<int8_t> own(N);static vector<float> Z(N);
@@ -70,9 +70,9 @@ int main(int ac,char**av){rs=ac>1?atoi(av[1])*7919+17:17;int sd=rs&1023;const in
   fill(no.begin(),no.end(),-1);
   for(int i=0;i<N;i++){int L[16],m=0;for(int p=0;p<n&&m<16;p++)if(PL[p].on&&!PL[p].c[cell(PL[p].R.T(P[i]))].vide())L[m++]=p;if(!m)continue;int b=L[0];
    for(int k=1;k<m;k++){Cr&x=PL[b].c[cell(PL[b].R.T(P[i]))],&y=PL[L[k]].c[cell(PL[L[k]].R.T(P[i]))];bool yh=y.cont!=x.cont?y.cont:y.cont?y.th+(L[k]==own[i]?3:0)>x.th+(b==own[i]?3:0):y.age-(L[k]==own[i]?30:0)<x.age-(b==own[i]?30:0);int hi=yh?L[k]:b,lo=yh?b:L[k];Cr&H=yh?y:x,&Lw=yh?x:y;V vr=cr(PL[lo].w,P[i])-cr(PL[hi].w,P[i]);D vc=len(vr)*RT/1e4;V dl=PL[hi].R.T(nrm(vr));
-    if(H.cont&&Lw.cont){ // collision : la croûte du dessous épaissit une zone large de la plaque du dessus
-     float vol=Lw.th*.8f;V d=nrm(vr);int c0=i;for(int e=0;e<26&&vol>0;e++){V q=nrm(P[i]+d*((e*.9-3)*pas/RT)+rdir()*(1.6*pas/RT));Cr&z=PL[hi].c[cell(PL[hi].R.T(q))];if(z.vide()||!z.cont)continue;float s=min(vol,max(0.f,(68-z.th)*.055f));z.th+=s;vol-=s;z.pli+=s;z.tp=t;z.cx=dl.x;z.cy=dl.y;z.cz=dl.z;}
-     if(vol>Lw.th*.5f){H.th=min(72.f,H.th+vol*.12f);}int a=min(hi,lo),bb=max(hi,lo);if(a<64&&bb<64)choc[a*64+bb]+=1;}
+    if(H.cont&&Lw.cont){ // collision : la croûte du dessous épaissit la plaque du dessus ; quand le bord est plein, le surplus pousse le plateau plus loin (Tibet)
+     float vol=Lw.th*.8f;V d=nrm(vr);int c0=i;for(int e=0;e<80&&vol>0;e++){V q=nrm(P[i]+d*((e*.9-3)*pas/RT)+rdir()*(1.6*pas/RT));Cr&z=PL[hi].c[cell(PL[hi].R.T(q))];if(z.vide()||!z.cont)continue;float s=min(vol,max(0.f,(72-z.th)*.055f));z.th+=s;vol-=s;z.pli+=s;z.tp=t;z.cx=dl.x;z.cy=dl.y;z.cz=dl.z;}
+     if(vol>Lw.th*.5f){H.th=min(74.f,H.th+vol*.12f);}int a=min(hi,lo),bb=max(hi,lo);if(a<64&&bb<64)choc[a*64+bb]+=1;}
     else if(H.cont){V d=nrm(vr);for(int e=0;e<3;e++){V q=nrm(P[i]+d*((180e3+rnd()*170e3)/RT));Cr&z=PL[hi].c[cell(PL[hi].R.T(q))];if(!z.vide()&&z.cont){z.th=min(62.f,z.th+.10f*(float)dt*(float)min(8.,vc)*.35f);z.pli+=.05;z.tp=t;z.cx=dl.x;z.cy=dl.y;z.cz=dl.z;z.depot(ANDES,t,.05f*dt);}}}
     else{V q=nrm(P[i]+nrm(vr)*(190e3/RT));Cr&z=PL[hi].c[cell(PL[hi].R.T(q))];if(!z.vide()&&!z.cont){z.th+=.22f*dt;z.depot(ANDES,t,.1f);if(z.th>21){z.cont=1;}}}
     Lw.th=0;b=hi;}
@@ -93,7 +93,7 @@ int main(int ac,char**av){rs=ac>1?atoi(av[1])*7919+17:17;int sd=rs&1023;const in
   // distance grossière au relief : sert à savoir quel sédiment arrive
   for(int i=0;i<N;i++)dgr[i]=Z[i]>1800?0:99;for(int it=0;it<14;it++)for(int i=0;i<N;i++)for(int e=0;e<8;e+=2)dgr[i]=min(dgr[i],dgr[VOI[i*8+e]]+1);
   for(int i=0;i<N;i++){Cr&c=PL[own[i]].c[cell(PL[own[i]].R.T(P[i]))];if(c.vide())continue;c.age+=dt;float z=Z[i];D lat=fabs(asin(P[i].z))*57.3;
-   if(c.cont){if(z>300)c.th-=min(.9,(z-300)/1000.*.030*dt/(1-RHOc/RHOm)*.42);c.th=max(c.th,22.f);
+   if(c.cont){if(z>300){const float t0=c.th;float pe=0;for(int e=0;e<8;e++)pe=max(pe,z-Z[VOI[i*8+e]]);const bool serre=c.tp>=0&&(t-c.tp)*dt<30;c.th-=min(.9,(z-300)/1000.*.030*dt/(1-RHOc/RHOm)*.42)*(serre?.25f+.75f*min(1.f,pe/900):1);c.use+=t0-c.th;if(!serre&&c.th>45)c.th-=.012*(c.th-45)*dt;} // tant que ça serre, le cœur plat d'un plateau s'use peu ; ensuite la croûte trop épaisse s'étalec.th=max(c.th,22.f);
     bool relief=dgr[i]<12;float s=0;int k=-1;
     if(z<-1200){k=relief?FLYSCH:PELAG;s=relief?.09:.004;}else if(z<0){if(relief&&dgr[i]<6){k=FLYSCH;s=.07;}else if(lat<42&&!relief){k=CALC;s=.034;}else{k=MARNE;s=.028;}}
     else if(z<260){if(relief){k=MOLASSE;s=.06;}else if(lat>12&&lat<34){k=z<60?EVAP:GRES;s=z<60?.012:.016;}else if(z<90){k=(lat<12||lat>42)?HOUILLE:MARNE;s=.010;}else{k=GRES;s=.006;}}
@@ -113,5 +113,7 @@ int main(int ac,char**av){rs=ac>1?atoi(av[1])*7919+17:17;int sd=rs&1023;const in
  // Sorties : cartes 1440 x 720 et journal
  int w=1440,h=720;FILE*f=fopen("out/planete.bin","wb");vector<float> o(w*h*12);for(int y=0;y<h;y++)for(int x=0;x<w;x++){D lo=(x+.5)/w*2*M_PI-M_PI,la=M_PI/2-(y+.5)/h*M_PI;V p{cos(la)*cos(lo),cos(la)*sin(lo),sin(la)};p=nrm(p+V{fb(p*40,sd+60,4),fb(p*40,sd+70,4),fb(p*40,sd+80,4)}*(1.6*M_PI/2/K));int i=cell(p);const Pl&q=PL[own[i]];const Cr&c=q.c[cell(q.R.T(p))];float*r=&o[(y*w+x)*12];r[0]=Z[i];r[1]=c.cont?-1:c.age;r[2]=own[i];r[3]=c.th;r[4]=c.pli;r[5]=c.tp<0?-1:(T-1-c.tp)*dt;r[6]=c.nl;V E=nrm(cr(V{0,0,1},p)),Nn=cr(p,E),d=q.R*V{c.cx,c.cy,c.cz},v=cr(q.w,p)*(RT/1e4);r[7]=dot(d,E);r[8]=dot(d,Nn);int k=c.nl-1;while(k>0&&c.l[k].e<.04f)k--;r[9]=c.nl?c.l[k].k:PELAG;r[10]=dot(v,E);r[11]=dot(v,Nn);}fwrite(o.data(),4,o.size(),f);fclose(f);
  f=fopen("out/panaches.bin","wb");for(auto&s:piste){const V a=PL[s.p].R*s.q;if(own[cell(a)]!=s.p)continue;const float g[6]={(float)a.x,(float)a.y,(float)a.z,(float)((T-1-s.t)*dt),(float)s.nait,(float)s.k};fwrite(g,4,6,f);}fclose(f); // traces encore visibles : position, âge (Ma), naissance du panache, numéro
+ {struct Col{float use;int nl;Ev l[NL];};vector<Col> k(w*h);for(int y=0;y<h;y++)for(int x=0;x<w;x++){const D lo=(x+.5)/w*2*M_PI-M_PI,la=M_PI/2-(y+.5)/h*M_PI;V p{cos(la)*cos(lo),cos(la)*sin(lo),sin(la)};p=nrm(p+V{fb(p*40,sd+60,4),fb(p*40,sd+70,4),fb(p*40,sd+80,4)}*(1.6*M_PI/2/K));const Pl&q=PL[own[cell(p)]];const Cr&c=q.c[cell(q.R.T(p))];Col&o=k[y*w+x];o={c.use,c.nl,{}};for(int i=0;i<c.nl;i++){o.l[i]=c.l[i];o.l[i].t0=(T-c.l[i].t0)*dt/2;}}
+  f=fopen("out/colonnes.bin","wb");fwrite(k.data(),sizeof(Col),k.size(),f);fclose(f);} // même grille : usure totale (km), puis les couches de bas en haut (sorte, âge/2 Ma, épaisseur km)
  f=fopen("out/journal.csv","w");fprintf(f,"lat,lon,alt,epaisseur,pli_km,age_orogenese,dir,vitesse,journal\n");for(int i=0;i<N;i++){const Pl&q=PL[own[i]];const Cr&c=q.c[cell(q.R.T(P[i]))];if(!c.cont)continue;V d=q.R*V{c.cx,c.cy,c.cz},r=P[i],E=nrm(cr(V{0,0,1},r)),Nn=cr(r,E);
   fprintf(f,"%.2f,%.2f,%.0f,%.1f,%.1f,%.0f,%.0f,%.2f,",asin(r.z)*57.2958,atan2(r.y,r.x)*57.2958,Z[i],c.th,c.pli,c.tp<0?-1.:(T-1-c.tp)*dt,atan2(dot(d,E),dot(d,Nn))*57.2958,len(cr(q.w,r))*RT/1e4);for(int k=0;k<c.nl;k++)fprintf(f,"%s%s:%.0f:%.0f",k?"|":"",NDEP[c.l[k].k],(T-c.l[k].t0)*dt,c.l[k].e*1000);fprintf(f,"\n");}fclose(f);}

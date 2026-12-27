@@ -1,0 +1,82 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Async/Future.h"
+#include "GameFramework/Actor.h"
+#include "GameFramework/DefaultPawn.h"
+#include "GameFramework/GameModeBase.h"
+#include "../Nuages/Sol.h"
+#include <map>
+#include <vector>
+#include "Terrain.generated.h"
+
+class UMaterialInterface;
+class UProceduralMeshComponent;
+struct FMinimalViewInfo;
+
+/** Un morceau de sol calcule en arriere-plan, en centimetres, pret pour Unreal. */
+struct FTerrainMorceau
+{
+	TArray<FVector> P, N, Pe, Ne; TArray<FVector2D> U, Ue; TArray<FColor> C, Ce; TArray<int32> T, Te;
+	NuagesSol::D3 Centre; float Bas = 0.f, Hautm = 0.f;
+};
+
+/** Le sol de toute la planete : des carres fins pres de la camera, larges au loin, calcules en arriere-plan (Sol.h) et poses autour de l'ancrage. */
+UCLASS()
+class NUAGESVISITE_API ANuagesTerrain : public AActor
+{
+	GENERATED_BODY()
+
+public:
+	ANuagesTerrain();
+	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type Raison) override;
+	virtual void Tick(float Duree) override;
+
+	UPROPERTY(EditAnywhere, Category = "Terrain") TObjectPtr<UMaterialInterface> MatiereSol;
+	UPROPERTY(EditAnywhere, Category = "Terrain") TObjectPtr<UMaterialInterface> MatiereEau;
+	/** Un carre est coupe en quatre quand on en est plus pres que ce nombre de fois son cote. Plus haut : plus fin et plus lourd. */
+	UPROPERTY(EditAnywhere, Category = "Terrain") float Finesse = 2.f;
+
+private:
+	struct FPose { UProceduralMeshComponent* Maille = nullptr; NuagesSol::D3 Centre; float Bas = 0.f, Hautm = 0.f; int64 Lu = 0, Vu = 0; bool bVisible = false; };
+	struct FChantier { NuagesSol::Cle Cle; TFuture<TSharedPtr<FTerrainMorceau, ESPMode::ThreadSafe>> Travail; };
+	void Pose(NuagesSol::Cle Cle, const FTerrainMorceau& M);
+
+	std::map<NuagesSol::Cle, FPose> Poses;
+	std::vector<FChantier> Chantiers;
+	NuagesSol::D3 Ancre;
+	int64 Image = 0;
+};
+
+/** Visite : meme clavier que le reste. On vole a la vitesse de sa hauteur ; au sol, on marche. */
+UCLASS()
+class NUAGESVISITE_API ANuagesVisiteur : public ADefaultPawn
+{
+	GENERATED_BODY()
+
+public:
+	ANuagesVisiteur();
+	virtual void Tick(float Duree) override;
+	virtual void CalcCamera(float Duree, FMinimalViewInfo& Sortie) override;
+	/** Avant, Cote, Monte : de -1 a 1. Tourne, Leve : degres. */
+	void Vole(double Duree, FVector Ordre, double Tourne, double Leve, double Fois);
+
+	NuagesSol::D3 Ou, Cap = { 0., 0., 1. }, Elan;      // depuis le centre de la planete, metres
+	double Site = -80., Hauteur = 0.;                 // Hauteur : au-dessus du sol ou de l'eau
+	FRotator Vers;
+
+private:
+	float Attente = 0.f;
+	int32 Images = 0;
+	bool bPris = false;
+};
+
+UCLASS()
+class NUAGESVISITE_API ANuagesJeuVisite : public AGameModeBase
+{
+	GENERATED_BODY()
+
+public:
+	ANuagesJeuVisite();
+};

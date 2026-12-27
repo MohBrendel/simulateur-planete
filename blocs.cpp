@@ -30,10 +30,10 @@ static void roche(int id,int genre){vector<V3> v={{-1,1.618,0},{1,1.618,0},{-1,-
   F n1=fb({q[0]*2.2f,q[1]*2.2f,q[2]*2.2f},sd,5),n2=fb({q[0]*9,q[1]*9,q[2]*11},sd+9,4);F lit=vn({q[0]*1.1f,q[1]*1.1f,q[2]*13+n1*1.2f},sd+20);F ec=sm(.12f,.2f,fabsf(vn({q[0]*3.1f,q[1]*3.1f,q[2]*3.1f},sd+30))); // éclats
   r*=1+(genre==2?.05f:.085f)*n1+.022f*n2+(genre==2?.0f:.022f)*lit-.018f*(1-ec);fprintf(o,"v %.5f %.5f %.5f\n",p[0]*r,p[1]*r,p[2]*r);}
  for(auto&t:f)fprintf(o,"f %d %d %d\n",t[0]+1,t[1]+1,t[2]+1);fclose(o);}
-struct Rl{int n;F dx,x0,y0;vector<F> h,sed,trav;F at(const vector<F>&a,F x,F y)const{x=cl((x-x0)/dx,0,n-1.01f);y=cl((y-y0)/dx,0,n-1.01f);int i=x,j=y;F u=x-i,v=y-j;size_t k=j*(size_t)n+i;return(a[k]*(1-u)+a[k+1]*u)*(1-v)+(a[k+n]*(1-u)+a[k+n+1]*u)*v;}};
+struct Rl{int n;F dx,x0,y0;vector<F> h,sed,trav,src;F at(const vector<F>&a,F x,F y)const{x=cl((x-x0)/dx,0,n-1.01f);y=cl((y-y0)/dx,0,n-1.01f);int i=x,j=y;F u=x-i,v=y-j;size_t k=j*(size_t)n+i;return(a[k]*(1-u)+a[k+1]*u)*(1-v)+(a[k+n]*(1-u)+a[k+n+1]*u)*v;}};
 int main(int ac,char**av){ // blocs cx cy coté
  int nr=32;F ex=ac>5?atof(av[5])/2:0;const char*nom=ac>6?av[6]:"out/blocs_a.bin";for(int i=0;i<nr;i++)roche(i,i<13?0:i<20?1:i<24?2:3);if(ac<4)return 0;
- Rl g;string D(nom);D=D.substr(0,D.find('/')+1);FILE*f=fopen((D+"relief.bin").c_str(),"rb");F hd[4];if(!f||fread(hd,4,4,f)!=4){fprintf(stderr,"pas de relief dans %s : la sortie doit être dans un dossier outN/\n",D.c_str());return 1;}g.n=hd[0];g.dx=hd[1];g.x0=hd[2];g.y0=hd[3];for(auto*a:{&g.h,&g.sed,&g.trav}){a->resize(g.n*(size_t)g.n);if(!fread(a->data(),4,a->size(),f))return 1;}fclose(f);
+ Rl g;string D(nom);D=D.substr(0,D.find('/')+1);FILE*f=fopen((D+"relief.bin").c_str(),"rb");F hd[4];if(!f||fread(hd,4,4,f)!=4){fprintf(stderr,"pas de relief dans %s : la sortie doit être dans un dossier outN/\n",D.c_str());return 1;}g.n=hd[0];g.dx=hd[1];g.x0=hd[2];g.y0=hd[3];for(auto*a:{&g.h,&g.sed,&g.trav}){a->resize(g.n*(size_t)g.n);if(!fread(a->data(),4,a->size(),f))return 1;}g.src.resize(g.h.size());if(fseek(f,16+24L*(long)g.h.size(),SEEK_SET)||!fread(g.src.data(),4,g.src.size(),f))return 1;fclose(f);
  // blocs crete 0 0 0 0 sortie : dalles empilées et lames dressées le long des lignes de crête
  if(string(av[1])=="crete"){vector<array<F,10>> O;int nl=0;auto H=[&](F x,F y){return g.at(g.h,x,y);};
   for(int j=14;j<g.n-14;j++)for(int i=14;i<g.n-14;i++){F x=g.x0+i*g.dx,y=g.y0+j*g.dx,h=H(x,y),b=0,ux=1,uy=0;if(g.at(g.sed,x,y)>.5f)continue;for(int k=0;k<8;k++){F a=k*.3927f,c=cosf(a),s=sinf(a),m=h-max(H(x+9*c,y+9*s),H(x-9*c,y-9*s));if(m>b&&h>=H(x+2*c,y+2*s)-.25f&&h>=H(x-2*c,y-2*s)-.25f){b=m;ux=c;uy=s;}}
@@ -50,6 +50,7 @@ int main(int ac,char**av){ // blocs cx cy coté
    F gros=max((D!="out/")?.45f:0.f,sm(5,130,tr));const F nu_=(D!="out/")?.75f:.28f;F pr=s>.25f?1:s>.05f?.8f:nu_*((D!="out/")?.06f+.94f*sm(.05f,.45f,vn({x/21.f,y/21.f,3},78)+.5f*vn({x/8.f,y/8.f,3},79)):1); // hors éboulis : quelques pierres isolées
    if(w.d0>=.8f)pr*=mix2(.03f,1.f,gros);else if(w.d0>=.4f)pr*=mix2(.25f,1.f,gros);else if(w.d0<.2f)pr*=mix2(1.f,.55f,gros);
    {F q=1,hx=(g.at(g.h,x+q,y)-g.at(g.h,x-q,y))/2,hy=(g.at(g.h,x,y+q)-g.at(g.h,x,y-q))/2,p=hypotf(hx,hy);if(p>.92f||(s<.2f&&p>.5f))continue;} // là, la roche nue est en 3D
+   {const int a=cl(lroundf((x-g.x0)/g.dx),0,g.n-1),b=cl(lroundf((y-g.y0)/g.dx),0,g.n-1),u=g.src[b*(size_t)g.n+a];if(s>.05f&&u>=41)pr*=u==44?.35f:u==41?.12f:u==42||u==43?0:.01f;} // sol meuble de geo.hpp (ALLU = 41) : des pierres dans la moraine et les alluvions, presque aucune dans la terre, aucune dans le sable et le lœss
    if(fabsf(x-cx)<ex&&fabsf(y-cy)<ex)continue;F am=.5f+.8f*(vn({x/6.f,y/6.f,1},77)*.5f+.5f);if(U()>pr*am)continue;
    F D=w.d0*powf(w.d1/w.d0,powf(U(),1.5f)),r=D/2;int e=max(1,int(r*.8f/px));int i=(x-x0)/px,j=(y-y0)/px;
    for(int st=0;st<14;st++){if(i<e||j<e||i>=n-e||j>=n-e)break;F gx=(z[j*(size_t)n+i+e]-z[j*(size_t)n+i-e])/(2*e*px),gy=(z[(j+e)*(size_t)n+i]-z[(j-e)*(size_t)n+i])/(2*e*px),q=hypotf(gx,gy);if(q<.76f+.22f*U())break;i-=lroundf(gx/q*e*.7f);j-=lroundf(gy/q*e*.7f);}

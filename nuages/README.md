@@ -76,6 +76,18 @@ python3 unreal/installe.py "chemin/Nuage.uproject" # si le projet n'est pas trou
 Le script inscrit le plugin dans ton projet C++, le compile, prépare les scènes, crée la carte `Nuages/Ciel` et ouvre l'éditeur. Appuie sur Play.
 ZQSD et souris pour voler, Maj pour aller 6 fois plus vite, E ou Espace pour monter, A ou Ctrl pour descendre, molette pour régler la vitesse. Menu ouvert, garde un bouton de la souris appuyé sur le ciel pour regarder autour. **Tab** (ou M) ouvre le menu. À gauche : la scène, la vitesse du temps et le son. À droite, quatre onglets : ciel, vue scientifique, atelier, bac à sable.
 
+### Visiter la planète, jusqu'au sol
+
+```bash
+bash compile.sh && ./planete 8 && ./terre && ./poles     # depuis la racine, une fois
+python3 nuages/unreal/installe.py                        # compile le plugin
+python3 nuages/unreal/visite.py                          # calcule le relief à 5 km, crée et ouvre la carte Nuages/Visite
+```
+
+L'échelle est réelle : un centimètre d'Unreal vaut un centimètre. ZQSD ou flèches et souris pour voler, E et A pour monter et descendre, Maj pour aller quatre fois plus vite. La vitesse suit la hauteur ; au sol, on marche.
+`sol.py` réunit toutes les plaques de `./meso` dans `out/sol.bin` (270 Mo, maille de 5 km). Tout ce qui est plus fin est calculé pendant le vol par `Sol.h`, en chaque point et toujours de la même façon : collines, arêtes, ravins, dunes selon le vent et le sable, lacs, plages, jusqu'à 60 cm. Le sol est découpé en carrés de 64 × 64 mailles, fins près de l'œil et larges au loin (`Terrain.cpp`, réglage `Finesse`). Sans Unreal, `essais/sol.cpp` dessine la même chose et mesure le temps : 2 à 3 ms par carré et par cœur, 600 à 900 carrés au sol.
+Limites : les nuages n'y sont pas encore, le soleil suit le visiteur, l'eau est plate, les fleuves ne sont pas creusés sous 5 km, et le détail fin ne reprend pas le calcul d'érosion des massifs.
+
 ### La planète vue de l'espace
 
 ```bash

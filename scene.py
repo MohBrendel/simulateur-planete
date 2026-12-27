@@ -91,6 +91,8 @@ def roche_mat(nom,bloc=False): # calcaire : matière dessinée, faute de photo
         po=g.outputs['Pointiness'];col=t.mix(t.m('MULTIPLY',t.st(po,.51,.58),.45),col,t.mix(1,col0,(1.6,1.58,1.55),'MULTIPLY'));col=t.mix(t.m('MULTIPLY',t.st(po,.49,.42),.6),col,(.06,.055,.05))
         R=t.m('ADD',t.m('MULTIPLY',n2,.30),t.m('MULTIPLY',n3,.07));ec=t.vo(t.sc(P,(1.6,1.6,.9),(.3,.2,.4)),1,'DISTANCE_TO_EDGE');R=t.m('ADD',R,t.m('MULTIPLY',t.st(ec.outputs[0],0,.03),.006));E=t.m('ADD',t.m('ADD',t.m('MULTIPLY',v3.outputs['Distance'],-.40),t.m('MULTIPLY',v.outputs['Distance'],-.09)),t.m('ADD',t.m('MULTIPLY',v2.outputs['Distance'],-.03),t.m('MULTIPLY',n3,.05)));he=t.m('ADD',t.m('ADD',t.m('MULTIPLY',R,t.m('SUBTRACT',1,eb)),t.m('MULTIPLY',E,eb)),t.m('MULTIPLY',n4,.012))
         he=t.m('ADD',t.m('MULTIPLY',he,t.m('SUBTRACT',1,t.m('MULTIPLY',pol,.75))),t.m('MULTIPLY',vi,.02));he=t.m('ADD',he,t.m('MULTIPLY',lf,t.m('SUBTRACT',1,eb)))
+        # sol fin : ni graviers ni fissures, de petites rides
+        dx_=t.at('doux');col=t.mix(dx_,col,t.mix(1,col0,t.mix(n1,(.90,.89,.88),(1.10,1.10,1.10)),'MULTIPLY'));ri=t.no(t.sc(P,(7,1.1,1)),1,3,.5,.6);he=t.m('ADD',t.m('MULTIPLY',he,t.m('SUBTRACT',1,dx_)),t.m('MULTIPLY',t.m('ADD',t.m('MULTIPLY',ri,.05),t.m('MULTIPLY',n4,.004)),dx_))
     else:he=t.m('ADD',t.m('MULTIPLY',n3,.05),t.m('MULTIPLY',n4,.014))
     b=t.n('BsdfPrincipled');t.l(col,b.inputs['Base Color']);b.inputs['Roughness'].default_value=.88;b.inputs['Specular IOR Level'].default_value=.3;o=t.n('OutputMaterial');bu=t.n('Bump');t.l(he,bu.inputs['Height']);bu.inputs['Distance'].default_value=1;bu.inputs['Strength'].default_value=.9;t.l(bu.outputs[0],b.inputs['Normal'])
     voile(t,b,o);return M
@@ -161,7 +163,7 @@ def photo_mat(nom,bloc=False):
     b=t.n('BsdfPrincipled');t.l(c,b.inputs['Base Color']);t.l(t.m('SUBTRACT',.96,t.m('MULTIPLY',hh,.22)),b.inputs['Roughness']);b.inputs['Specular IOR Level'].default_value=.35;o=t.n('OutputMaterial')
     bu=t.n('Bump');t.l(he,bu.inputs['Height']);bu.inputs['Distance'].default_value=1;bu.inputs['Strength'].default_value=1;t.l(bu.outputs[0],b.inputs['Normal'])
     voile(t,b,o);return M
-if SITE:roche_mat=photo_mat
+if SITE and TM:roche_mat=photo_mat # sans les photos de mat/, matière dessinée partout
 def couleur(m,b):
     c=np.ones((len(b),4),'f4');c[:,:3]=b;m.attributes.new('base','FLOAT_COLOR','POINT').data.foreach_set('color',c.ravel())
 # le vrai maillage des parois, plus fin près de l'appareil ; à 1 m tout près, à 4 m au-delà
@@ -177,6 +179,7 @@ def maille(nom,mode,te,ox,oy,dx):
     print('mailles',nom,nt/1e6)
     m=D.meshes.new(nom);m.vertices.add(nv);m.vertices.foreach_set('co',v.ravel());m.loops.add(nt*3);m.loops.foreach_set('vertex_index',T.ravel());m.polygons.add(nt);m.polygons.foreach_set('loop_start',np.arange(0,nt*3,3,dtype='i4'));m.update(calc_edges=True);m.polygons.foreach_set('use_smooth',np.ones(nt,bool))
     for q,z in((0,'prof'),(1,'sed'),(2,'fis'),(3,'br'),(6,'poli'),(7,'taf'),(8,'eau')):m.attributes.new(z,'FLOAT','POINT').data.foreach_set('value',A[:,q].copy())
+    m.attributes.new('doux','FLOAT','POINT').data.foreach_set('value',((A[:,4]>=42)&(A[:,4]!=44)&(A[:,1]>.12)).astype('f4')) # sable, lœss et terre : codes de geo.hpp, moraine à part
     m.attributes.new('rouille','FLOAT','POINT').data.foreach_set('value',rouille(A[:,4].astype(int),A[:,1],te[1],(v[:,0]-ox)/dx,(-v[:,1]-oy)/dx).astype('f4'))
     couleur(m,mel_(base(A[:,4].astype(int),A[:,0],A[:,1]),te[0],(v[:,0]-ox)/dx,(-v[:,1]-oy)/dx,A[:,1]))
     # veines : distance signée par coin de triangle ; un triangle à cheval sur deux veines n'en porte aucune
