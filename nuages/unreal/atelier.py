@@ -6,6 +6,7 @@
 
 Les recettes restent dans unreal/mes_scenes, une par fichier : en effacer une retire la scene a la prochaine installation."""
 import glob, json, os, re, sys, time, unicodedata
+import numpy as np
 ICI = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, ICI)
 import exporte
 from catalogue import COMMUN, SIMULEES
@@ -20,12 +21,21 @@ REGLAGES = [
     ("SONDE_RAYONNE", "Ce qui le fait naître", "Froid rayonné par le sommet", "W/m²", 0, 120, 0), ("SOULEVEMENT", "Ce qui le fait naître", "Soulèvement d'un front", "m/s", 0, .3, 2), ("RELIEF", "Ce qui le fait naître", "Montagne", "m", 0, 2500, 0),
     ("CISAILLEMENT", "Vent", "Cisaillement sur 6 km", "m/s", 0, 45, 0), ("VENT_TOURNE", "Vent", "Vent qui tourne avec l'altitude", "", 0, 1, 1), ("PERTURBATION", "Vent", "Rotation de départ", "m/s", 0, 30, 0), ("TOURBILLON", "Vent", "Largeur de cette rotation", "km", .5, 5, 1), ("SONDE_VENT", "Vent", "Force du vent", "%", 0, 250, 0),
     ("PLUIE", "Pluie", "Force de la pluie", "", 0, 3, 1), ("SEUIL_PLUIE", "Pluie", "Eau avant qu'il pleuve", "g/kg", .1, 4, 1),
-    ("LARGEUR", "Finesse du calcul", "Largeur du domaine", "km", 2, 100, 1), ("HAUTEUR", "Finesse du calcul", "Hauteur du domaine", "km", .5, 18, 1), ("RESOLUTION", "Finesse du calcul", "Mailles par côté", "", 64, 256, 0),
-    ("ETIRE", "Finesse du calcul", "Resserrement au centre", "", 0, 7, 1), ("ETIRE_Z", "Finesse du calcul", "Resserrement près du sol", "", 0, 3.5, 1), ("PLAT", "Finesse du calcul", "Mailles plates", "", 1, 10, 1), ("GRAINE", "Finesse du calcul", "Variante", "", 1, 50, 0),
+    ("LARGEUR", "Finesse du calcul", "Largeur du domaine", "km", 2, 100, 1), ("HAUTEUR", "Finesse du calcul", "Hauteur du domaine", "km", .5, 18, 1), ("MAILLE", "Finesse du calcul", "Forme des nuages : la plus petite maille", "m", 10, 5000, 0), ("RESOLUTION", "Finesse du calcul", "Phénomènes : mailles par côté", "", 64, 512, 0),
+    ("ETIRE_Z", "Finesse du calcul", "Resserrement près du sol", "", 0, 3.5, 1), ("GRAINE", "Finesse du calcul", "Variante", "", 1, 50, 0),
     ("formation", "Finesse du calcul", "Âge du nuage à l'ouverture", "min", 0, 360, 0), ("ebauche", "Finesse du calcul", "Dont ébauche rapide", "min", 0, 360, 0),
     ("relief", "Aspect, tout de suite", "Relief des bourgeons", "", 0, 1.2, 2), ("bourgeons", "Aspect, tout de suite", "Taille des bourgeons", "", .1, 3, 2), ("vapeur", "Aspect, tout de suite", "Bords vaporeux", "", 0, 1, 2), ("opacite", "Aspect, tout de suite", "Opacité", "1/m", .0003, .3, 4)]
 BORNES = {r[0]: r[4:6] for r in REGLAGES}
-KM = "LARGEUR", "HAUTEUR"
+KM = "LARGEUR", "HAUTEUR"; SERRE = 8.      # le resserrement le plus fort : 27 fois plus large au bord qu'au centre
+
+
+def serre(e): return np.sinh(e / 2) / (e / 2) if e else 1.
+def centre(c): return c["LARGEUR"] / c["RESOLUTION"] / serre(c["ETIRE"])      # largeur des mailles du milieu, les plus fines (m) ; meme calcul que largeurs() de carte.py
+def resserre(c, neuf, m):
+    """Ce qui donne a la scene c, devenue neuf (largeur, mailles par cote), des mailles de m metres au centre. Les couches ne changent que si elles seraient plus hautes que larges."""
+    large = neuf["LARGEUR"] / neuf["RESOLUTION"]; m = min(max(m, large / serre(SERRE)), large); a, b = 0., SERRE
+    for _ in range(40): e = .5 * (a + b); a, b = (e, b) if large / serre(e) > m else (a, e)
+    return dict(ETIRE=round(e, 4), PLAT=max(m * c["PLAT"] / centre(c), 1.))
 
 
 def valeurs(cle):
@@ -37,13 +47,16 @@ def valeurs(cle):
         elif k in ("TEMPERATURE_SOL", "HUMIDITE_SOL", "HUMIDITE_ALTITUDE", "STABILITE", "INVERSION", "BULLE", "CISAILLEMENT", "VENT_TOURNE", "PERTURBATION"): x = None if couche or (mer and k in ("BULLE", "VENT_TOURNE")) else c[k]
         elif k == "TOURBILLON": x = None if couche or mer else c[k] if c[k] <= 5 else 1.5      # sans rotation de depart, la valeur de nuage.py est celle d'un cyclone
         elif k == "MER": x = c[k]
-        elif k in ("ETIRE", "ETIRE_Z", "PLAT"): x = c[k] if v["tuiles"] == 1 else None      # une couche se repete : ses mailles restent egales
+        elif k in ("ETIRE_Z", "MAILLE"): x = (c[k] if k == "ETIRE_Z" else float(f"{centre(c):.3g}")) if v["tuiles"] == 1 else None      # une couche se repete : ses mailles restent egales
         elif k == "RELIEF": x = c[k] or None
         elif k == "SOULEVEMENT": x = c[k] if couche else None
         elif k in ("CHALEUR_SOL", "EVAPORATION_SOL") and mer: x = None
         else: x = c[k] / (1000 if k in KM else 1)
         if x is not None: r[k] = float(x)
     return r
+
+
+def couche(cle): _, _, base, reglages, _ = SIMULEES[cle]; c = {**exporte.nuage.REGLAGES, **(getattr(exporte.nuage, base.upper()) if base else {}), **reglages}; return centre(c) / c["PLAT"]      # epaisseur de la couche du sol (m), pour que le menu compte les mailles
 
 
 def nom_cle(nom): return "perso_" + (re.sub(r"[^a-z0-9]+", "_", unicodedata.normalize("NFKD", nom).encode("ascii", "ignore").decode().lower()).strip("_") or "scene")
@@ -53,11 +66,12 @@ def ajoute(d):
     """Inscrit une recette parmi les scenes. Tout ce qui vient du fichier est verifie : nombres dans leurs bornes, base connue. Rend sa cle."""
     nom = re.sub(r"[|\r\n]", " ", str(d.get("nom", ""))).strip()[:40] or "Ma scène"; base = str(d.get("base", "")); cle = nom_cle(nom)
     if base not in SIMULEES: raise ValueError(f"scène de base inconnue : {base}")
-    titre, _, socle, reglages, v = SIMULEES[base]; defaut = valeurs(base); reglages, v = dict(reglages), dict(v); c = {**exporte.nuage.REGLAGES, **reglages}; dit = []
+    titre, _, socle, reglages, v = SIMULEES[base]; defaut = valeurs(base); reglages, v = dict(reglages), dict(v); c = {**exporte.nuage.REGLAGES, **(getattr(exporte.nuage, socle.upper()) if socle else {}), **reglages}; dit = []
     for k, x in d.get("valeurs", {}).items():
-        if k not in defaut: continue
+        if k not in defaut and k not in ("ETIRE", "PLAT"): continue
         x = float(x)
         if x != x: raise ValueError(f"valeur illisible : {k}")
+        if k not in defaut: reglages[k] = min(max(x, k == "PLAT"), 10); continue      # recettes d'avant la plus petite maille
         x = min(max(x, BORNES[k][0]), BORNES[k][1]) if abs(x - defaut[k]) > 1e-6 * max(abs(x), 1) else defaut[k]      # une scene d'origine peut depasser les curseurs
         if x == defaut[k]: continue
         dit.append(k)
@@ -65,6 +79,7 @@ def ajoute(d):
         elif k.startswith("SONDE_"): eau, chaud, vent = (x / 100 if k == "SONDE_EAU" else 1), (x if k == "SONDE_CHAUD" else 0), (x / 100 if k == "SONDE_VENT" else 1); reglages["SONDAGE"] = [(z, th + chaud, q * eau, u * vent) for z, th, q, u in reglages["SONDAGE"]]
         elif k.islower(): v[k] = x
         else: reglages[k] = 16 * max(4, round(x / 16)) if k == "RESOLUTION" else int(x) if k == "GRAINE" else x * (1000 if k in KM else 1)
+    if "MAILLE" in defaut and {"MAILLE", "RESOLUTION", "LARGEUR"} & set(dit): m = reglages.pop("MAILLE", centre(c)); reglages.update(resserre(c, {**c, **reglages}, m))
     if "PERTURBATION" in dit and "TOURBILLON" in defaut: reglages["TOURBILLON"] = min(max(float(d["valeurs"].get("TOURBILLON", defaut["TOURBILLON"])), .5), 5)
     for k, n in (("camera", 3), ("regard", 2), ("soleil", 2)):
         if k in d.get("vue", {}): v[k] = tuple(float(x) for x in d["vue"][k])[:n]
@@ -88,7 +103,7 @@ def decrit(dossier, cles):
     """Ce que le jeu doit savoir pour montrer l'atelier : comment lancer ce programme, les curseurs, et leur valeur dans chaque scene."""
     with open(os.path.join(dossier, "atelier.txt"), "w", encoding="utf-8-sig") as f:
         f.write(f"X|{sys.executable}|{os.path.abspath(__file__)}\n"); f.writelines("P|" + "|".join(map(str, r)) + "\n" for r in REGLAGES)
-        f.writelines(f"S|{k}|{r}|{x:.6g}\n" for k in cles for r, x in valeurs(k).items())
+        f.writelines(f"S|{k}|{r}|{x:.6g}\n" for k in cles for r, x in {**valeurs(k), "COUCHE": couche(k)}.items())
 
 
 def scenes(dossier, cles):
@@ -106,7 +121,9 @@ def genere(demande, dossier):
         if time.time() - dernier[0] < .5: return
         dernier[0] = time.time(); reste = (dernier[0] - t0) * (1 / max(part, 1e-3) - 1); dit(.98 * part, "Le nuage se forme" + (f", encore {reste / 60:.0f} min" if part > .05 and reste > 90 else f", encore {reste:.0f} s" if part > .05 else ""))
     try:
-        dit(0, "Préparation de l'air"); lit(); d = json.load(open(demande, encoding="utf-8")); cle = ajoute(d); g, c, _ = exporte.depart(cle)
+        dit(0, "Préparation de l'air"); lit(); d = json.load(open(demande, encoding="utf-8")); f = os.path.join(MIENNES, d["base"] + ".json")
+        if nom_cle(d["nom"]) == d["base"] and os.path.isfile(f): d["base"] = json.load(open(f, encoding="utf-8"))["base"]      # une scene qu'on refait sous le meme nom garde son origine, sinon elle partirait d'elle-meme
+        cle = ajoute(d); g, c, _ = exporte.depart(cle)
         if g.N > PLUS: raise ValueError(f"{g.N / 1e6:.0f} millions de mailles, c'est trop pour la carte : au plus {PLUS / 1e6:.0f}")
         exporte.AVANCE = avance; exporte.exporte_simulee(cle)
         os.makedirs(MIENNES, exist_ok=True); f = os.path.join(MIENNES, cle + ".json"); json.dump(d, open(f + ".tmp", "w", encoding="utf-8"), ensure_ascii=False, indent=1); os.replace(f + ".tmp", f)
@@ -120,6 +137,9 @@ def verifie():
         x = SIMULEES[ajoute(dict(nom="copie", base=k, valeurs=valeurs(k)))]; assert x[3] == SIMULEES[k][3] and {**COMMUN, **x[4]} == {**COMMUN, **SIMULEES[k][4]}, (k, x, SIMULEES[k]); del SIMULEES["perso_copie"]
     k = ajoute(dict(nom="Été | n°1", base="altocumulus", valeurs=dict(SONDE_EAU=110, HAUTEUR=99, RESOLUTION=90, HUMIDITE_SOL=3), vue=dict(camera=[1, 2, 3]))); x = SIMULEES[k]; o = SIMULEES["altocumulus"]
     assert k == "perso_ete_n1" and "|" not in x[0] and abs(x[3]["SONDAGE"][2][2] / o[3]["SONDAGE"][2][2] - 1.1) < 1e-9 and x[3]["HAUTEUR"] == 18000 and x[3]["RESOLUTION"] == 96 and "HUMIDITE_SOL" not in x[3] and x[4]["camera"] == (1., 2., 3.)
+    for base, v, m in (("cyclone", dict(MAILLE=1000, RESOLUTION=256), 1000), ("cyclone", dict(RESOLUTION=256), 2183), ("tornade", dict(MAILLE=12), 12), ("cyclone", dict(MAILLE=20, RESOLUTION=128), 1604), ("bac", dict(RESOLUTION=320), 64)):      # la plus petite maille et le nombre de mailles se reglent chacun de leur cote
+        x = SIMULEES[ajoute(dict(nom="fin", base=base, valeurs={**valeurs(base), **v}))]; c = {**exporte.nuage.REGLAGES, **(getattr(exporte.nuage, x[2].upper()) if x[2] else {}), **x[3]}; l = exporte.carte.largeurs(c["RESOLUTION"], c["ETIRE"], c["PLAT"]); d = c["LARGEUR"] / l.sum()
+        assert abs(l.min() * d / m - 1) < .01 and abs(centre(c) / m - 1) < .01 and d <= l.min() * d * 1.01, (base, v, l.min() * d, d, c["ETIRE"], c["PLAT"]); print(f"{base} {v} : {l.min() * d:.0f} m au centre, {l.max() * d:.0f} m au bord, couches de {d:.0f} m")
     k = ajoute(dict(nom="tourne", base="orage", valeurs=dict(valeurs("orage"), PERTURBATION=10))); assert SIMULEES[k][3]["TOURBILLON"] == 1.5
     for faux in (dict(base="../x"), dict(base="orage", valeurs=dict(BULLE="nan"))):
         try: ajoute(faux); assert False, faux

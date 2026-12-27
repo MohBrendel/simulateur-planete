@@ -361,7 +361,8 @@ struct FNuageSimu
 		if (bAttend && Lecture->IsReady())
 		{
 			const float* V = static_cast<const float*>(Lecture->Lock(25 * sizeof(float))); Vmax = V[0]; const FVector4f Sonde(V[1], V[2], V[3], V[23]); const FVector3f Tombe(V[20], V[21], V[22]); const FVector3f Mesure(V[5] - 200.f, V[6] - 2000.f, V[7]); float Autour[8]; for (int32 I = 0; I < 8; ++I) Autour[I] = V[8 + I]; const FVector3f Cap = V[16] > 0.f ? FVector3f(V[16] - 1000.f, V[17] - 1000.f, V[24] - 1000.f) : FVector3f::ZeroVector; uint32 Dense; FMemory::Memcpy(&Dense, V + 4, 4); uint32 Etages[2]; FMemory::Memcpy(Etages, V + 18, 8); Lecture->Unlock(); bAttend = false;
-			FVector3f Coeur = FVector3f::ZeroVector; FVector2f Etage(0.f, 0.f); if (Etages[1] > 0u) { const int32 O = Dense & 0x7fffff; Coeur = FVector3f(Centre(O % N), -Centre(O / N % N), Altitude(O / (N * N) + .5)); Etage = FVector2f(Altitude(Nz - int32(Etages[0])), Altitude(Etages[1]));
+			FVector3f Coeur = FVector3f::ZeroVector; FVector2f Etage(0.f, 0.f); if (Etages[1] > 0u) { const int32 O = 2 * int32(Dense & 0x7fffff);      // une maille sur deux : le rang de douze millions de mailles ne tient pas dans 23 bits
+				 Coeur = FVector3f(Centre(O % N), -Centre(O / N % N), Altitude(O / (N * N) + .5)); Etage = FVector2f(Altitude(Nz - int32(Etages[0])), Altitude(Etages[1]));
 				if (Mer && Scene.Creux > 0.f && Heure - HeureSuivi >= 120.) Suit(Orage + .1 * (FVector2D(Coeur.X, -Coeur.Y) - Orage), 3600.); }      // le domaine suit l'oeil, qui derive : les mailles fines sont au milieu
 			{ FScopeLock Verrou(&Acces); Heures.Sonde = Sonde; Heures.Tombe = Tombe; Heures.Mesure = Mesure; Heures.Cap = Cap; Heures.Coeur = Coeur; Heures.Etage = Etage; Heures.Repere = Base.p_repere; for (int32 I = 0; I < 8; ++I) Heures.Autour[I] = Autour[I]; }
 			if (!FMath::IsFinite(Vmax)) { UE_LOG(LogNuages, Error, TEXT("Calcul instable a %.0f s : le nuage est fige."), Heure); FScopeLock Verrou(&Acces); Heures.bArret = true; }

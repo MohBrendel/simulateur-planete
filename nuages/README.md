@@ -16,9 +16,9 @@ pip install -r requirements.txt
 
 Ils ne sont pas dessinés d'avance : change les conditions et ils n'apparaissent plus.
 
-- **Cyclone** : au départ, un air humide qui tourne déjà (32 m/s à 190 km du centre), sans un nuage, sur une mer à 27 °C. Le reste vient du calcul : l'air monte en anneau, le cœur se réchauffe de 10 °C, la pression chute, l'air redescend au centre et ouvre l'œil, les bandes de pluie s'enroulent. Sur une mer à 22 °C, il reste presque deux fois plus faible.
+- **Cyclone** : au départ, un air humide qui tourne déjà (32 m/s à 190 km du centre), sans un nuage, sur une mer à 28 °C. Le reste vient du calcul : l'air monte en anneau, le cœur se réchauffe de 10 °C, la pression chute, l'air redescend au centre et ouvre l'œil, les bandes de pluie s'enroulent. Sur une mer à 22 °C, il reste presque deux fois plus faible.
   Trois effets le nourrissent ou le limitent : la mer s'évapore davantage sous la basse pression ; le frottement réchauffe l'air (Bister et Emanuel 1998) ; la turbulence horizontale empêche le mur de se refermer sur l'œil (`BRASSE` dans `nuage.comp`, d'après Bryan et Rotunno 2009).
-  Il est à sa **vraie taille** : un domaine de 1 400 km, des mailles de 2 km au centre, des couches de 280 m près de la mer, par où l'air entre. Réduit deux fois, son œil l'était aussi et se remplissait ; dans un domaine de 640 km, il ne mûrissait jamais. Il lui faut dix-huit heures de météo, soit quatre minutes et demie à la vitesse de la scène, pour un œil d'une trentaine de kilomètres et un mur à 60 m/s. Limite connue : il continue ensuite à forcir, faute de laisser la mer refroidir sous lui.
+  Il est à sa **vraie taille** : un domaine de 1 400 km, des mailles de 2 km au centre, des couches de 280 m près de la mer, par où l'air entre. Réduit deux fois, son œil l'était aussi et se remplissait ; dans un domaine de 640 km, il ne mûrissait jamais. Il lui faut dix-huit heures de météo, soit quatre minutes et demie à la vitesse de la scène, pour un œil d'une trentaine de kilomètres et un mur à 60 m/s. Il dure tant que la mer le nourrit : son vent la brasse et la refroidit sous le mur, jusqu'à 2,5 °C (0,8 à 2 °C mesurés sous le cœur des ouragans, Cione et Uhlhorn 2003), ce qui l'empêche de forcir sans fin. Limite connue : la mer se réchauffe dès que le vent tombe, le cyclone n'y laisse pas de sillage froid.
   Le frottement de la mer plafonne à 0,0025 au-delà de 26 m/s (mesuré par Donelan et al. 2004), et la turbulence mélange sur 1 000 m (Bryan 2012, calé sur des vols dans des ouragans).
   L'œil dérive : le domaine le suit, pour que les mailles fines restent dessus. Vu de si loin, le nuage n'a pas de surface : son opacité vient directement de l'eau et de la glace calculées, un voile mince laisse voir la mer, un mur épais renvoie la lumière. Plus fin que les mailles, son relief est un bruit que le vent calculé emporte et étire : en haut des stries s'enroulent autour de l'œil, près de la mer des cumulus (`NuageRides`). Sa force est réglée sur six ouragans (Dorian, Florence, Ian, Larry, Lee, Sam) mesurés dans les images publiques du satellite GOES-16, à 500 m par pixel, entre 28 et 70 km de l'œil : la clarté y varie d'environ 1 % à chaque taille, de 1 à 16 km. La scène donne 0,5 à 1 % jusqu'à 2 km, et environ 2 % de 4 à 16 km : elle reste un peu moins lisse que les vrais. Aucune image n'est utilisée comme texture. `python3 nuage.py cyclone` garde l'ancienne version, réduite dix fois et sans œil.
 - **Tornade** : on regarde de près sous un orage qui tourne. L'air instable et cette rotation large (12 m/s à 1,5 km) sont donnés, le resserrement ne l'est pas.
@@ -112,10 +112,18 @@ La neige ne fait pas de bruit : elle étouffe les aigus du vent et du tonnerre. 
 Le menu a cinq scènes (`MENU` dans `unreal/catalogue.py`). Toutes s'ouvrent à l'instant zéro, sans un nuage :
 - **cumulonimbus**, **supercellule** : une grosse bulle d'air tiède dans un air instable ; pour la supercellule, un vent qui change avec l'altitude ;
 - **tornade** : la même chose sous une large rotation, 12 m/s à 1,5 km ;
-- **cyclone** : une mer à 27 °C et une dépression tropicale sans nuage. L'œil, son mur, les bandes de pluie et l'air sec entre elles viennent du calcul ;
+- **cyclone** : une mer à 28 °C et une dépression tropicale sans nuage. L'œil, son mur, les bandes de pluie et l'air sec entre elles viennent du calcul ;
 - **mer chaude** : une mer à 30 °C sous un air calme.
 
-Les autres types de nuages (cumulus, stratus, cirrus…) restent dans `catalogue.py` pour les essais et l'atelier : ajoute leur clé à `MENU` pour les revoir. `FINESSE=1.5 python3 unreal/installe.py` resserre toutes les mailles 1,5 fois ; `FINESSE=0.75` allège si l'image rame.
+Les autres types de nuages (cumulus, stratus, cirrus…) restent dans `catalogue.py` pour les essais et l'atelier : ajoute leur clé à `MENU` pour les revoir. 
+
+**La finesse du calcul** se règle dans l'onglet « Ciel », avec deux curseurs, puis « Refaire la scène » : elle repart de zéro sur les nouvelles mailles et s'ajoute à « Mes scènes ».
+- **Forme des nuages** : la plus petite maille, au milieu de la scène. Celles du bord s'élargissent d'autant, 27 fois au plus : pour descendre encore, ajoute des mailles.
+- **Phénomènes** : le nombre de mailles par côté. Plus il y en a, plus les orages, les bandes de pluie et le mur se dessinent loin du centre.
+
+Le menu affiche la largeur des mailles, la mémoire et le coût par rapport à la scène d'origine. Au-delà de 12 millions de mailles il refuse. Si la carte ne suit plus, le temps ralentit, pas l'image.
+
+`FINESSE=1.5 python3 unreal/installe.py` resserre toutes les mailles 1,5 fois ; `FINESSE=0.75` allège si l'image rame.
 
 **L'atelier**, dans le menu, crée tes propres scènes. Pars d'une scène, change son air (température, humidité, stabilité, vent, rotation…) et la finesse du calcul, donne un nom, puis « Générer ». Le jeu lance `unreal/atelier.py`, qui calcule le nuage sur ta carte pendant que la scène ouverte continue ; la nouvelle s'ouvre ensuite toute seule, avec ton point de vue et ton soleil du moment. Les réglages d'aspect (relief, bords, opacité) agissent tout de suite, sans rien recalculer.
 Chaque recette est gardée dans `unreal/mes_scenes` et survit aux mises à jour ; le même nom remplace la scène, effacer le fichier la retire à la prochaine installation. « Ébauche rapide » fait naître le nuage sur des mailles 1,5 fois plus larges avant de les resserrer : c'est ainsi que la tornade garde sa trompe avec des mailles fines.
