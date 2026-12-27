@@ -1,22 +1,22 @@
-"""Carte d'une plaque : python3 meso_carte.py N [x0 y0 côté] -> fin/Plaque N.png ; avec un cadre (en mailles de 5 km), un détail agrandi."""
+"""Carte d'une plaque : python3 meso_carte.py N [x0 y0 côté] -> fin/Plaque N.png et fin/Plaque N roches.png ; avec un cadre (en mailles de 5 km), un détail agrandi."""
 import numpy as np,cv2,sys
-N=sys.argv[1];f=open(f'out/meso_{N}.bin','rb');n,dx,la0,lo0=np.fromfile(f,'f4',4);n=int(n);h,lac,Q,pl,ro,ic,pq,cv,rc,ax,ay,am,ci,db,cra=np.fromfile(f,'f4').reshape(16,n,n)[:15];E=1;cad=[int(v) for v in sys.argv[2:5]];n0=n;q0=Q*.45/3.156e7;x0=y0=0
+from carte_couches import POINT,NOMS,TEINTE,VRAIE,surface
+N=sys.argv[1];f=open(f'out/meso_{N}.bin','rb');n,dx,la0,lo0=np.fromfile(f,'f4',4);n=int(n);h,lac,Q,pl,ro,ic,pq,cv,rc,ax,ay,am,ci,db,cra=np.fromfile(f,'f4').reshape(16,n,n)[:15];sol=np.fromfile(f'out/meso_{N}_sol.bin',POINT).reshape(n,n);E=1;cad=[int(v) for v in sys.argv[2:5]];n0=n;q0=Q*.45/3.156e7;x0=y0=0
 if cad:
-    a,b,c=cad;x0,y0=a,b;s=np.s_[b:b+c,a:a+c];h,lac,Q,pl,ro,ic,pq,cv=[v[s] for v in(h,lac,Q,pl,ro,ic,pq,cv)];E=max(1,round(1500/c));n=c
+    a,b,c=cad;x0,y0=a,b;s=np.s_[b:b+c,a:a+c];h,lac,Q,pl,ro,ic,pq,cv=[v[s] for v in(h,lac,Q,pl,ro,ic,pq,cv)];sol=sol[s];E=max(1,round(1500/c));n=c
 fl=lambda a,s:cv2.GaussianBlur(a,(0,0),s)
 def rampe(v,xs,cs):cs=np.array(cs,float);return np.stack([np.interp(v,xs,cs[:,k]) for k in range(3)],-1)
 g=np.random.default_rng(4);up=lambda a,k=cv2.INTER_CUBIC:a if E==1 else cv2.resize(a,None,fx=E,fy=E,interpolation=k)
 terre=h>0;H=up(h.astype('f4'));T=up(terre.astype('f4'),cv2.INTER_LINEAR)>.5;H=np.where(T,np.maximum(H,1),np.minimum(H,-1))
 br=fl(g.normal(0,1,H.shape).astype('f4'),1.2*E);br/=br.std();b2=fl(g.normal(0,1,H.shape).astype('f4'),6*E);b2/=b2.std()
 # roche en surface, limites fondues ; pays sec plus clair et plus roux, pays humide plus sombre ; aucun végétal
-CR=np.array([(150,132,118),(196,190,172),(150,150,138),(184,146,104),(138,134,122),(168,150,122),(206,190,160),(120,116,110),(140,140,134),(92,86,82),(122,106,98),(92,102,90),(196,178,144),(226,222,210)],float)
-C=np.stack([up(fl(CR[ro.astype(int),k].astype('f4'),1.6)) for k in range(3)],-1);P=up(fl(pl.astype('f4'),3));sec=np.clip(1-P/.55,0,1)[...,None];hum=np.clip((P-.8)/1.6,0,1)[...,None]
-C=C*(1-.42*sec)+np.array([214,182,136])*.42*sec;C=C*(1-.20*hum);bas=np.clip(1-H/260,0,1)[...,None]*.40;C=C*(1-bas)+np.array([176,164,136])*bas
+vue=surface(sol);C=VRAIE[vue]*np.where((sol['sol']==37)|(sol['ep']>20),1,.97)[...,None];C=np.stack([up(fl(C[...,k].astype('f4'),1.0)) for k in range(3)],-1);P=up(fl(pl.astype('f4'),3));sec=np.clip(1-P/.55,0,1)[...,None];hum=np.clip((P-.8)/1.6,0,1)[...,None]
+C=C*(1-.35*sec)+np.array([214,182,136])*.35*sec;C=C*(1-.30*hum)
 C=C*(1+.05*br+.05*b2)[...,None];ha=np.clip((H-2600)/2200,0,1)[...,None];C=C*(1-.35*ha)+np.array([150,146,142])*.35*ha
 mer=rampe(H,[-8000,-5500,-4000,-2500,-900,-150,0],[(8,16,40),(14,34,70),(20,50,92),(30,72,116),(48,104,142),(96,152,170),(136,184,186)])
 I=up(ic.astype('f4'),cv2.INTER_LINEAR);gl=np.clip(I/35,0,1)[...,None];C=C*(1-gl)+np.array([232,238,244])*gl
 def ombre(z,k,az=(-1,-1)):y,x=np.gradient(z);return (az[0]*x+az[1]*y)/k
-rel=H+25*br*np.clip(H/900,0,1)*(I<5);so=np.clip(1+ombre(rel,330/E**.8)*.62+ombre(fl(H,5*E),150/E**.6)*.25,.32,1.42);sm=np.clip(1+ombre(H,900/E**.8)*.7,.55,1.35)
+rel=fl(H,.45*E)+25*br*np.clip(H/900,0,1)*(I<5);so=np.clip(1+ombre(rel,330/E**.8)*.62+ombre(fl(H,5*E),150/E**.6)*.25,.32,1.42);sm=np.clip(1+ombre(H,900/E**.8)*.7,.55,1.35)
 im=np.where(T[...,None],C*so[...,None],mer*sm[...,None])
 # fleuves : largeur selon le débit, épaissis sur la carte pour rester visibles
 vus=(ic<5)&terre
@@ -48,4 +48,5 @@ if not cad: # carte de structure : ce que le mouvement des plaques impose
     x=24
     for t,k in(('Craton',(159,144,172)),('Roches vertes',(74,120,86)),('Plis faibles',(196,140,96)),('Chaine plissee',(168,84,62)),('Volcans',(120,40,60)),('Glace',(238,242,246)),('Serrage',(230,40,40)),('Ecartement',(250,205,60)),('Coulissage',(250,250,250))):cv2.rectangle(st,(x,n-46),(x+26,n-22),k,-1);cv2.putText(st,t,(x+34,n-27),0,.65,(255,255,255),2,cv2.LINE_AA);x+=62+12*len(t)
     cv2.imwrite(f'fin/Plaque {N} structure.png',st[...,::-1])
-nom=f'fin/Plaque {N}'+(' detail '+'-'.join(map(str,cad)) if cad else '')+'.png';cv2.imwrite(nom,np.clip(im,0,255)[...,::-1].astype('u1'));print(nom,'pentes',np.quantile(np.hypot(*np.gradient(h))[terre]/5,[.5,.9,.99]).round(1),'m/km ; pluie',np.quantile(pl[terre],[.1,.5,.9]).round(2),'; altitude',np.quantile(h[terre],[.1,.5,.9,.99]).round())
+TE=np.array([[int(TEINTE[k][i:i+2],16) for i in(1,3,5)] for k in NOMS],float)[vue];TE=np.stack([up(TE[...,k].astype('f4'),cv2.INTER_NEAREST) for k in range(3)],-1);TE=TE*(1-gl)+np.array([240,244,248])*gl;TE=np.where(T[...,None],TE*np.clip(so,.45,1.25)[...,None],np.where(H[...,None]>-200,(204,224,237),(168,196,219)))
+nom=f'fin/Plaque {N}'+(' detail '+'-'.join(map(str,cad)) if cad else '')+'.png';cv2.imwrite(nom,np.clip(im,0,255)[...,::-1].astype('u1'));cv2.imwrite(nom[:-4]+' roches.png',np.clip(TE,0,255)[...,::-1].astype('u1'));print(nom,'pentes',np.quantile(np.hypot(*np.gradient(h))[terre]/5,[.5,.9,.99]).round(1),'m/km ; pluie',np.quantile(pl[terre],[.1,.5,.9]).round(2),'; altitude',np.quantile(h[terre],[.1,.5,.9,.99]).round())

@@ -8,6 +8,7 @@ POINT=np.dtype([('sol','u1'),('cote','u1'),('ep','<u2'),('fal','<u2'),('l',[('r'
 NOMS=re.findall(r'^ \{"([^"]+)"',(Path(__file__).parent/'roches.hpp').read_text(),re.M)
 # couleurs de carte géologique (on doit distinguer les roches) ; les vraies couleurs, pour les textures, sont dans roches.hpp
 TEINTE=dict(zip(NOMS,'#e8615a #d98880 #7d3c98 #1e8449 #f1948a #c0398b #6c3483 #8e5aa8 #e59ac4 #f5b7d6 #f7dc6f #e6a5a0 #4e7d5b #c9a0a0 #8a94a8 #aed6f1 #e0a840 #f0c878 #a08c5a #c8813c #9aa77a #b9c99a #a9b890 #5dade2 #7fb3d5 #a9dfef #d7bde2 #f5eef8 #f9f3b0 #fdebb0 #f3e3a8 #cfd8c0 #dfe6cf #cbbfae #b8d8c8 #fff6c8 #6e5a3c #d98f5a #b5532e #303030 #b03a2e'.split()))
+VRAIE=np.array([[int(v) for v in re.findall(r'\{(\d+),(\d+),(\d+)\}',l)[1]] for l in (Path(__file__).parent/'roches.hpp').read_text().splitlines() if l.startswith(' {"')],'f4') # couleur patinée
 def lis(d='out'):return np.fromfile(f'{d}/terre.bin','f4',H*W).reshape(H,W),np.fromfile(f'{d}/couches.bin',POINT).reshape(H,W)
 def surface(k):
     sol=(k['ep']>20)&(k['sol']<len(NOMS));return np.where(sol,k['sol'],k['l']['r'][...,0]) # un sol de moins de 2 m laisse voir la roche
