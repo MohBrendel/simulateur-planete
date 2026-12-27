@@ -195,11 +195,11 @@ void coriolis(int nx,int ny,int nz,float fdt,float*u,float*v,const float*u0,cons
 // Mer a Ts (K) : plus le vent souffle, plus elle donne chaleur et vapeur, et plus elle freine. accel : voir ECHELLE dans nuage.py.
 void mer(int nx,int ny,float dx,float dt,float accel,float Ts,float t00,float ex,float p,float r,float*u,float*v,const float*th,const float*dth,const float*q,const float*ql,
          float*chaleur,float*vapeur){
-  TAILLES; float qs=.98f*qsat(Ts,p+r*G*.5f*dx);
+  TAILLES;
   #pragma omp parallel for
   for(int j=0;j<ny;j++) for(int i=0;i<nx;i++){
-    long m=(long)j*nx+i, o=I(0,j,i); float a=.5f*(u[o]+u[o+X]), b=.5f*(v[o]+v[o+Y]), V=sqrtf(a*a+b*b+4), C=1.3e-3f*V*r*accel;
-    chaleur[m]=C*CP*(Ts-(th[o]+dth[o]+t00)*ex-G/CP*.5f*dx); vapeur[m]=C*(qs-q[o]+ql[o]);
+    long m=(long)j*nx+i, o=I(0,j,i); float a=.5f*(u[o]+u[o+X]), b=.5f*(v[o]+v[o+Y]), V=sqrtf(a*a+b*b+4), C=1.3e-3f*V*r*accel, Tm=Ts-2.5f*fminf(V*V/2500,1), qs=.98f*qsat(Tm,p+r*G*.5f*dx);      // le vent refroidit la mer : voir ECHANGES dans nuage.comp
+    chaleur[m]=C*CP*(Tm-(th[o]+dth[o]+t00)*ex-G/CP*.5f*dx); vapeur[m]=C*(qs-q[o]+ql[o]);
   }
   #pragma omp parallel for
   for(int j=0;j<ny;j++) for(int i=0;i<nx;i++){

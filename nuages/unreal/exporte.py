@@ -131,45 +131,29 @@ def tourbillon(g, rayon):
     nu = (np.frombuffer(g.eau.read(4 * haut * 3 * t), np.float32).reshape(-1, t)[:, (np.hypot(X[None] - X[x], X[:, None] - X[y]) < 500).ravel()] > 5e-5).any(1); return r[y, x], w[y, x], (X[x], X[y]), z[nu.argmax()] if nu.any() else z[-1]
 
 
-def guette(cle, c0, fin):
-    """Laisse vivre l'orage entier sur des mailles larges et releve l'air chaque fois qu'un tourbillon descend pres du sol : la ou une tornade peut naitre et se voir. Rend les cinq meilleures occasions, pour resserre()."""
-    g, c, F0 = depart(cle, type("Vraie", (carte.Carte,), {}), **c0); t, garde = [0., 0.], []
-    def releve(force, ou): garde.append((force, (np.frombuffer(g.etat.read(), np.float32).reshape(7, g.nz, g.n, g.n).copy(), np.frombuffer(g.profils.read(), np.float32).copy(), g.largeurs, g.epais, g.dx), np.array(g.repere) - np.array(F0), ou, t[0]))
-    def chaque(dt):
-        t[0] += dt
-        if t[0] < 1500 or t[0] - t[1] < 30 or garde and t[0] - garde[-1][-1] < 180: return
-        t[1] = t[0]; r, w, ou, _ = tourbillon(g, 8e3)
-        if r > .055 and w > 5: releve(r * min(w, 10), ou)
-    forme(cle, g, c, F0, fin, chaque, suivi=2500)
-    if not garde: releve(0, (0., 0.))
-    g.ctx.release(); return [o[1:] for o in sorted(garde, key=lambda o: -o[0])[:5]]
+def ascendance(g, rayon=8e3, altitude=1000.):
+    """Le pied du mesocyclone (m) : a moins de rayon du centre, le kilometre ou l'air monte et tourne le plus."""
+    l = g.largeurs * g.dx; X = np.cumsum(l) - .5 * l - .5 * l.sum(); a, b, w = g.tranche(int(np.searchsorted(np.cumsum(g.epais) * g.dx, altitude)))
+    W = (np.maximum(w, 0) * np.maximum(np.gradient(b, X, axis=1) - np.gradient(a, X, axis=0), 0))**2 * np.outer(l, l) * (np.hypot(X, X[:, None]) < rayon); G = np.exp(-((X - X[:, None]) / 500)**2); y, x = np.unravel_index((G @ W @ G).argmax(), W.shape); return X[x], X[y]
 
 
-def chasse(cle, fin, modifs, suivi):
-    """Comme un chasseur de tornades : resserre les mailles sur chaque occasion pendant trois minutes, garde la plus forte dont le nuage descend le plus bas, et s'arrete 40 s avant qu'elle culmine."""
-    Vraie = type("Vraie", (carte.Carte,), {}); notes = []
-    def reprend(a, dF, ou, tot, duree, voir): g, c, F = depart(cle, Vraie, **modifs); resserre(a, g, dF, ou); return g, c, forme(cle, g, c, np.array(F) + dF, tot + duree, voir(g, c), tot)
-    occasions = guette(cle, {**SIMULEES[cle][4]["guette"], **{k: x for k, x in modifs.items() if k == "RESOLUTION"}}, fin)
-    for o in occasions:
-        vu = [0., 0., (-1., 45., 0., 0.)]
-        def voir(g, c):
-            def chaque(dt):
-                vu[0] += dt
-                if vu[0] < 40 or vu[0] - vu[1] < 10: return
-                vu[1] = vu[0]; r, _, _, base = tourbillon(g, 2500); vu[2] = max(vu[2], (r / (1 + base / 200), vu[0], r, base))
-            return chaque
-        reprend(*o, 180, voir)[0].ctx.release(); notes.append(vu[2]); print(f"{cle} : tourbillon a {o[-1] / 60:.0f} min, rotation {vu[2][2]:.2f} /s, nuage a {vu[2][3]:.0f} m du sol au bout de {vu[2][1]:.0f} s", flush=True)
-    k = max(range(len(notes)), key=notes.__getitem__); return reprend(*occasions[k], max(notes[k][1] - 40, 45), suivi)
+def noue(g, circulation, coeur=600., portee=3500., haut=1800.):
+    """Renforce la rotation pres du sol, sous l'ascendance : l'air tourne deja la, mais des mailles de 100 m en ont perdu une partie. circulation : ce qu'on ajoute (m2/s) ; le vent ajoute culmine vers coeur (m), s'eteint a portee et au-dessus de haut. Ni pression ni nuage : l'entonnoir, c'est le calcul qui le fait."""
+    x0, y0 = ascendance(g, 2500.); l = g.largeurs * g.dx; X = np.cumsum(l) - .5 * l - .5 * l.sum(); z = (np.cumsum(g.epais) - .5 * g.epais) * g.dx; e = np.frombuffer(g.etat.read(), np.float32).reshape(7, g.nz, g.n, g.n).copy(); h = np.exp(-(z / haut)**2)[:, None, None]
+    for f, x, y, bras in ((0, X - .5 * l - x0, X[:, None] - y0, -1), (1, X - x0, (X - .5 * l)[:, None] - y0, 1)):      # u et v vivent sur les faces des mailles
+        r2 = np.maximum(x**2 + y**2, 1.); e[f] += (h * bras * (y if f == 0 else x) * circulation / (2 * np.pi * r2) * (1 - np.exp(-r2 / coeur**2)) * np.exp(-r2 / portee**2)).astype(np.float32)
+    g.etat.write(e.tobytes())
 
 
 def mene(cle, fin, suivi=lambda g, c: (lambda dt: None), **modifs):
-    """La scene formee jusqu'a fin (s). Avec une ebauche, le nuage nait sur des mailles 1,5 fois plus larges, resserrees ensuite : bien plus rapide, et le tourbillon d'une tornade s'y noue mieux. suivi : ce qu'il faut faire a chaque pas de la grille fine."""
+    """La scene formee jusqu'a fin (s). Avec une ebauche, le nuage nait sur des mailles plus larges, resserrees ensuite sous l'ascendance : bien plus rapide, et le tourbillon d'une tornade s'y noue mieux. large : les reglages de l'ebauche, 1,5 fois plus grossiere sinon. suivi : ce qu'il faut faire a chaque pas de la grille fine."""
     global PRET; PRET = max(fin, 1.); v = {**COMMUN, **SIMULEES[cle][4]}; Vraie = type("Vraie", (carte.Carte,), {}); tot = min(60. * v["ebauche"], fin); n = depart(cle, **modifs)[0].n
-    if v["guette"]: return chasse(cle, fin, modifs, suivi)
     if tot > 0:
-        g, c, F0 = depart(cle, Vraie, **{**modifs, "RESOLUTION": 16 * round(n / 24)}); F = forme(cle, g, c, F0, tot); garde = np.frombuffer(g.etat.read(), np.float32).reshape(7, g.nz, g.n, g.n).copy(), np.frombuffer(g.profils.read(), np.float32).copy(), g.largeurs, g.epais, g.dx; dF = F - np.array(F0); g.ctx.release()
+        g, c, F0 = depart(cle, Vraie, **{**modifs, "RESOLUTION": 16 * round(n / 24), **(v["large"] or {})}); F = forme(cle, g, c, F0, tot, suivi=2500 if v["large"] else None); garde = np.frombuffer(g.etat.read(), np.float32).reshape(7, g.nz, g.n, g.n).copy(), np.frombuffer(g.profils.read(), np.float32).copy(), g.largeurs, g.epais, g.dx; dF, ou = F - np.array(F0), ascendance(g) if v["large"] else (0., 0.); g.ctx.release()
     g, c, F = depart(cle, Vraie, **modifs)
-    if tot > 0: resserre(garde, g, dF); F = np.array(F) + dF
+    if tot > 0:
+        resserre(garde, g, dF, ou); F = np.array(F) + dF
+        if v["circulation"]: noue(g, v["circulation"])
     return g, c, forme(cle, g, c, F, fin, suivi(g, c), tot)
 
 
@@ -190,10 +174,10 @@ def lointain(cle, modele=carte.Carte, **modifs):
 
 
 def poste(g):
-    """D'ou regarder le tourbillon : a 2,2 km, du cote ou le moins de pluie le cache. Rend camera et regard, dans le repere d'Unreal ou y s'inverse."""
-    _, _, (x, y), _ = tourbillon(g, 2500); X = (np.cumsum(g.largeurs) - .5 * g.largeurs - .5 * g.largeurs.sum()) * g.dx; k = int(np.searchsorted(np.cumsum(g.epais) * g.dx, 150)); t = g.n**2; pluie = sum(np.frombuffer(g.etat.read(4 * t, offset=4 * (f * g.N + k * t)), np.float32) for f in (5, 6)).reshape(g.n, g.n)
-    def cache(cap): c, s = np.cos(np.radians(cap)), np.sin(np.radians(cap)); d = np.linspace(200, 2200, 40); return pluie[np.abs(X[:, None] - (y + d * s)).argmin(0), np.abs(X[:, None] - (x - d * c)).argmin(0)].sum()
-    cap = min(range(0, 360, 15), key=cache); c, s = np.cos(np.radians(cap)), np.sin(np.radians(cap)); return dict(camera=(x - 2200 * c, -y - 2200 * s, 30), regard=(cap, 11))
+    """D'ou regarder le tourbillon : a 1,6 km, la ou le moins de pluie le cache et ou le ciel est le plus clair derriere lui. Rend camera et regard, dans le repere d'Unreal ou y s'inverse."""
+    _, _, (x, y), _ = tourbillon(g, 2500); X = (np.cumsum(g.largeurs) - .5 * g.largeurs - .5 * g.largeurs.sum()) * g.dx; k = int(np.searchsorted(np.cumsum(g.epais) * g.dx, 150)); t = g.n**2; pluie = sum(np.frombuffer(g.etat.read(4 * t, offset=4 * (f * g.N + k * t)), np.float32) for f in (5, 6)).reshape(g.n, g.n) + np.frombuffer(g.eau.read(4 * t, offset=4 * k * t), np.float32).reshape(g.n, g.n)
+    def cache(cap): c, s = np.cos(np.radians(cap)), np.sin(np.radians(cap)); d = np.concatenate([np.linspace(-6000, -400, 30), np.linspace(300, 1600, 40)]); return pluie[np.abs(X[:, None] - (y + d * s)).argmin(0), np.abs(X[:, None] - (x - d * c)).argmin(0)].sum()
+    cap = min(range(0, 360, 15), key=cache); c, s = np.cos(np.radians(cap)), np.sin(np.radians(cap)); return dict(camera=(x - 1600 * c, -y - 1600 * s, 30), regard=(cap, 9))
 
 
 def exporte_simulee(cle):
@@ -202,7 +186,7 @@ def exporte_simulee(cle):
     if ctx: ctx.release()
     if not vraie: g, c, F = depart(cle)
     else:
-        g, c, F = mene(cle, 60 * v["formation"]); v = {**v, **poste(g)} if v.get("guette") else v; fige(g); v = {**v, "formation": -(v["formation"] > 0), "decale": 0}      # -1 : deja forme, le domaine le suit tout de suite
+        g, c, F = mene(cle, 60 * v["formation"]); v = {**v, **poste(g)} if v["circulation"] else v; fige(g); v = {**v, "formation": -(v["formation"] > 0), "decale": 0}      # -1 : deja forme, le domaine le suit tout de suite
     pose(cle, cle, g, c, F, v)
     if l := lointain(cle, **({"modele": type("Vraie", (carte.Carte,), {})} if vraie else {})):
         g2, c2, F2, v2 = l
@@ -270,11 +254,15 @@ def verifie():
     # L'air de la supercellule est celui de Weisman et Klemp : humide a 2 km, sec en haut. Sinon la pluie laisse un air froid trop sec, et la base monte au lieu de s'abaisser en nuage-mur
     g, c, F = depart("supercellule", RESOLUTION=96); P = np.asarray(g.profils.a, np.float32).reshape(-1, g.nz + 2)[:, 1:-1]; z = (np.cumsum(g.epais) - .5 * g.epais) * g.dx; T = (P[9] + g.u["t00"]) * P[3]; hr = np.interp((2000, 5000, 11000), z, P[10] / nuage.qsat(T, 1e5 * P[3]**3.5)); print("supercellule : humidite a 2, 5 et 11 km :", *(f"{100 * x:.0f} %" for x in hr)); assert hr[0] > .85 and .65 < hr[1] < .85 and hr[2] < .4
     # La supercellule a tornade : le vent mesure sous les vraies (Coffer et Parker 2017 : 159 et 224 m2/s2), et des mailles resserrees la ou l'on veut
-    Z = np.arange(5, 16000, 10.); u, w, _ = nuage.vent_de_base(nuage.SimpleNamespace(**depart("supercellule-tornade")[1]), Z); tours = [-np.sum((u[:-1] * np.diff(w) - w[:-1] * np.diff(u))[Z[:-1] < h]) for h in (500, 1000)]; print("supercellule a tornade : enroulement du vent sur 500 m et 1 km :", *(f"{x:.0f}" for x in tours)); assert 130 < tours[0] < 190 and 180 < tours[1] < 250
+    Z = np.arange(5, 16000, 10.); u, w, _ = nuage.vent_de_base(nuage.SimpleNamespace(**depart("mesocyclone")[1]), Z); tours = [-np.sum((u[:-1] * np.diff(w) - w[:-1] * np.diff(u))[Z[:-1] < h]) for h in (500, 1000)]; print("supercellule a tornade : enroulement du vent sur 500 m et 1 km :", *(f"{x:.0f}" for x in tours)); assert 130 < tours[0] < 190 and 180 < tours[1] < 250
     Vraie = type("Vraie", (carte.Carte,), {}); g, c, F = depart("supercellule", Vraie, RESOLUTION=64); X = (np.cumsum(g.largeurs) - .5 * g.largeurs - .5 * g.largeurs.sum()) * g.dx; s = np.frombuffer(g.etat.read(), np.float32).reshape(7, g.nz, g.n, g.n).copy(); s[3] += 5 * np.exp(-((X - 1800)**2 + (X[:, None] + 2500)**2) / 1e6); a = s, np.frombuffer(g.profils.read(), np.float32).copy(), g.largeurs, g.epais, g.dx; g.ctx.release()
-    g, c, F = depart("supercellule-tornade", Vraie, RESOLUTION=64); resserre(a, g, 0 * np.array(F), (1800, -2500)); th = np.frombuffer(g.etat.read(), np.float32).reshape(7, g.nz, g.n, g.n)[3, 2]; o = np.unravel_index(th.argmax(), th.shape); print("resserre : le point vise tombe a la maille", o, "sur 64"); assert abs(o[0] - 31.5) < 3 and abs(o[1] - 31.5) < 3; g.ctx.release()
-    # La camera devant une tornade : un tourbillon pose dans l'air calme, de la pluie a l'est ; on le regarde de l'ouest, a 2,2 km
-    g, c, F = depart("averse", type("Vraie", (carte.Carte,), {}), RESOLUTION=96); X = (np.cumsum(g.largeurs) - .5 * g.largeurs - .5 * g.largeurs.sum()) * g.dx; e = np.zeros((7, g.nz, g.n, g.n), np.float32); x0, y0 = X[52], X[44]; r = np.maximum(np.hypot(X[None] - x0, X[:, None] - y0), 1); tour = 20 / 300 * np.exp(.5 - .5 * (r / 300)**2); e[0], e[1], e[2], e[5] = -tour * (X[:, None] - y0), tour * (X[None] - x0), 8, 2e-3 * (X[None] > x0 + 400); g.etat.write(e); q = poste(g); (a, b, _), (cap, _) = q["camera"], q["regard"]; vise = (x0 - a) * np.cos(np.radians(cap)) + (-y0 - b) * np.sin(np.radians(cap)); print(f"camera a {np.hypot(a - x0, b + y0):.0f} m du tourbillon, visee juste a {np.degrees(np.arccos(vise / np.hypot(a - x0, b + y0))):.0f} degres"); assert vise > 1900 and a < x0; g.ctx.release()
+    g, c, F = depart("mesocyclone", Vraie, RESOLUTION=64); resserre(a, g, 0 * np.array(F), (1800, -2500)); th = np.frombuffer(g.etat.read(), np.float32).reshape(7, g.nz, g.n, g.n)[3, 2]; o = np.unravel_index(th.argmax(), th.shape); print("resserre : le point vise tombe a la maille", o, "sur 64"); assert abs(o[0] - 31.5) < 3 and abs(o[1] - 31.5) < 3; g.ctx.release()
+    # La camera devant une tornade : un tourbillon pose dans l'air calme, de la pluie a l'est ; on le regarde sans elle, a 1,6 km
+    g, c, F = depart("averse", type("Vraie", (carte.Carte,), {}), RESOLUTION=96); X = (np.cumsum(g.largeurs) - .5 * g.largeurs - .5 * g.largeurs.sum()) * g.dx; e = np.zeros((7, g.nz, g.n, g.n), np.float32); x0, y0 = X[52], X[44]; r = np.maximum(np.hypot(X[None] - x0, X[:, None] - y0), 1); tour = 20 / 300 * np.exp(.5 - .5 * (r / 300)**2); e[0], e[1], e[2], e[5] = -tour * (X[:, None] - y0), tour * (X[None] - x0), 8, 2e-3 * (X[None] > x0 + 400); g.etat.write(e); q = poste(g); (a, b, _), (cap, _) = q["camera"], q["regard"]; vise = (x0 - a) * np.cos(np.radians(cap)) + (-y0 - b) * np.sin(np.radians(cap)); print(f"camera a {np.hypot(a - x0, b + y0):.0f} m du tourbillon, visee juste a {np.degrees(np.arccos(vise / np.hypot(a - x0, b + y0))):.0f} degres"); assert vise > 1400 and abs(np.cos(np.radians(cap))) < .6
+    # Le meme tourbillon, renforce : l'ascendance qui tourne est bien trouvee, et la rotation ajoutee est celle qu'on demande
+    pied = ascendance(g); D = np.outer(g.largeurs, g.largeurs) * g.dx**2 * (np.hypot(X - x0, X[:, None] - y0) < 1000)
+    def tour_(): a, b, _ = g.tranche(1); return ((np.gradient(b, X, axis=1) - np.gradient(a, X, axis=0)) * D).sum()
+    avant = tour_(); noue(g, 6e4); plus = tour_() - avant; print(f"mesocyclone trouve a {np.hypot(pied[0] - x0, pied[1] - y0):.0f} m pres, rotation ajoutee {plus:.0f} m2/s a 1 km"); assert np.hypot(pied[0] - x0, pied[1] - y0) < 400 and 4e4 < plus < 6e4; g.ctx.release()
     # L'horizon lointain part du meme air que l'orage, a l'epaisseur des couches pres ; une couche, qui se repete, n'en a pas besoin
     def air(g): P = np.asarray(g.profils.a, np.float32).reshape(-1, g.nz + 2)[:, 1:-1]; z = (np.cumsum(g.epais) - .5 * g.epais) * g.dx; return [np.interp((2000, 4000, 7000), z, P[k]) for k in (9, 10)]
     a, l = depart("orage")[0], lointain("orage"); e = [x - y for x, y in zip(air(a), air(l[0]))]; print("horizon lointain :", l[0].n, "mailles de", round(l[0].dx), "m, ecart de", *np.round(e[0], 1), "K et", *np.round(1e3 * e[1], 1), "g/kg avec l'air de l'orage"); assert l[0].n * l[0].dx > 1e5 and abs(e[0]).max() < 1 and abs(e[1]).max() < 1e-3 and lointain("cumulus") is None
