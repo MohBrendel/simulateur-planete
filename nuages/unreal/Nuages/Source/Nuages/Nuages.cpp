@@ -85,6 +85,8 @@ ANuages::ANuages()
 	Boite->SetupAttachment(RootComponent); Boite->SetCollisionEnabled(ECollisionEnabled::NoCollision); Boite->SetCastShadow(false); Boite->SetMobility(EComponentMobility::Movable);
 	Voute = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Voute"));
 	Voute->SetupAttachment(RootComponent); Voute->SetCollisionEnabled(ECollisionEnabled::NoCollision); Voute->SetCastShadow(false); Voute->SetMobility(EComponentMobility::Movable); Voute->SetTranslucentSortPriority(-10);
+	Plaine = CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("Plaine"));
+	Plaine->SetupAttachment(RootComponent); Plaine->SetCollisionEnabled(ECollisionEnabled::NoCollision); Plaine->SetCastShadow(false); Plaine->SetMobility(EComponentMobility::Movable);
 	for (int32 I = 0; I < 3; ++I)
 	{
 		static const TCHAR* Noms[3] = { TEXT("Canal"), TEXT("Branches"), TEXT("Rameaux") }; Canal[I] = CreateDefaultSubobject<UInstancedStaticMeshComponent>(Noms[I]);
@@ -114,7 +116,17 @@ void ANuages::BeginPlay()
 		VueNuit = UMaterialInstanceDynamic::Create(MatiereNuit, this);
 		Voute->SetStaticMesh(Sphere); Voute->SetMaterial(0, VueNuit); Voute->SetWorldScale3D(FVector(400000.));      // 200 km de rayon
 	}
-	for (TActorIterator<AStaticMeshActor> Sol(GetWorld()); Sol; ++Sol) if (Sol->ActorHasTag(TEXT("Sol"))) VueSol = Sol->GetStaticMeshComponent()->CreateDynamicMaterialInstance(0);
+	for (TActorIterator<AStaticMeshActor> Sol(GetWorld()); Sol; ++Sol) if (Sol->ActorHasTag(TEXT("Sol")))
+	{
+		VueSol = Sol->GetStaticMeshComponent()->CreateDynamicMaterialInstance(0); Sol->SetActorHiddenInGame(true);      // celui de l'editeur s'arrete a 50 km
+		Plaine->SetStaticMesh(Sol->GetStaticMeshComponent()->GetStaticMesh()); Plaine->SetMaterial(0, VueSol); Plaine->ClearInstances();
+		constexpr double Cote = 1e7, Terre = 6.371e8;                    // cm. Des plans tangents a un paraboloide se rejoignent juste a mi-chemin : aucun trou entre eux
+		for (int32 I = -20; I <= 20; ++I) for (int32 J = -20; J <= 20; ++J)
+		{
+			const FVector P(I * Cote, J * Cote, 0.); const double R2 = P.SizeSquared(); if (R2 > 400. * Cote * Cote) continue;
+			Plaine->AddInstance(FTransform(FQuat::FindBetweenNormals(FVector::UpVector, FVector(P.X / Terre, P.Y / Terre, 1.).GetSafeNormal()), FVector(P.X, P.Y, -.5 * R2 / Terre), FVector(FMath::Sqrt(1. + R2 / (Terre * Terre)) * Cote * .010005, FMath::Sqrt(1. + R2 / (Terre * Terre)) * Cote * .010005, 1.)));
+		}
+	}
 	AllumeSon();
 	ChangeScene(Depart);
 	if (GEngine) GEngine->AddOnScreenDebugMessage(2, 8.f, FColor::White, TEXT("Tab : ouvrir ou fermer le menu. Molette : vitesse de vol"));
@@ -285,6 +297,11 @@ void ANuages::Tick(float Duree)
 
 	const APlayerCameraManager* Camera = UGameplayStatics::GetPlayerCameraManager(this, 0);
 	const FVector Oeil = Camera ? Camera->GetCameraLocation() : FVector::ZeroVector, Soleil = Eclaire(Oeil);
+	if (const FVector Dessous(FMath::GridSnap(Oeil.X, 2e6), FMath::GridSnap(Oeil.Y, 2e6), 0.); Plaine->GetComponentLocation() != Dessous)      // les nuages sont dessines sur une Terre ronde vue de la camera : le sol et l'air la suivent
+	{
+		Plaine->SetWorldLocation(Dessous);
+		for (TActorIterator<AActor> A(GetWorld()); A; ++A) if (A->ActorHasTag(TEXT("Air")) && A->GetRootComponent()) { A->SetActorLocation(FVector(Dessous.X, Dessous.Y, A->GetActorLocation().Z)); A->GetRootComponent()->MarkRenderStateDirty(); }
+	}
 	if (H.Etage.Y > 0.f) { Coeur = H.Coeur; Etage = H.Etage; }
 	const double Eclos = H.Charge - ChargeVue; ChargeVue = H.Charge;
 	Reserve = bVite ? 0.f : FMath::Min(Reserve + float(Eclos) * Eclairs * R.Eclairs / FMath::Max(Vitesse, 1.f), 3.f);      // meme rythme qu'un vrai orage, meme quand le temps est accelere

@@ -59,9 +59,12 @@ float2 Terrain(float2 p) {
   float2 u = (p/Taille.xy + .5)*float(ReliefN); if (any(u < 0.) || any(u >= float(ReliefN))) return 0.; int2 c = int2(u); float2 w = frac(u); int m = ReliefN + 1, o = c.y*m + c.x, k = m*m;
   return float2(lerp(lerp(Relief[o], Relief[o+1], w.x), lerp(Relief[o+m], Relief[o+m+1], w.x), w.y), lerp(lerp(Relief[k+o], Relief[k+o+1], w.x), lerp(Relief[k+o+m], Relief[k+o+m+1], w.x), w.y));
 }
-// Ou le regard touche le sol, relief compris
+static const float ROND = 7.848e-8;                        // 1/(2 R) de la Terre
+// Ou le regard touche une Terre ronde ; 1e6 s'il passe au-dessus de l'horizon
+float Courbe(float3 d) { float a = ROND*(1. - d.z*d.z), q = d.z*d.z - 4.*a*Oeil.z; return d.z < 0. && Oeil.z > 0. && q > 0. ? 2.*Oeil.z/(sqrt(q) - d.z) : 1e6; }
+// Ou le regard touche le sol, relief compris. Le bac a sable reste plat
 float Butee(float3 d) {
-  float sol = d.z < 0. && Oeil.z > 0. ? -Oeil.z/d.z : 1e6; if (ReliefN < 1 || ReliefMax <= 0.) return sol;
+  if (ReliefN < 1) return Courbe(d); float sol = d.z < 0. && Oeil.z > 0. ? -Oeil.z/d.z : 1e6; if (ReliefMax <= 0.) return sol;
   float3 inv = NuageInverse(d), x0 = (float3(-.5*Taille.xy, -1.) - Oeil)*inv, x1 = (float3(.5*Taille.xy, ReliefMax) - Oeil)*inv, lo = min(x0, x1), hi = max(x0, x1); float a = max(max(lo.x, max(lo.y, lo.z)), 0.), b = min(min(hi.x, min(hi.y, hi.z)), sol), avant = a; if (a >= b) return sol;
   for (int i = 1; i <= 72; i++) {
     float t = lerp(a, b, float(i)/72.); float3 p = Oeil + d*t; if (p.z > Terrain(p.xy).x) { avant = t; continue; }
@@ -92,13 +95,13 @@ float4 Sol(FNuageVue v, float3 d, float t) {
 }
 FNuageVue Monte() {
   FNuageVue v; v.Taille = Taille; v.Mailles = Mailles; v.Derive = Derive; v.Base = Forme.x; v.Tuiles = Forme.y; v.Epaisseur = Forme.z; v.Relief = Aspect.x; v.Opacite = Aspect.y; v.Flou = Aspect.z; v.Vapeur = Vapeur; v.Voile = Voile; v.Etire = Etire; v.EtireZ = EtireZ; v.Soleil = Soleil;
-  v.CoulSoleil = CoulSoleil; v.CoulHaut = CoulHaut; v.CoulCiel = CoulCiel; v.EclairLieu = EclairLieu; v.EclairBout = EclairBout; v.EclairCouleur = EclairCouleur; v.Bourgeons = Bourgeons; v.Temps = Temps; v.Fin = Fin; v.Rond = 7.848e-8; v.Trou = 0.; v.Debut = 0.; return v;
+  v.CoulSoleil = CoulSoleil; v.CoulHaut = CoulHaut; v.CoulCiel = CoulCiel; v.EclairLieu = EclairLieu; v.EclairBout = EclairBout; v.EclairCouleur = EclairCouleur; v.Bourgeons = Bourgeons; v.Temps = Temps; v.Fin = Fin; v.Rond = ROND; v.Trou = 0.; v.Debut = 0.; return v;
 }
 #if PASSE == 3
 // Le nuage dans un miroir pose au sol, un rayon pour seize pixels : la mer, les lacs et les flaques le deforment ensuite selon leurs vagues (SolReflet)
 // shortcut: ni l'horizon lointain ni les montagnes du bac a sable n'y sont ; les ajouter si leur absence se voit
 [numthreads(8, 8, 1)] void Dessine(uint3 id : SV_DispatchThreadID) {
-  float3 d = Regard(float2(id.xy)*4. + 1.5, Avant, Droite, Haut, Champ); float4 c = 0.; float loin; if (d.z < .04 && Oeil.z > 0.) { d.z = min(d.z, -.004); float3 o = float3(Oeil.xy - d.xy*Oeil.z/d.z, 0.); d.z = -d.z; c = NuageRend(Im, Lisse, Gl, Lisse, Br, Lisse, Fi, Lisse, Monte(), o, normalize(d), 1e6, loin); }
+  float3 d = Regard(float2(id.xy)*4. + 1.5, Avant, Droite, Haut, Champ); float4 c = 0.; float loin; if (d.z < .04 && Oeil.z > 0.) { d.z = min(d.z, -.004); float t = min(Courbe(d), -Oeil.z/d.z*2.); float3 o = float3(Oeil.xy + d.xy*t, 0.); d.z = max(-d.z - 2.*ROND*t, .004); c = NuageRend(Im, Lisse, Gl, Lisse, Br, Lisse, Fi, Lisse, Monte(), o, normalize(d), 1e6, loin); }
   Sortie[id.xy] = c;
 }
 #else

@@ -41,7 +41,7 @@ SIMULEES = {   # cle : (titre, phrase, preréglage de nuage.py, reglages, vue)
                 dict(RESOLUTION=144, ETIRE=6, ETIRE_Z=3, CREUX=1, FREIN=.01, CISAILLEMENT=10, CHALEUR_SOL=40, EVAPORATION_SOL=100, HUMIDITE_SOL=83),
                 dict(vitesse=5, suivi=1000, camera=(-1500, -500, 70), regard=(18, 12), soleil=(18, 150), bourgeons=.7)),
     "cyclone": ("Cyclone", "Un air qui tourne à peine, sur une mer chaude : des orages naissent, s'enroulent en murs, et l'œil s'ouvre", "cyclone",      # a sa vraie taille : reduit deux fois, l'oeil l'etait aussi et se remplissait. Mailles de 2 km au centre, couches de 280 m pres de la mer, par ou l'air entre. 1400 km de large : dans 640, l'air manquait et il ne murissait jamais
-                dict(LARGEUR=1400000, RESOLUTION=192, PLAT=8, ETIRE=6, ETIRE_Z=2, HAUTEUR=21000, ECHELLE=1, PERTURBATION=32, TOURBILLON=190, STABILITE=4., HUMIDITE_ALTITUDE=60, MER=27, LATITUDE=35, CREUX=1),
+                dict(LARGEUR=1400000, RESOLUTION=192, PLAT=8, ETIRE=6, ETIRE_Z=2, HAUTEUR=21000, ECHELLE=1, PERTURBATION=32, TOURBILLON=190, STABILITE=4., HUMIDITE_ALTITUDE=60, MER=28, LATITUDE=35, CREUX=1),
                 dict(vapeur=0.3, vitesse=240, camera=(-190000, 0, 300000), regard=(0, -58), soleil=(34, 130), bourgeons=2.2, relief=.7)),
     "mer_chaude": ("Mer chaude", "Une mer à 30 °C sous un alizé : aucune tempête au départ, des cumulus puis des averses et des tours montent d'eux-mêmes", "cyclone",
                    dict(LARGEUR=48000, RESOLUTION=192, PLAT=1.5, ETIRE_Z=2, HAUTEUR=17000, ECHELLE=3, VENT=7, PERTURBATION=0, HUMIDITE_ALTITUDE=80, SEUIL_PLUIE=1),

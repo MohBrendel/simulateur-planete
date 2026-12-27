@@ -320,6 +320,10 @@ public:
 	UPROPERTY(VisibleAnywhere, Category = "Nuages|Rendu")
 	TObjectPtr<UStaticMeshComponent> Voute;
 
+	/** Le sol jusqu'a 2000 km : des carreaux de 100 km poses sur une Terre ronde, sous la camera. */
+	UPROPERTY(VisibleAnywhere, Category = "Nuages|Rendu")
+	TObjectPtr<UInstancedStaticMeshComponent> Plaine;
+
 	/** Boite dans laquelle les nuages sont dessines. */
 	UPROPERTY(VisibleAnywhere, Category = "Nuages|Rendu")
 	TObjectPtr<UStaticMeshComponent> Boite;
