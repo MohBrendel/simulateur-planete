@@ -72,7 +72,7 @@ float NuageDomes(N_TEX, FNuageVue v, float3 p, float pixel) {
   sb = sa; if (w > .01) b = NuageGrain(N_ARG, v, p - autre.xyz, pixel); sb = NuageSillon; NuageSillon = lerp(sa, sb, w);
   return (a*(1. - w) + b*w)/sqrt(w*w + (1. - w)*(1. - w)) + NuageStries(Br, BrS, p, 1000.*NuageHumeur.w, NuageHumeur.y*min(70., .15*v.Epaisseur));
 }
-// Un cyclone : son relief, de 8 km a 700 m, plus fin que les mailles. Un bruit que le vent emporte, moyenne le long du chemin que l'air vient de faire (Cabral et Leedom 1993) : il s'enroule avec lui. Contrastes regles sur six ouragans vus par GOES-16, voir README. soie : 1 dans le voile mince, ou il ne reste que de longs fils de 40 km. x : hauteur ; y : pente vers le soleil
+// Un cyclone : son relief, plus fin que les mailles. Un bruit que le vent emporte, moyenne le long du chemin que l'air vient de faire (Cabral et Leedom 1993) : il s'enroule avec lui. Contrastes regles sur six ouragans vus par GOES-16, voir README. soie : 1 dans le voile mince, ou il ne reste que de longs fils de 40 km. x : hauteur ; y : pente vers le soleil
 float2 NuageRides(N_TEX, FNuageVue v, float3 p, float pixel, float soie) {
   float bas = smoothstep(6000., 3000., p.z); float3 o = p - v.Derive, u = NuageUV(v, float3(o.xy, lerp(o.z, 2000., bas)), 2.);      // les nuages bas glissent d'un bloc : pres de la mer le vent change trop vite avec la hauteur, il les couperait en lames
   u.z = clamp(u.z, 1./v.Mailles.z, 1. - 1./v.Mailles.z)/3.; float4 a = Texture3DSampleLevel(Gl, GlS, u, 0), b = Texture3DSampleLevel(Gl, GlS, float3(u.xy, u.z + .33333), 0); float2 h = 0.; NuageHumeur = Texture3DSampleLevel(Gl, GlS, float3(u.xy, u.z + .66667), 0);
@@ -81,14 +81,14 @@ float2 NuageRides(N_TEX, FNuageVue v, float3 p, float pixel, float soie) {
     if (soie > .02) for (int j = -3; j < 4; j++) { float3 y = x + f*6000.*float(j); y.z *= .3; h.x += w*soie*(.22*(Texture3DSampleLevel(Br, BrS, (frac(y/23000.)*96. + .5)/97., 0).g - .5) + .25*(Texture3DSampleLevel(Br, BrS, (frac(y.yxz/71000.)*96. + .5)/97., 0).b - .5)); }
     w *= 1. - soie;
     for (int n = 0; n < 7; n++) {
-      float c = w*min(.35 + .15*float(n), .8)*(1. - smoothstep(.03*d, .1*d, pixel)); if (c < .01) break; float2 r = n%2 ? float2(1., 0.) : float2(.8, .6);      // une taille sur deux est tournee : seules, on les verrait se repeter
+      float c = w*min(.1 + .27*float(n), 1.3)*(1. - smoothstep(.03*d, .1*d, pixel)); if (c < .01) break; float2 r = n%2 ? float2(1., 0.) : float2(.8, .6);      // une taille sur deux est tournee : seules, on les verrait se repeter
       for (int m = 0; m < 2; m++) for (int e = 0; e < 2; e++) { float3 y = x + f*d*.07*(float(m) - .5) + float3(v.Soleil.xy, 0.)*d*.05*float(e); float g = Texture3DSampleLevel(Br, BrS, (frac(float3(r.x*y.x - r.y*y.y, r.y*y.x + r.x*y.y, lerp(.4, 1.3, bas)*y.z)/d + .31*float(n))*96. + .5)/97., 0).r - .5; h += 1.5*c*g*(e < 1 ? float2(1., 1.) : float2(0., -1.)); }
       d *= .45;
     }
   }
   return h;
 }
-// Opacite (1/m) d'un cyclone. a : la couverture, qui en est le logarithme. force : ce que le relief y change
+// Opacite (1/m) d'un cyclone. a : la couverture, qui en est le logarithme. h : ce que le relief y ajoute
 float NuageMur(float a, float h) { return smoothstep(.05, .3, a)*7.5e-6*exp2(7.6*a + h); }
 float NuagePhase(float c, float g) { return (1. - g*g)/(12.566*pow(1. + g*g - 2.*g*c, 1.5)); }
 // Gouttes de 20 microns : theorie de Mie approchee par Jendersie et d'Eon (SIGGRAPH 2023). Le pic de diffraction, elargi par les rebonds vers l'avant, borde le nuage d'argent a contre-jour
