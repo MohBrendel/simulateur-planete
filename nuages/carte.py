@@ -16,10 +16,10 @@ def contexte():
         except Exception: pass
 
 
-def largeurs(n, etire):
-    """Largeur de chaque maille, en mailles du centre. etire = 0 : toutes egales ; 4 : quatre fois plus larges au bord."""
-    if not etire: return np.ones(n)
-    return np.diff(np.sinh(etire * (np.arange(n + 1) / n - .5))) * n / etire
+def largeurs(n, etire, plat=1):
+    """Largeur de chaque maille, en mailles du centre. etire = 0 : toutes egales ; 4 : quatre fois plus larges au bord. plat : combien de fois celles du centre sont plus larges que la couche du sol n'est epaisse."""
+    if not etire: return np.full(n, float(plat))
+    return np.diff(np.sinh(etire * (np.arange(n + 1) / n - .5))) * n / etire * plat
 
 
 def couches(nz, etire):
@@ -28,9 +28,9 @@ def couches(nz, etire):
 
 
 class Carte:
-    def __init__(self, ctx, etat, profils, surface, relief, nz, n, H, mer=False, etire=0., etire_z=0., pression=False, frein=.02, **constantes):
+    def __init__(self, ctx, etat, profils, surface, relief, nz, n, H, mer=False, etire=0., etire_z=0., plat=1., pression=False, frein=.02, **constantes):
         """etat : 7 champs avec leurs bords. profils : r rf tv0 ex p froid eponge u0 v0 th0 q0. surface : chaleur vapeur mouille Ts profond capacite soleil."""
-        self.ctx, self.n, self.nz, self.H, self.N, self.largeurs = ctx, n, nz, H, n * n * nz, largeurs(n, etire); self.etire, self.etire_z, self.vraie = etire, etire_z, pression; self.epais = couches(nz, etire_z); code = open(os.path.join(ICI, "nuage.comp"), encoding="utf-8").read()
+        self.ctx, self.n, self.nz, self.H, self.N, self.largeurs = ctx, n, nz, H, n * n * nz, largeurs(n, etire, plat); self.etire, self.etire_z, self.plat, self.vraie = etire, etire_z, plat, pression; self.epais = couches(nz, etire_z); code = open(os.path.join(ICI, "nuage.comp"), encoding="utf-8").read()
         noms = "".join(f"#define {k} {i}\n" for i, k in enumerate(NOYAUX)) + ("#define MER\n" if mer else "")
         self.p = {k: ctx.compute_shader(f"#version 430\n{noms}#define NOYAU {k}\n{code}") for k in NOYAUX}
         place = self.multigrille(profils, relief)

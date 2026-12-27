@@ -14,6 +14,7 @@ namespace NuagesSon { class FMoteur; struct FTonnerres; }
 struct FNuageClaque;
 
 class APlayerController;
+struct FMinimalViewInfo;
 class FTextureResource;
 class UAudioComponent;
 class UInstancedStaticMeshComponent;
@@ -46,6 +47,58 @@ class NUAGES_API ANuagesJeu : public AGameModeBase
 
 public:
 	ANuagesJeu();
+};
+
+/** Le temps qu'il fait en un point : degres C, km/h, degres depuis le nord, hPa, heure solaire du lieu, jour de l'annee (1 : 1er janvier). */
+struct FGlobeReleve { double Temperature = 0., Vent = 0., Cap = 0., Pression = 0., Heure = 0.; int32 Jour = 1; };
+
+/** La meteo du globe, ecrite par globe.py : 16 nombres, puis temperature, vent x, y, z et pression sur la planete, puis sur la zone detaillee. */
+struct FGlobeMeteo
+{
+	TArray<float> V; int32 Images = 0, Lignes = 0, Cote = 0;
+	double Pas = 3., Vitesse = 0., Depart = 0., Jour0 = 0.;      // heures ; heures par seconde ; heure du film au lancement ; jour de l'annee a la longitude 0
+	FVector Repere[3];                                  // zone : centre, est, nord
+	bool Charge(const TArray<uint8>& Octets);
+	FGlobeReleve Lis(const FVector& N, double Heure) const;
+};
+
+FString NuagesDate(int32 Jour);
+
+/** Vol autour du globe : memes touches que ANuagesJoueur, avec le haut a l'oppose du centre de la planete. */
+UCLASS()
+class NUAGES_API ANuagesGlobe : public ADefaultPawn
+{
+	GENERATED_BODY()
+
+public:
+	ANuagesGlobe();
+	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type Raison) override;
+	virtual void Tick(float Duree) override;
+	virtual void CalcCamera(float Duree, FMinimalViewInfo& Sortie) override;
+
+private:
+	void Vole(float Duree, FVector Ordre, double Tourne, double Leve, double Fois);
+
+	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> Vue;
+	TSharedPtr<SWidget> Panneau;
+	FGlobeMeteo Meteo;
+	FString Texte;
+	FVector Cap = FVector(0., 0., 1.), Elan = FVector(0., 0., 0.);      // au depart : le nord en haut de l'ecran, et la planete en face
+	FRotator Vers;
+	double Site = -89., Heure = 0.;
+	float Attente = 0.f;
+	int32 Images = 0;
+	bool bMeteo = false, bPris = false;
+};
+
+UCLASS()
+class NUAGES_API ANuagesJeuGlobe : public AGameModeBase
+{
+	GENERATED_BODY()
+
+public:
+	ANuagesJeuGlobe();
 };
 
 /** Un eclair en cours. */
@@ -170,10 +223,6 @@ public:
 	bool bJournee = false;
 	float Heure = 14.f, JourAnnee = 196.f, Latitude = 45.f, DureeJour = 10.f, DureeSaison = 0.f;      // DureeJour : minutes reelles, a partir de 60 l'heure du nuage ; DureeSaison : jours, 0 la date ne bouge pas
 
-	/** Finesse du calcul, en % de celle de la scene. Affine() continue le meme nuage sur d'autres mailles. */
-	int32 Finesse = 100;
-	TArray<int32> Finesses;
-	void Affine(int32 Part);
 	float Allure = 0.f;                                 // secondes de meteo par seconde en ce moment : moins que Vitesse si la carte ne suit pas, negative si l'on revient en arriere
 	bool bRecule = false;                               // touche R
 	int32 EclairVoulu = -1;                                 // eclair a declencher, NuagesFoudre::EGenre

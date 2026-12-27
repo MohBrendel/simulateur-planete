@@ -35,14 +35,17 @@ SIMULEES = {   # cle : (titre, phrase, preréglage de nuage.py, reglages, vue)
     "averse": ("Cumulus congestus", "Il grandit d'un coup, puis se vide en rideaux de pluie", "orage",
                dict(LARGEUR=30000, RESOLUTION=160, ETIRE=4, HAUTEUR=9600, STABILITE=4.3, INVERSION=1, BULLE=1.6, RAYON_CHAUD=6000, CHALEUR_SOL=200, EVAPORATION_SOL=130, CISAILLEMENT=8), dict(vapeur=0.1, formation=11, camera=(-11000, -2000, 300), regard=(8, 14), soleil=(24, 130))),
     "orage": ("Cumulonimbus", "Une tour, une enclume, la foudre et la grêle", "orage",
-              dict(LARGEUR=54000, RESOLUTION=192, ETIRE=4, HAUTEUR=13700, BULLE=2, RAYON_CHAUD=9000, CHALEUR_SOL=200, EVAPORATION_SOL=120, CISAILLEMENT=7), dict(formation=20, camera=(-3000, -27000, 500), regard=(86, 12), soleil=(26, 215))),
-    "supercellule": ("Supercellule", "L'orage entier tourne sur lui-même", "supercellule", dict(LARGEUR=54000, RESOLUTION=160, ETIRE=6, ETIRE_Z=2.5, CREUX=1, FREIN=.01, ASSECHE=1, HUMIDITE_ALTITUDE=25), dict(formation=40, suivi=2500, camera=(-6000, -31000, 500), regard=(80, 13), soleil=(16, 205))),
-    "tornade": ("Tornade", "Le tourbillon se resserre, la pression chute et le nuage descend", "tornade",      # mailles de 20 m au coeur. Le tourbillon se noue d'abord sur des mailles de 30 m (ebauche) : a 20 m des le depart, la trompe tarde. Air humide : base basse. Frottement de Roberts et Xue 2017
+              dict(LARGEUR=54000, RESOLUTION=192, ETIRE=4, HAUTEUR=13700, BULLE=2, RAYON_CHAUD=9000, CHALEUR_SOL=200, EVAPORATION_SOL=120, CISAILLEMENT=7), dict(vitesse=15, camera=(-3000, -27000, 500), regard=(86, 12), soleil=(26, 215))),
+    "supercellule": ("Supercellule", "L'orage entier tourne sur lui-même", "supercellule", dict(LARGEUR=54000, RESOLUTION=160, ETIRE=6, ETIRE_Z=2.5, CREUX=1, FREIN=.01, ASSECHE=1, HUMIDITE_ALTITUDE=25), dict(vitesse=20, suivi=2500, camera=(-6000, -31000, 500), regard=(80, 13), soleil=(16, 205))),
+    "tornade": ("Tornade", "Le tourbillon se resserre, la pression chute et le nuage descend", "tornade",      # mailles de 20 m au coeur. Air humide : base basse. Frottement de Roberts et Xue 2017
                 dict(RESOLUTION=144, ETIRE=6, ETIRE_Z=3, CREUX=1, FREIN=.01, CISAILLEMENT=10, CHALEUR_SOL=40, EVAPORATION_SOL=100, HUMIDITE_SOL=83),
-                dict(formation=12, ebauche=10.5, vitesse=1.5, suivi=1000, camera=(-1500, -500, 70), regard=(18, 12), soleil=(18, 150), bourgeons=.7)),
-    "cyclone": ("Cyclone", "Vu de haut, des orages s'assemblent et s'enroulent sur une mer chaude", "cyclone",      # reduit deux fois, pas dix : l'oeil doit etre bien plus gros qu'un orage. Mailles serrees au centre. Il part d'une large tempete ; la mer fait le reste
-                dict(LARGEUR=400000, RESOLUTION=192, ETIRE=7, ETIRE_Z=1.5, HAUTEUR=21000, ECHELLE=2, PERTURBATION=35, TOURBILLON=120, HUMIDITE_ALTITUDE=75, CREUX=1),
-                dict(vapeur=0.3, formation=360, vitesse=40, camera=(-75000, 0, 40000), regard=(0, -24), soleil=(34, 130), bourgeons=2.2, relief=.7)),
+                dict(vitesse=5, suivi=1000, camera=(-1500, -500, 70), regard=(18, 12), soleil=(18, 150), bourgeons=.7)),
+    "cyclone": ("Cyclone", "Un air qui tourne à peine, sur une mer chaude : des orages naissent, s'enroulent en murs, et l'œil s'ouvre", "cyclone",      # a sa vraie taille : reduit deux fois, l'oeil l'etait aussi et se remplissait. Mailles de 2 km au centre, couches de 280 m pres de la mer, par ou l'air entre. 1400 km de large : dans 640, l'air manquait et il ne murissait jamais
+                dict(LARGEUR=1400000, RESOLUTION=192, PLAT=8, ETIRE=6, ETIRE_Z=2, HAUTEUR=21000, ECHELLE=1, PERTURBATION=32, TOURBILLON=190, STABILITE=4., HUMIDITE_ALTITUDE=60, MER=27, LATITUDE=35, CREUX=1),
+                dict(vapeur=0.3, vitesse=240, camera=(-190000, 0, 300000), regard=(0, -58), soleil=(34, 130), bourgeons=2.2, relief=.7)),
+    "mer_chaude": ("Mer chaude", "Une mer à 30 °C sous un alizé : aucune tempête au départ, des cumulus puis des averses et des tours montent d'eux-mêmes", "cyclone",
+                   dict(LARGEUR=48000, RESOLUTION=192, PLAT=1.5, ETIRE_Z=2, HAUTEUR=17000, ECHELLE=3, VENT=7, PERTURBATION=0, HUMIDITE_ALTITUDE=80, SEUIL_PLUIE=1),
+                   dict(vapeur=.15, tuiles=0, vitesse=20, camera=(-16000, 0, 300), regard=(0, 13), soleil=(38, 130), bourgeons=.6)),
     "bac": ("Bac à sable", "Pose de la chaleur, de l'humidité, des dépressions, des montagnes et des lacs", None,      # terre : le sol a sa propre temperature, menee par le soleil. suivi 0 : le domaine ne bouge pas, le relief non plus
             dict(LARGEUR=20480, RESOLUTION=160, HAUTEUR=10240, RAYON_CHAUD=1e7, CHALEUR_SOL=60, EVAPORATION_SOL=40, TEMPERATURE_SOL=24, HUMIDITE_SOL=62, HUMIDITE_ALTITUDE=50, STABILITE=4.3, VENT=3, VENT_TOURNE=0, FREIN=.01),
             dict(formation=0, vapeur=.15, terre=1, suivi=0, vitesse=20, camera=(-9500, -7000, 2600), regard=(38, -6), soleil=(45, 130), bourgeons=.45)),
@@ -97,6 +100,7 @@ VARIANTES = {   # cle de la scene mere, un tiret, puis le nom : le menu ne les m
     "nimbostratus-neige": ("Neige continue", "Le même front dans l'air froid : une neige fine, sans un bruit, toute la journée", dict(EVAPORATION_SOL=10, SONDAGE=sondage((0, 271, 82, -5), (700, 272.6, 88, -3), (1300, 276, 101, -1), (3000, 284.5, 106, 3), (4500, 292, 106, 8), (4900, 296, 50, 9), (8000, 318, 20, 12))), dict(formation=45, soleil=(18, 215))),
     "nimbostratus-blizzard": ("Blizzard", "La neige et 50 km/h de vent au sol, qui relève celle déjà tombée", dict(EVAPORATION_SOL=10, SONDAGE=sondage((0, 267, 82, 14), (500, 268, 88, 17), (1000, 271, 101, 19), (2500, 279, 106, 21), (4000, 287, 106, 23), (4500, 291, 50, 23), (8000, 314, 20, 25))), dict(formation=45, soleil=(14, 215), vent=0)),
 }
+MENU = "orage", "tornade", "supercellule", "cyclone", "mer_chaude", "bac"      # celles qui s'installent ; le bac a sable a son onglet. Les autres restent ici : les essais s'en servent, et une scene de l'atelier peut en partir
 def variante(k, titre, phrase, reglages, vue): _, _, base, r, v = {**SIMULEES, **COUCHES}[k.split("-")[0]]; return titre, phrase, base, {**r, **reglages}, {**v, **vue}
 def famille(d): return {c: x for k in d for c, x in [(k, d[k])] + [(c, variante(c, *a)) for c, a in VARIANTES.items() if c.split("-")[0] == k]}
 SIMULEES, COUCHES = famille(SIMULEES), famille(COUCHES); SIMULEES.update(COUCHES)

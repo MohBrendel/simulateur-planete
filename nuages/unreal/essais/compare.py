@@ -10,7 +10,9 @@ for nom in ("bac",) if len(sys.argv)>1 else ("orage","cyclone","averse","cumulus
             s.val.update(v); s.val.update(rx=F[0],ry=F[1]);  x,y,z=forme or (s.n,s.n,s.nz); d={**s.val}
             s.log.append((n,(x+7)//8,(y+7)//8,1 if n in("PLUIE","ECHANGES","FREINE","RENOUVELLE","FOND","MODELE") else (z+3)//4,d,b))
         def regle(s,p,v): getattr(s,"val",{}).update(v) if hasattr(s,"val") else None
-    carte.contexte=exporte.SansCarte; _,c,F=exporte.depart(nom,C)
+    carte.contexte=exporte.SansCarte
+    if not os.path.isfile(f"{exporte.DONNEES}/{nom}.bin"): exporte.pose(nom,nom,*exporte.depart(nom),exporte.SIMULEES[nom][4])      # hors du menu : l'installation ne l'ecrit pas
+    _,c,F=exporte.depart(nom,C)
     g=vu["g"]; g.log=[]; g.val={**g.niveaux[0]}; g.ctx=type('X',(),dict(memory_barrier=lambda s:None,copy_buffer=lambda s,*a:None))()
     mer=c["MER"] is not None; terre=nom=="bac"; g.zones=type("Z",(),dict(size=40,bind_to_storage_buffer=lambda s,i:None))() if terre else None; corio=2*7.292e-5*__import__("numpy").sin(__import__("numpy").radians(c["LATITUDE"]))*c["ECHELLE"] if mer else 0
     sortie=subprocess.run([os.environ["ESSAI"],nom,"45","5"],capture_output=True,text=True).stdout.split("IMAGE 4")[0]; L=[l for l in sortie.splitlines() if l.startswith("OP")]; L=[l for l,m in zip(L,L[1:]+[""]) if not (l.startswith("OP 0 ") and m.startswith(f"OP {traduit.NOYAUX.index('COUVRE')} "))]; ops=[l for l in L if l.startswith("OP") and not int(l.split()[1]) in HORS]

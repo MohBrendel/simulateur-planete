@@ -6,9 +6,10 @@ maille garde exactement sa part de nuages : le detail ne change pas la meteo.
   python3 affine.py terre.bin        un jour de plus depuis la meteo gardee par planete.py, puis rendu/affine.png
   python3 affine.py --test           la part de nuages de chaque grande maille est gardee, un air immobile ne file rien
 """
-import os, sys
+import ctypes, os, sys
 import numpy as np
 import planete
+from nuage import charge_c, ptr
 from planete import ICI, K, P0, RD, SIGMA, unit
 
 HEURES, PAS = 24, 3             # h de vent remontees, et temps entre deux vents retenus
@@ -24,51 +25,52 @@ def vit(p, heures=HEURES):
 
 
 class Carte:
-    """Passe des mailles de la planete a une carte latitude-longitude de n lignes."""
-    def __init__(self, r, n):
+    """Passe des mailles de la planete a une carte de n lignes et 2n colonnes : latitude-longitude, ou carree autour de zone = (centre, demi-largeur en radians). taille : largeur des mailles, si elles sont inegales."""
+    def __init__(self, r, n, zone=None, taille=None):
         from scipy.sparse import csr_matrix
         from scipy.spatial import cKDTree
-        arbre = cKDTree(r); C = len(r); self.m = m = min(n, round(3 * np.pi / np.sqrt(4 * np.pi / C)))
-        def noyau(q, k): w, i = arbre.query(q, k=k, workers=-1); w = np.exp(-1.1 * w**2 * C / (4 * np.pi)); w /= w.sum(1, keepdims=True); return csr_matrix((w.ravel().astype(np.float32), i.ravel(), np.arange(0, w.size + 1, k)), (len(q), C))
+        arbre = cKDTree(r); C = len(r); taille = np.full(C, np.sqrt(4 * np.pi / C)) if taille is None else taille; self.m = m = min(n, round(3 * (2 * zone[1] if zone else np.pi) / taille.min())); self.zone = None
+        def noyau(q, k): w, i = arbre.query(q, k=k, workers=-1); w = np.exp(-1.1 * (w / taille[i].mean(1, keepdims=True))**2); w /= w.sum(1, keepdims=True); return csr_matrix((w.ravel().astype(np.float32), i.ravel(), np.arange(0, w.size + 1, k)), (len(q), C))
         def grille(m): la = (.5 - (np.arange(m) + .5) / m) * np.pi; lo = ((np.arange(2 * m) + .5) / m - 1) * np.pi; return np.stack([np.outer(np.cos(la), np.cos(lo)), np.outer(np.cos(la), np.sin(lo)), np.outer(np.sin(la), np.ones(2 * m))], -1).reshape(-1, 3)
+        if zone:
+            centre = unit(np.asarray(zone[0], float)); est = unit(np.cross([0, 0, 1.], centre)); nord = np.cross(centre, est); self.zone = np.array([*centre, *est, *nord, zone[1]], np.float32)
+            def grille(m): y, x = np.meshgrid(1 - (np.arange(m) + .5) / m * 2, (np.arange(2 * m) + .5) / m - 1, indexing="ij"); h = np.hypot(x, y) * zone[1]; return (np.cos(h)[..., None] * centre + np.sinc(h / np.pi)[..., None] * zone[1] * (x[..., None] * est + y[..., None] * nord)).reshape(-1, 3)
         self.M, self.lisse, self.C = noyau(grille(m), 21), noyau(r, 21), C          # 21 voisines : au-dela, le poids est negligeable et les mailles ne se voient pas
-        self.p = grille(n); self.maille = arbre.query(self.p, workers=-1)[1]; self.poids = np.sqrt(1 - self.p[:, 2]**2); self.somme = np.maximum(np.bincount(self.maille, self.poids, C), 1e-9); self.ici = self.place(self.p)
+        self.n = n; q = grille(n); self.maille = arbre.query(q, workers=-1)[1].astype(np.int32); self.p = q.astype(np.float32); self.poids = (np.ones(len(q)) if zone else np.sqrt(1 - q[:, 2]**2)).astype(np.float32); self.c = charge_c("affine"); self.seuils = np.full((3, C), .8)
+        self.somme = self.total(np.ones(len(q), np.float32)); self.vues = self.somme > 0; self.part = np.maximum(self.lisse @ self.vues.astype(float), 1e-9); self.somme = np.maximum(self.somme, 1e-9)
 
-    def place(self, p):
-        m = self.m; y = np.clip((.5 - np.arcsin(np.clip(p[:, 2], -1, 1)) / np.pi) * m - .5, 0, m - 1.001); x = (np.arctan2(p[:, 1], p[:, 0]) / np.pi + 1) * m - .5
-        j, i = y.astype(int), np.floor(x).astype(int); y, x = (y - j).astype(np.float32), (x - i).astype(np.float32); a = j * 2 * m + i % (2 * m); b = j * 2 * m + (i + 1) % (2 * m)
-        return a, b, x, y, 2 * m
+    def lit(self, champ, p=None):
+        """champ (une valeur par maille) aux points p, ou sur toute la carte."""
+        return self.entre(self.m, self.M @ champ.astype(np.float32), self.p if p is None else p)
 
-    def lit(self, champ, ou=None):
-        """champ (mailles) ou deja lisse (carte) aux endroits ou = place(points)."""
-        g = self.M @ champ.astype(np.float32); a, b, x, y, s = ou or self.ici
-        return (g[a] * (1 - x) + g[b] * x) * (1 - y) + (g[a + s] * (1 - x) + g[b + s] * x) * y
+    def entre(self, m, g, p): f = np.empty(len(p), np.float32); self.c.lit(m, *ptr(self.zone) if self.zone is not None else [None], ctypes.c_long(len(p)), *ptr(np.ascontiguousarray(g), p, f)); return f
+
+    def total(self, f): x = np.empty(self.C); self.c.somme(ctypes.c_long(len(f)), self.C, *(a.ctypes.data_as(ctypes.c_void_p) for a in (self.maille, np.ascontiguousarray(f, np.float32), self.poids, x))); return x
 
     def moyenne(self, f):
-        """Moyenne autour de chaque maille."""
-        return self.lisse @ (np.bincount(self.maille, f * self.poids, self.C) / self.somme)
+        """Moyenne autour de chaque maille que la carte couvre."""
+        return self.lisse @ (self.total(f) / self.somme) / self.part * self.vues
 
 
 def origine(c, passe, k, rayon):
     """Ou se trouvait, au debut, l'air de la couche k qui est maintenant au-dessus de chaque point de la carte."""
     # shortcut: l'air reste dans sa couche, a revoir si l'on remonte plus d'un jour
-    x = c.p; dt = PAS * 3600. / 2 / rayon
-    for a in range(len(passe) - 1, 0, -1):                             # du present vers le passe, en deux demi-pas
-        for t in (.25, .75):
-            v = [(1 - t) * passe[a][1 + d, k] + t * passe[a - 1][1 + d, k] for d in range(3)]; vent = lambda x: np.stack([c.lit(w, o) for o in [c.place(x)] for w in v], -1)
-            x = unit(x - dt * vent(unit(x - .5 * dt * vent(x))))
-    return x
+    vents = np.ascontiguousarray(np.stack([c.M @ v[1:, k].T for v in passe]), np.float32); n = c.n // 2; x = c.p.reshape(c.n, 2 * c.n, 3); x = x[::2, ::2] + x[1::2, ::2] + x[::2, 1::2] + x[1::2, 1::2]      # un point sur deux suffit : le vent, lui, est lisse
+    x = np.ascontiguousarray(unit(x).reshape(-1, 3), np.float32); c.c.remonte(c.m, *ptr(c.zone) if c.zone is not None else [None], ctypes.c_long(len(x)), len(passe), *ptr(vents), ctypes.c_float(PAS * 3600. / 2 / rayon), *ptr(x)); return np.ascontiguousarray(np.stack([c.entre(n, x[:, d], c.p) for d in range(3)], -1))                                                         # « place » n'a pas besoin de la longueur exacte
 
 
-def affine(p, passe, n=1080):
-    """Part de nuages bas, moyens, hauts sur une carte de n lignes et 2n colonnes."""
-    c = Carte(p.r, n); s = .5 * (SIGMA[1:] + SIGMA[:-1])[:, None] * p.ps; T = p.Q[0] * (s / P0)**(RD / 1005); es = 610.94 * np.exp(17.625 * (T - 273.15) / (T - 30.11)); qs = .622 * es / np.maximum(s - .378 * es, .1 * s); sortie = []
+def affine(p, passe, n=1080, c=None):
+    """Part de nuages bas, moyens, hauts sur une carte de n lignes et 2n colonnes. c : la Carte d'un appel precedent, pour ne pas la refaire."""
+    c = c or Carte(p.r, n); s = .5 * (SIGMA[1:] + SIGMA[:-1])[:, None] * p.ps; T = p.Q[0] * (s / P0)**(RD / 1005); es = 610.94 * np.exp(17.625 * (T - 273.15) / (T - 30.11)); qs = .622 * es / np.maximum(s - .378 * es, .1 * s); sortie = []
     for i, couches in enumerate(ETAGE):
         haut = 0.
         for k in couches:
-            h = np.minimum(c.lit(passe[0][0, k], c.place(origine(c, passe, k, p.rayon))) / c.lit(qs[k]), 1); haut = haut + np.exp((h - c.lit(c.moyenne(h)) + c.lit(passe[-1][0, k] / qs[k])) / .03)      # le detail vient du passe, la moyenne du present. L'air qui monte sur un relief perd l'eau en trop
-        haut = .03 * np.log(haut); but = c.lisse @ p.etages[i]; seuil = np.full(p.C, .8)         # la couche la plus humide de l'etage l'emporte, sans cassure
-        for _ in range(40): f = np.clip((haut - c.lit(seuil)) / FLOU + .5, 0, 1); seuil += .5 * FLOU * (c.moyenne(f) - but) / np.maximum(c.moyenne((f > 0) & (f < 1)), .15)       # chaque maille retrouve sa part
+            h = np.minimum(c.lit(passe[0][0, k], origine(c, passe, k, p.rayon)) / c.lit(qs[k]), 1); haut = haut + np.exp((h - c.lit(c.moyenne(h)) + c.lit(passe[-1][0, k] / qs[k])) / .03)      # le detail vient du passe, la moyenne du present. L'air qui monte sur un relief perd l'eau en trop
+        haut = .03 * np.log(haut); but = c.lisse @ (p.etages[i] * c.vues) / c.part * c.vues; seuil = c.seuils[i]         # la couche la plus humide de l'etage l'emporte, sans cassure
+        for _ in range(40):                                              # chaque maille retrouve sa part. D'une image a la suivante, les seuils changent peu
+            f = np.clip((haut - c.lit(seuil)) / FLOU + .5, 0, 1); trop = c.moyenne(f) - but
+            if abs(trop).mean() < .001: break
+            seuil += .5 * FLOU * trop / np.maximum(c.moyenne((f > 0) & (f < 1)), .15)
         sortie.append(f)
     return np.array(sortie, np.float32).reshape(3, n, 2 * n), c
 

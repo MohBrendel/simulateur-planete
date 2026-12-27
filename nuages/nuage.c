@@ -203,7 +203,7 @@ void mer(int nx,int ny,float dx,float dt,float accel,float Ts,float t00,float ex
   }
   #pragma omp parallel for
   for(int j=0;j<ny;j++) for(int i=0;i<nx;i++){
-    long o=I(0,j,i); float V=sqrtf(u[o]*u[o]+v[o]*v[o]), C=1e-3f*fminf(.8f+.065f*V,1.9f), f=1/(1+dt*accel*C*V/dx); u[o]*=f; v[o]*=f;
+    long o=I(0,j,i); float V=sqrtf(u[o]*u[o]+v[o]*v[o]), C=1e-3f*fminf(.8f+.065f*V,2.5f), f=1/(1+dt*accel*C*V/dx); u[o]*=f; v[o]*=f;
   }
 }
 

@@ -16,10 +16,11 @@ pip install -r requirements.txt
 
 Ils ne sont pas dessinés d'avance : change les conditions et ils n'apparaissent plus.
 
-- **Cyclone** : au départ, une large tempête sans œil, sur une mer à 30 °C. Le reste vient du calcul : l'air monte en anneau, le cœur se réchauffe de 10 °C, la pression chute, l'air redescend au centre et ouvre l'œil, les bandes de pluie s'enroulent. Sur une mer à 22 °C, il reste presque deux fois plus faible.
+- **Cyclone** : au départ, un air humide qui tourne déjà (32 m/s à 190 km du centre), sans un nuage, sur une mer à 27 °C. Le reste vient du calcul : l'air monte en anneau, le cœur se réchauffe de 10 °C, la pression chute, l'air redescend au centre et ouvre l'œil, les bandes de pluie s'enroulent. Sur une mer à 22 °C, il reste presque deux fois plus faible.
   Trois effets le nourrissent ou le limitent : la mer s'évapore davantage sous la basse pression ; le frottement réchauffe l'air (Bister et Emanuel 1998) ; la turbulence horizontale empêche le mur de se refermer sur l'œil (`BRASSE` dans `nuage.comp`, d'après Bryan et Rotunno 2009).
-  Il est **réduit deux fois** (`ECHELLE`) : distances et durées divisées par 2, rotation de la Terre et échanges avec la mer multipliés d'autant (méthode DARE, Kuang 2005). Son mur tourne à 16 km du centre, ce qui en vaut 32 dans la réalité. 
-  L'œil dérive : le domaine le suit, pour que les mailles fines restent dessus. Au-dessus de 10 à 13 km, les bourgeons laissent place à un voile de glace que le vent étire. `python3 nuage.py cyclone` garde l'ancienne version, réduite dix fois et sans œil.
+  Il est à sa **vraie taille** : un domaine de 1 400 km, des mailles de 2 km au centre, des couches de 280 m près de la mer, par où l'air entre. Réduit deux fois, son œil l'était aussi et se remplissait ; dans un domaine de 640 km, il ne mûrissait jamais. Il lui faut dix-huit heures de météo, soit quatre minutes et demie à la vitesse de la scène, pour un œil d'une trentaine de kilomètres et un mur à 60 m/s. Limite connue : il continue ensuite à forcir, faute de laisser la mer refroidir sous lui.
+  Le frottement de la mer plafonne à 0,0025 au-delà de 26 m/s (mesuré par Donelan et al. 2004), et la turbulence mélange sur 1 000 m (Bryan 2012, calé sur des vols dans des ouragans).
+  L'œil dérive : le domaine le suit, pour que les mailles fines restent dessus. Vu de si loin, le nuage n'a pas de surface : son opacité vient directement de l'eau et de la glace calculées, un voile mince laisse voir la mer, un mur épais renvoie la lumière. Plus fin que les mailles, son relief est un bruit que le vent calculé emporte et étire : en haut des stries s'enroulent autour de l'œil, près de la mer des cumulus (`NuageRides`). Sa force est réglée sur six ouragans (Dorian, Florence, Ian, Larry, Lee, Sam) mesurés dans les images publiques du satellite GOES-16, à 500 m par pixel, entre 28 et 70 km de l'œil : la clarté y varie d'environ 1 % à chaque taille, de 1 à 16 km. La scène donne 0,5 à 1 % jusqu'à 2 km, et environ 2 % de 4 à 16 km : elle reste un peu moins lisse que les vrais. Aucune image n'est utilisée comme texture. `python3 nuage.py cyclone` garde l'ancienne version, réduite dix fois et sans œil.
 - **Tornade** : on regarde de près sous un orage qui tourne. L'air instable et cette rotation large (12 m/s à 1,5 km) sont donnés, le resserrement ne l'est pas.
   Hors d'Unreal, l'entonnoir est plus fin que la grille : sa place et sa largeur sont tirées du tourbillon simulé, là où la pression baisse assez pour que l'air se condense.
 - **Supercellule** : l'orage entier, avec le vent qui change en montant. Il tourne, mais une tornade y reste rare, comme en vrai.
@@ -45,7 +46,7 @@ python3 nuages/affine.py out/terre.bin      # un jour de plus, puis des nuages p
 - **Autour de toi**, un domaine fin fait naître les nuages d'après cette météo. Il te suit et rend sa pluie à la planète, qui tient les comptes.
 - Elle est dix fois plus petite que la Terre (4 000 km de tour) et tourne dix fois plus vite sur elle-même, pour garder les mêmes tempêtes. Le jour dure 24 h.
   `RAYON`, `ROTATION`, `JOUR`, `SAISON`, `DEPART`, `INCLINE`, `COURANTS` et `MERS` se règlent en tête de `planete.py`.
-- **Les saisons** tournent avec la date : l'axe est incliné de 23,44°, et le premier jour est le 21 juin. `SAISON` peut figer une date.
+- **Les saisons** tournent avec la date : l'axe est incliné de 23,44°, et le premier jour est le 3 août, au début de la saison des cyclones. `SAISON` peut figer une date.
 - **Les courants marins** naissent des vents calculés (`Mer`). Les grands tourbillons des océans suivent Stommel (1948), la dérive de surface et l'eau froide qui remonte suivent Codron (2012). Ils déplacent la chaleur sans en créer ni en perdre. Limites : fond plat, pas de sel, pas de courant profond.
 - **Les nuages** de la planète ont trois étages (`etages`, bas, moyens, hauts) et leur eau (`eaux`). Ils renvoient le soleil et retiennent la chaleur ; `espace` compte ce que la planète prend au soleil et rend à l'espace.
 - **Les nuages affinés** (`affine.py`) : chaque point remonte le vent calculé des dernières 24 heures et prend l'humidité qui s'y trouvait. Les fronts et les spirales s'étirent alors en bandes plus fines que les mailles, et chaque grande maille garde sa part de nuages. Limite : l'air reste dans sa couche pendant ces 24 heures, et les averses des tropiques restent floues.
@@ -73,22 +74,29 @@ python3 unreal/installe.py "chemin/Nuage.uproject" # si le projet n'est pas trou
 ```
 
 Le script inscrit le plugin dans ton projet C++, le compile, prépare les scènes, crée la carte `Nuages/Ciel` et ouvre l'éditeur. Appuie sur Play.
-ZQSD et souris pour voler, Maj pour aller 6 fois plus vite, E ou Espace pour monter, A ou Ctrl pour descendre, molette pour régler la vitesse. Menu ouvert, garde un bouton de la souris appuyé sur le ciel pour regarder autour. **Tab** (ou M) ouvre le menu. À gauche : la scène, la vitesse du temps, le son, la netteté (la baisser si l'image rame) et la finesse du calcul. À droite, quatre onglets : ciel, vue scientifique, atelier, bac à sable.
+ZQSD et souris pour voler, Maj pour aller 6 fois plus vite, E ou Espace pour monter, A ou Ctrl pour descendre, molette pour régler la vitesse. Menu ouvert, garde un bouton de la souris appuyé sur le ciel pour regarder autour. **Tab** (ou M) ouvre le menu. À gauche : la scène, la vitesse du temps et le son. À droite, quatre onglets : ciel, vue scientifique, atelier, bac à sable.
 
 ### La planète vue de l'espace
 
 ```bash
 python3 nuages/unreal/globe.py              # depuis la racine, après ./planete 8 && ./terre et installe.py
-python3 nuages/unreal/globe.py --apercu     # sans Unreal : la même image dans nuages/rendu/globe.png
+python3 nuages/unreal/globe.py --apercu     # sans Unreal : du globe entier à 500 km du sol, dans nuages/rendu/globe.png. Avec --film, deux jours en vidéo
+python3 nuages/unreal/globe.py --zone 14 -106   # latitude (de -18 à 18) et longitude de la zone détaillée
 ```
 
-Le script calcule 24 jours de météo, affine les nuages, puis crée et ouvre la carte `Nuages/Globe`. La première fois prend une dizaine de minutes ; ensuite la météo est gardée, et `--neuf` la refait.
-Un matériau (`Globe.ush`) trace la planète pour chaque pixel : relief, mer et reflet du soleil, trois étages de nuages avec leur ombre, air bleu au bord. Un centimètre d'Unreal vaut un kilomètre. `Soleil` et `Eclat` se règlent dans `M_Globe`. Limites : les nuages ne bougent pas encore, et le détail s'arrête à 10 km.
+Le script calcule 24 jours de météo, puis un film de deux jours : les nuages affinés, une image toutes les 3 heures. Il crée et ouvre ensuite la carte `Nuages/Globe`. La première fois prend environ 40 minutes ; ensuite la météo est gardée, et `--neuf` la refait.
+Un matériau (`Globe.ush`) trace la planète pour chaque pixel : relief, mer et reflet du soleil, trois étages de nuages avec leur ombre, air bleu au bord. Un centimètre d'Unreal vaut un kilomètre. Entre deux images, le vent calculé porte les nuages, et le soleil fait le tour en un jour. L'œil tourne avec la planète, pour pouvoir s'approcher du sol. `Soleil` et `Eclat` se règlent dans `M_Globe` ; `VITESSE` (heures de météo par seconde) en haut de `globe.py`.
+
+**Voler autour du globe.** ZQSD ou flèches, souris pour regarder, E ou Espace pour monter, A ou Ctrl pour descendre, Maj pour aller trois fois plus vite. La vitesse suit l'altitude, et le vol s'arrête à 30 km du sol. En haut à droite : FPS, puis l'heure solaire, la date, la température, le vent (vers 100 m) et la pression, au sol sous toi (`Globe.cpp`).
+
+Limites : le film reprend au début après deux jours, avec un fondu, et le détail s'arrête à 10 km hors de la zone.
+
+**La zone détaillée.** Autour d'un point (par défaut la plus forte tempête tropicale du moment, sinon une côte montagneuse), sur 1000 km de rayon, le relief passe à 1 km (`./meso zone`) et la météo à 22 km : les mêmes mailles que le globe, resserrées à cet endroit (Schmidt 1977). Elle part de la même météo que le globe, trois jours avant le film, et la suit par ses bords. En son centre elle est libre. Le dessin passe de l'un à l'autre en fondu. Changer de zone garde la météo du globe et ne refait que la zone (une dizaine de minutes).
+
+**Les cyclones de la planète.** Personne ne les pose. Un orage avale en montant un peu de l'air voisin (`MELE` dans `planete.c`) : il ne tient que dans l'air humide, les orages se groupent, et une dépression au-dessus d'une mer chaude peut grandir (Zhao, Held et Lin 2012). Sur les mailles de 96 km du globe elle reste une tempête tropicale ; dans la zone, à 22 km, elle se creuse davantage. Il n'y en a pas toujours une : cela dépend de la mer, de l'humidité et du vent en altitude.
 
 **Le ciel.** Règle le soleil à la main (sous l'horizon : étoiles, Voie lactée, lune), ou coche « Heure et saisons ». L'heure, la date et la latitude placent alors le soleil, et la lune en face. Un jour dure d'une minute à une heure, ou suit l'heure du nuage ; une saison dure de 1 à 30 jours, ou la date ne bouge pas.
 La saison change l'air du calcul lui-même : chaque scène est prise au plus chaud de l'année, et l'hiver lui ôte jusqu'à 22 °C à 45° de latitude, à humidité relative égale (`SAISON` dans `nuage.comp`). S'il gèle près du sol, il neige. Les bois roussissent en automne, la neige tient au-dessus d'une altitude qui descend avec le froid.
-
-**Variantes.** Sous le cumulus, le cumulus congestus, le cumulonimbus et le nimbostratus ouverts, le menu en propose d'autres : cumulus petits ou bourgeonnants ; averse tropicale, de neige ou de grésil ; orage violent, sec ou de grêle ; neige continue ou blizzard. Même physique, un autre air au départ (`VARIANTES` dans `unreal/catalogue.py`).
 
 **Neige, grésil, grêle.** Une seule glace tombe dans le calcul ; sa vitesse suit ce qu'elle est : des flocons à 1 m/s là où elle est rare et l'air sous zéro, du grésil à 4 ou 5 m/s, des grêlons à 12 m/s au cœur des orages (Lin et al. 1983, `tombe` dans `nuage.comp`). Autour de toi, les flocons se balancent et grossissent près de 0 °C, les grêlons rebondissent. Le sol blanchit puis fond, et au-delà de 7 m/s le vent relève la neige.
 La neige ne fait pas de bruit : elle étouffe les aigus du vent et du tonnerre. Le blizzard, lui, crisse. La grêle est un vrai enregistrement.
@@ -99,17 +107,15 @@ La neige ne fait pas de bruit : elle étouffe les aigus du vent et du tonnerre. 
 
 **Remonter le temps** : garde R appuyé, ou coche « Revenir en arrière ». Le jeu garde les images déjà calculées, dans 1,2 Go de mémoire vidéo : quelques minutes de météo, moins si les mailles sont fines. La vue scientifique, elle, reste au présent.
 
-**La finesse du calcul** passe le même nuage sur des mailles 1,25, 1,5 ou 2 fois plus petites, sans le recommencer (`RAFFINE` dans `Montre.ush`). Deux fois plus fin, c'est huit fois plus de mailles et deux fois plus de pas de temps : si la carte ne suit pas, le nuage ralentit plutôt que l'image, et le menu dit à quelle vitesse. Seules les tailles qui tiennent dans 8 Go sont proposées.
-
 **La pluie** est faite de vraies gouttes en trois dimensions (`Pluie.usf`), là où le calcul en a. Leur nombre et leur taille suivent l'intensité (Marshall et Palmer), leur vitesse de chute suit leur taille, et le vent calculé les emporte. Une goutte vibre en tombant, donc son trait est fait de perles ; trop près de l'objectif, elle devient une tache floue. Un grêlon est éclairé d'en haut, un flocon est un paquet de cristaux irrégulier. Les gouttes éclaboussent, la grêle rebondit, la terre fonce et garde des flaques.
 
-Il y a une scène par type de nuage, décrite dans `unreal/catalogue.py` :
-- **ciel à trois étages** : cumulus, altocumulus et cirrus dans un seul calcul, qui partagent l'air, le vent et la lumière ;
-- **une journée d'été** : elle part à 7 h d'un ciel vide ; le soleil chauffe le sol, et les cumulus puis les orages viennent seuls. Une heure de ciel passe en une minute et demie ;
-- cumulus, congestus, cumulonimbus, supercellule, tornade, cyclone naissent de bulles d'air chaud, du cisaillement du vent ou d'une mer chaude ;
-- stratocumulus, mer de nuages, stratus, nimbostratus, altocumulus, lenticulaire, altostratus, cirrus, cirrocumulus, cirrostratus et mamma partent d'un sondage (`SONDAGE` : température, eau et vent à chaque altitude). S'y ajoutent le froid que le sommet du nuage perd en rayonnant (`RAYONNEMENT`, d'après Stevens et al. 2005), le lent soulèvement d'un front (`SOULEVEMENT`), une montagne pour le lenticulaire, et l'air des environs qui renouvelle la couche (`RAPPEL`).
+Le menu a cinq scènes (`MENU` dans `unreal/catalogue.py`). Toutes s'ouvrent à l'instant zéro, sans un nuage :
+- **cumulonimbus**, **supercellule** : une grosse bulle d'air tiède dans un air instable ; pour la supercellule, un vent qui change avec l'altitude ;
+- **tornade** : la même chose sous une large rotation, 12 m/s à 1,5 km ;
+- **cyclone** : une mer à 27 °C et une dépression tropicale sans nuage. L'œil, son mur, les bandes de pluie et l'air sec entre elles viennent du calcul ;
+- **mer chaude** : une mer à 30 °C sous un air calme.
 
-Aucun nuage n'est dessiné : tous sont calculés, formés d'avance par ta carte graphique, puis continuent d'évoluer pendant la visite. `FINESSE=1.5 python3 unreal/installe.py` resserre toutes les mailles 1,5 fois ; `FINESSE=0.75` allège si l'image rame.
+Les autres types de nuages (cumulus, stratus, cirrus…) restent dans `catalogue.py` pour les essais et l'atelier : ajoute leur clé à `MENU` pour les revoir. `FINESSE=1.5 python3 unreal/installe.py` resserre toutes les mailles 1,5 fois ; `FINESSE=0.75` allège si l'image rame.
 
 **L'atelier**, dans le menu, crée tes propres scènes. Pars d'une scène, change son air (température, humidité, stabilité, vent, rotation…) et la finesse du calcul, donne un nom, puis « Générer ». Le jeu lance `unreal/atelier.py`, qui calcule le nuage sur ta carte pendant que la scène ouverte continue ; la nouvelle s'ouvre ensuite toute seule, avec ton point de vue et ton soleil du moment. Les réglages d'aspect (relief, bords, opacité) agissent tout de suite, sans rien recalculer.
 Chaque recette est gardée dans `unreal/mes_scenes` et survit aux mises à jour ; le même nom remplace la scène, effacer le fichier la retire à la prochaine installation. « Ébauche rapide » fait naître le nuage sur des mailles 1,5 fois plus larges avant de les resserrer : c'est ainsi que la tornade garde sa trompe avec des mailles fines.
@@ -154,9 +160,9 @@ La texture du nuage dépend de l'air, jamais de la scène (`humeur` dans `Montre
 
 L'arcus et le nuage-mur ne sont pas dessinés. La pluie refroidit l'air et le charge d'eau. Cet air s'étale au sol et soulève devant lui l'air chaud : c'est l'étagère. Quand l'orage le ravale, il condense plus bas que le reste : c'est le nuage-mur. Il faut pour cela un air humide à 2 km (réglage `ASSECHE`, profil de Weisman et Klemp, 1982).
 
-La scène « Passage du front » laisse la caméra posée au sol (`pose=1` dans `catalogue.py`) : l'étagère arrive, la rafale souffle, la température chute, puis la pluie tombe.
+La scène « Passage du front » (hors du menu : `supercellule-front`) laisse la caméra posée au sol (`pose=1` dans `catalogue.py`) : l'étagère arrive, la rafale souffle, la température chute, puis la pluie tombe.
 
-La scène « Supercellule à tornade » ne pose aucun tourbillon. Son vent tourne sur les 800 premiers mètres (`TOURNANT`), comme sous les supercellules à tornade mesurées par la campagne VORTEX2 (Coffer et Parker, 2017). À l'installation, l'orage entier vit d'abord sur des mailles larges. Le calcul relève chaque tourbillon qui descend près du sol, sous une ascendance et hors de la pluie (`guette` dans `exporte.py`). Il resserre ensuite ses mailles à 41 m sur les cinq meilleurs, trois minutes chacun, et ouvre la scène sur le plus fort (`chasse`). La tornade touche terre ou avorte : rien ne la force.
+La scène « Supercellule à tornade » (hors du menu : `supercellule-tornade`) ne pose aucun tourbillon. Son vent tourne sur les 800 premiers mètres (`TOURNANT`), comme sous les supercellules à tornade mesurées par la campagne VORTEX2 (Coffer et Parker, 2017). À l'installation, l'orage entier vit d'abord sur des mailles larges. Le calcul relève chaque tourbillon qui descend près du sol, sous une ascendance et hors de la pluie (`guette` dans `exporte.py`). Il resserre ensuite ses mailles à 41 m sur les cinq meilleurs, trois minutes chacun, et ouvre la scène sur le plus fort (`chasse`). La tornade touche terre ou avorte : rien ne la force.
 
 La supercellule existe en trois airs de départ : classique, sèche (peu de pluie, base haute) et noyée (pluie partout, dessous bleu-vert). Seuls l'humidité, la stabilité et le vent changent.
 

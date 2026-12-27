@@ -11,7 +11,9 @@ static const double RD=287, CP=1005, G=9.81, LV=2.5e6, P0=1e5, KAPPA=287./1005, 
 
 // Nuages bas, moyens, hauts. ALBEDO : part du soleil qu'un ciel couvert renvoie. SEUIL : humidite ou les premiers apparaissent dans une grande maille. SATURE : humidite moyenne ou elle se met a pleuvoir
 // SERRE : epaisseur, pour la chaleur, d'un nuage de toute la hauteur. Regles pour que la planete prenne et rende 240 W/m2 vers 14 degC, comme la Terre, sous 60 % de nuages
-static const double ALBEDO[3]={.4,.3,.1}, SEUIL[3]={.7,.7,.6}, SATURE=.94, SERRE=5;
+static const double ALBEDO[3]={.37,.28,.1}, SEUIL[3]={.72,.72,.6}, SATURE=.94, SERRE=5;
+// MELE : part d'air voisin qu'un orage avale par metre. Sans elle il pleut partout des que la mer est chaude, et aucune depression ne grandit ; avec elle, les orages se groupent dans l'air humide et les cyclones naissent (Zhao, Held et Lin 2012)
+static const double MELE=2e-4;
 
 typedef struct { int C,E,K; const int*ab,*loin; const double*nl; const int*cote; const double*aire,*r,*phis,*sig; double omega; } Grille;
 // ab : 2 mailles par arete ; loin : la suivante de chaque cote ; nl : normale de a vers b x longueur ; cote : 4 aretes par maille
@@ -86,9 +88,9 @@ void colonnes(const Grille*g,double dt,double*ps,double*Q,const double*cosz,cons
     for(int k=0;k<K-1;k++){ long o=(long)k*C+c; double dz=z[k+1]-z[k], a=T[k]+G/CP*z[k], b=T[k+1]+G/CP*z[k+1], kz=a>b?80:Ts[c]>Ta&&b<T[0]+G/CP*z[0]+1.2?50:z[k]<600?4:.5, M=fmin(ro*kz/dz*dt,.45*fmin(m[k],m[k+1]));
       double x=M*(a-b); T[k]-=x/m[k]; T[k+1]+=x/m[k+1]; x=M*(q[k]-q[k+1]); q[k]-=x/m[k]; q[k+1]+=x/m[k+1];
       for(int d=0;d<3;d++){ double*v=Q+(2+d)*N; x=M*(v[o]-v[o+C]); v[o]-=x/m[k]; v[o+C]+=x/m[k+1]; } }
-    // Convection profonde : l'air du bas monte tant qu'il est plus chaud que son voisin sature, pleut en route, et l'air autour redescend
-    double hb=.5*(CP*T[0]+G*z[0]+LV*q[0]+CP*T[1]+G*z[1]+LV*q[1]), qb=.5*(q[0]+q[1]), qu[64], actif=0; int top=0;
-    for(int k=2;k<K-1;k++){ double hs=CP*T[k]+G*z[k]+LV*qsat(T[k],p[k]); if(hb>hs+300) top=k; else if(k>top+1&&k>3) break; }
+    // Convection profonde : l'air du bas monte tant que, mele a l'air voisin, il reste plus chaud que lui, pleut en route, et l'air autour redescend
+    double hb=.5*(CP*T[0]+G*z[0]+LV*q[0]+CP*T[1]+G*z[1]+LV*q[1]), qb=.5*(q[0]+q[1]), qu[64], actif=0, hm=hb; int top=0;
+    for(int k=2;k<K-1;k++){ double h=CP*T[k]+G*z[k], reste=exp(-MELE*(z[k]-z[k-1])); hm=hm*reste+(h+LV*q[k])*(1-reste); if(hm>h+LV*qsat(T[k],p[k])+300) top=k; else if(k>top+1&&k>3) break; }
     if(top>2){
       double M=(m[0]+m[1])*fmin(dt/7200,.2), qn[64],sn[64]; actif=1; qu[1]=qb;
       for(int k=2;k<=top;k++){ double t=T[k]; for(int n=0;n<5;n++){ double qs=qsat(t,p[k]); int f=qs<qu[k-1]; t-=(CP*t+G*z[k]+LV*(f?qs:qu[k-1])-hb)/(CP+(f?LV*qs*4283/((t-30)*(t-30)):0)); } qu[k]=fmin(qsat(t,p[k]),qu[k-1]); }
