@@ -63,7 +63,7 @@ def main():
         print("\n== Relief de toute la planete a 5 km (une a cinq minutes)", flush=True)
         if subprocess.run([sys.executable, "sol.py", "out/sol.tmp"], cwd=RACINE).returncode: sys.exit("Le relief n'a pas ete calcule. Envoie-moi les lignes ci-dessus.")
         os.replace(RACINE + "/out/sol.tmp", relief)      # jamais un fichier a moitie ecrit
-    print("\n== Meteo de la planete (un quart d'heure la premiere fois, puis gardee dans nuages/rendu)", flush=True); ici = os.getcwd(); import globe; globe.images(); os.chdir(ici)
+    print("\n== Meteo de la planete (une quarantaine de minutes la premiere fois, puis gardee dans nuages/rendu)", flush=True); ici = os.getcwd(); import globe; globe.images(); os.chdir(ici)
     if not os.path.exists(SOL) or os.path.getmtime(SOL) < os.path.getmtime(relief): os.makedirs(os.path.dirname(SOL), exist_ok=True); shutil.copyfile(relief, SOL)
     carte = os.path.join(os.path.dirname(projet), "Content/Nuages/Visite.umap"); avant = os.path.getmtime(carte) if os.path.exists(carte) else 0
     os.environ["NUAGES_VISITE"] = "1"; installe.lance("Creation de la carte Visite (Unreal s'ouvre puis se referme)", editeur, projet, f"-ExecutePythonScript={ICI}/visite.py", "-stdout", "-FullStdOutLogOutput", "-nosplash")

@@ -81,12 +81,17 @@ ZQSD et souris pour voler, Maj pour aller 6 fois plus vite, E ou Espace pour mon
 ```bash
 bash compile.sh && ./planete 8 && ./terre && ./poles     # depuis la racine, une fois
 python3 nuages/unreal/installe.py                        # compile le plugin
-python3 nuages/unreal/visite.py                          # calcule le relief à 5 km, crée et ouvre la carte Nuages/Visite
+python3 nuages/unreal/visite.py                          # calcule ce qui manque (relief à 5 km, météo), crée et ouvre la carte Nuages/Visite
 ```
 
 L'échelle est réelle : un centimètre d'Unreal vaut un centimètre. ZQSD ou flèches et souris pour voler, E et A pour monter et descendre, Maj pour aller quatre fois plus vite. La vitesse suit la hauteur ; au sol, on marche.
 `sol.py` réunit toutes les plaques de `./meso` dans `out/sol.bin` (270 Mo, maille de 5 km). Tout ce qui est plus fin est calculé pendant le vol par `Sol.h`, en chaque point et toujours de la même façon : collines, arêtes, ravins, dunes selon le vent et le sable, lacs, plages, jusqu'à 60 cm. Le sol est découpé en carrés de 64 × 64 mailles, fins près de l'œil et larges au loin (`Terrain.cpp`, réglage `Finesse`). Sans Unreal, `essais/sol.cpp` dessine la même chose et mesure le temps : 2 à 3 ms par carré et par cœur, 600 à 900 carrés au sol.
-Limites : les nuages n'y sont pas encore, le soleil suit le visiteur, l'eau est plate, les fleuves ne sont pas creusés sous 5 km, et le détail fin ne reprend pas le calcul d'érosion des massifs.
+**Les nuages.** De haut, ce sont ceux de la météo de la planète, détaillés à mesure qu'on s'approche sans changer la part de ciel couverte. Sous 400 km d'altitude, d'autres naissent pour de bon là où tu es : `Colonne.h` lit l'air du lieu (température, humidité, vent, sol), et la simulation s'en sert sur 48 km de côté, avec le relief et la mer du dessous. Ils apparaissent entre 60 et 30 km d'altitude, restent posés au-dessus du même sol quand tu avances, et suivent l'heure et le temps de la planète. À partir de 95 km de distance, on revoit ceux de la météo.
+Le temps passe vingt fois plus vite qu'en vrai près des nuages, et jusqu'à 720 fois vu de l'orbite. En haut à droite : FPS, heure, date, température, vent, pression.
+
+**Ce qui limite le calcul.** Rien n'est simulé au-dessus de 400 km. Pendant qu'ils se forment, les nuages prennent un quart de pas par image. Ensuite, le calcul ralentit dès qu'une image dépasse 22 ms : c'est le temps qui passe moins vite, pas l'image qui saute.
+
+Limites : l'eau est plate, les fleuves ne sont pas creusés sous 5 km, et le détail fin ne reprend pas le calcul d'érosion des massifs. Ni éclairs, ni reflet des nuages dans l'eau, ni ombre des nuages lointains sur le sol. Le domaine de 48 km se répète jusqu'à 95 km. La météo des nuages proches vient des mailles de 96 km de la planète, pas de la zone détaillée.
 
 ### La planète vue de l'espace
 
