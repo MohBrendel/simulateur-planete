@@ -47,7 +47,9 @@ class Terrain:
 
 class Releve:
     """La planete du generateur de Terre : out/terre.bin, 4320 x 2160 en latitude-longitude, 10 km. Le premier champ est l'altitude."""
-    def __init__(self, fichier): self.h = np.fromfile(fichier, np.float32, 4320 * 2160).reshape(2160, 4320); self.nom = f"{os.path.abspath(fichier)} {zlib.crc32(self.h)}"
+    def __init__(self, fichier):
+        self.h = np.fromfile(fichier, np.float32, 4320 * 2160).reshape(2160, 4320); self.nom = f"{os.path.abspath(fichier)} {zlib.crc32(self.h)}"; notes = os.path.join(os.path.dirname(os.path.abspath(fichier)), "reglages.txt"); self.reglages = {}
+        if os.path.exists(notes): texte = open(notes).read(); self.nom += " " + " ".join(texte.split()); self.reglages = {k: float(v) for k, v in map(str.split, texte.splitlines())}      # ce que ./planete a recu : soleil (%), tour (heures), inclinaison (degres)
 
     def altitude(self, p, detail=15):
         y = np.clip((.5 - np.arcsin(np.clip(p[..., 2], -1, 1)) / np.pi) * 2160 - .5, 0, 2158.999); x = (np.arctan2(p[..., 1], p[..., 0]) / (2 * np.pi) + .5) * 4320 - .5; i, j = np.floor(x).astype(int), y.astype(int); x, y, d = x - i, y - j, (i + 1) % 4320; i = i % 4320
@@ -55,7 +57,7 @@ class Releve:
 
 
 class Grille(ctypes.Structure):
-    _fields_ = [(k, ctypes.c_int) for k in "CEK"] + [(k, ctypes.c_void_p) for k in ("ab", "loin", "nl", "cote", "aire", "r", "phis", "sig")] + [("omega", ctypes.c_double)]
+    _fields_ = [(k, ctypes.c_int) for k in "CEK"] + [(k, ctypes.c_void_p) for k in ("ab", "loin", "nl", "cote", "aire", "r", "phis", "sig")] + [("omega", ctypes.c_double), ("soleil", ctypes.c_double)]
 
 
 def sphere(n, centre=None, zoom=1.):
@@ -115,23 +117,28 @@ class Mer:
 
 class Planete:
     def __init__(self, face=FACE, rayon=RAYON, rotation=ROTATION, terrain=None, centre=None, zoom=1.):
+        reg = getattr(terrain, "reglages", {}); rotation = float(np.clip(reg.get("tour", rotation), 1, 240)); self.incline, self.eclat = float(np.clip(reg.get("incline", INCLINE), 0, 45)), float(np.clip(reg.get("soleil", 100), 90, 110)) / 100
+        # shortcut: un tour plus court ou plus long change la force de Coriolis, mais le jour et la nuit gardent 24 h, comme l'horloge de la visite ; a revoir si l'on veut des nuits de trois jours
         self.rayon, self.omega, self.t, self.terrain = rayon, 2 * np.pi / (rotation * 3600), 0., terrain or Terrain()
         self.r, aire, self.ab, self.loin, nl, self.cote, bouts = sphere(face, centre, zoom); self.C = C = len(self.r); self.aire, self.nl = aire * rayon**2, nl * rayon; self.pas_h = np.sqrt(4 * np.pi / C); self.taille = np.full(C, self.pas_h) if zoom == 1 else np.sqrt(aire); self.zoom = zoom      # taille : largeur de chaque maille, en rayons
         a = np.random.default_rng(1); e = unit(self.r[:, None] + a.normal(0, .3, (C, 24, 3)) * self.taille[:, None, None]); h = self.terrain.altitude(e, 9)      # relief moyen de la maille
         self.terre = (h > 0).mean(1).round(); self.haut = np.maximum(h, 0).mean(1); self.phis = G * self.haut
-        lat = np.arcsin(self.r[:, 2]); T0 = 301 - 38 * np.sin(lat - np.radians(5) * (np.sin(2 * np.pi * (DEPART - 140) / 365) if SAISON is None else 0))**2; self.Ts = T0 - .0065 * self.haut
+        lat = np.arcsin(self.r[:, 2]); T0 = 301 + 180 * (self.eclat - 1) - 38 * np.sin(lat - np.radians(5) * (np.sin(2 * np.pi * (DEPART - 140) / 365) if SAISON is None else 0))**2; self.Ts = T0 - .0065 * self.haut
         self.ps = P0 * np.exp(-self.haut * G / (RD * 280)); s = .5 * (SIGMA[1:] + SIGMA[:-1]); self.Q = np.zeros((5, K, C)); p = s[:, None] * self.ps
         T = np.maximum(T0 * (p / P0)**.19, 205.); self.Q[0] = T / (p / P0)**(RD / 1005); es = 610.94 * np.exp(17.625 * (T - 273.15) / (T - 30.11)); self.Q[1] = np.where(p > 2e4, .7 * .622 * es / p * s[:, None], 1e-6)
+        # des le depart, le vent d'ouest d'altitude que l'ecart entre l'equateur et les poles impose (vent thermique) : sans lui, l'air met des mois a le construire, et souffle de l'est partout en attendant
+        y = np.linspace(-np.pi / 2, np.pi / 2, 361); Ty = np.maximum((301 - 38 * np.sin(y)**2)[None] * s[:, None]**.19, 205.); phi = np.cumsum(RD * Ty * -np.diff(np.log(np.maximum(SIGMA, .03)))[:, None], 0); f = 2 * self.omega * np.sin(y)
+        u = -np.gradient(phi, y, axis=1) / rayon * f / (f**2 + (.35 * self.omega)**2); self.Q[2:] += np.stack([np.interp(lat, y, v) for v in u])[None] * np.stack([-self.r[:, 1], self.r[:, 0], 0 * lat])[:, None] / np.maximum(np.cos(lat), .05)
         self.Q[2:] += a.normal(0, .5, (3, K, C)); self.Q[2:] -= np.einsum("ikc,ci->kc", self.Q[2:], self.r) * self.r.T[:, None]
         self.sol, self.mer, self.couvert, self.pluie, self.evap = np.where(self.terre > .5, 75., 0), np.zeros(C), np.zeros(C), np.zeros(C), np.zeros(C)
         self.etages, self.eaux, self.espace = np.zeros((3, C)), np.zeros((3, C)), np.zeros((2, C))
         self.fond = self.Ts - 7 * np.cos(lat)**2; self.courants = Mer(self, bouts) if COURANTS else None
-        self.lib = charge_c("planete"); self.sig = SIGMA.copy(); self.g = Grille(C, len(self.ab), K, *(x.ctypes.data for x in (self.ab, self.loin, self.nl, self.cote, self.aire, self.r, self.phis, self.sig)), self.omega)
+        self.lib = charge_c("planete"); self.sig = SIGMA.copy(); self.g = Grille(C, len(self.ab), K, *(x.ctypes.data for x in (self.ab, self.loin, self.nl, self.cote, self.aire, self.r, self.phis, self.sig)), self.omega, self.eclat)
         self.dt = .75 * .72 * self.pas_h / zoom * rayon / 340
 
     def soleil(self, t=None):
         """Direction du soleil, dans le repere qui tourne avec la planete."""
-        t = self.t if t is None else t; a, d = -2 * np.pi / (JOUR * 3600) * t, np.arcsin(np.sin(np.radians(INCLINE)) * np.sin(2 * np.pi * (DEPART + t / 86400 - 80) / 365)) if SAISON is None else np.radians(SAISON); return np.array([np.cos(a) * np.cos(d), np.sin(a) * np.cos(d), np.sin(d)])
+        t = self.t if t is None else t; a, d = -2 * np.pi / (JOUR * 3600) * t, np.arcsin(np.sin(np.radians(self.incline)) * np.sin(2 * np.pi * (DEPART + t / 86400 - 80) / 365)) if SAISON is None else np.radians(SAISON); return np.array([np.cos(a) * np.cos(d), np.sin(a) * np.cos(d), np.sin(d)])
 
     def avance(self, duree):
         """Fait vivre la planete pendant duree secondes. La colonne d'air (soleil, pluie) est revue toutes les 5 minutes au plus."""
@@ -158,7 +165,7 @@ class Planete:
 
     def garde(self, fichier): np.savez(fichier, t=self.t, **{k: getattr(self, k) for k in ("ps", "Q", "Ts", "sol", "mer", "couvert", "fond", "etages", "eaux")}, vent=self.courants.vent if self.courants else 0, poids=self.courants.poids if self.courants else 0, cle=self.cle())
 
-    def cle(self): return repr((self.C, self.rayon, self.omega, JOUR, SAISON, DEPART, INCLINE, COURANTS, getattr(self.terrain, "nom", (GRAINE, MERS)), SIGMA.tolist()))
+    def cle(self): return repr((self.C, self.rayon, self.omega, JOUR, SAISON, DEPART, self.incline, self.eclat, COURANTS, getattr(self.terrain, "nom", (GRAINE, MERS)), SIGMA.tolist()))
 
     def reprend(self, fichier):
         """Relit une planete deja vivante. Faux si elle a ete faite avec d'autres reglages."""
@@ -198,6 +205,8 @@ def tests():
     hiver = p.soleil((172 - DEPART) * 86400)[2], p.soleil((354.5 - DEPART) * 86400)[2]; assert SAISON is not None or hiver[0] > .39 and hiver[1] < -.39
     t = Terrain(); q = unit(np.random.default_rng(0).standard_normal((50000, 3))); h = t.altitude(q); print(f"Mers {(h < 0).mean() * 100:.0f} %, sommet {h.max():.0f} m"); assert abs((h < 0).mean() - MERS) < .05
     # Un faible tourbillon sur une mer a 29 degC devient un cyclone en trois jours. Sans l'air que les orages avalent (MELE a 0), il reste a 5 hPa
+    p = Planete(16, 6371e3, 24.); p.avance(8 * 86400.); lat = np.degrees(abs(np.arcsin(p.r[:, 2]))); u = np.einsum("dc,cd->c", p.Q[2:, 0], unit(np.cross([0, 0, 1.], p.r))); haut = np.einsum("dc,cd->c", p.Q[2:, 9], unit(np.cross([0, 0, 1.], p.r))); alize, ouest = np.average(u[(lat > 5) & (lat < 25)]), np.average(u[(lat > 45) & (lat < 65)])
+    print(f"Coriolis : vent d'est sous les tropiques {alize:.1f} m/s, d'ouest vers 55 degres {ouest:+.1f} m/s, jet {haut[(lat > 25) & (lat < 50)].mean():.0f} m/s"); assert alize < -.5 < ouest - .3 and haut[(lat > 25) & (lat < 50)].mean() > 12
     c = np.array([np.cos(.26), 0, np.sin(.26)]); p = Planete(16, 6371e3, 24., type("Plat", (), {"altitude": lambda s, q, detail=0: np.full(q.shape[:-1], -100.)})(), c, 5.); s = .5 * (SIGMA[1:] + SIGMA[:-1]); T = np.maximum(300 * s**.19, 200); p.Ts[:] = p.fond[:] = 302; p.ps[:] = 1.01e5
     p.Q[0] = (T / (s * 1.01)**(RD / 1005))[:, None]; p.Q[1] = np.where(s > .2, .75 * .622 * 610.94 * np.exp(17.625 * (T - 273.15) / (T - 30.11)) / (s * 1.01e5), 1e-6)[:, None]; d = np.arccos(np.clip(p.r @ c, -1, 1)) * p.rayon; e = np.cross(c, p.r); e /= np.linalg.norm(e, axis=1)[:, None] + 1e-9; x = d / 200e3
     p.Q[2:] = ((15 * x * np.exp(.5 - .5 * x * x))[:, None] * e).T[:, None] * np.clip((s - .15) / .7, 0, 1)[:, None]; p.avance(3 * 86400.); creux = (np.median(p.ps[d < 2e6]) - p.ps[d < 1.5e6].min()) / 100; print(f"Un tourbillon de 15 m/s, trois jours plus tard : {creux:.0f} hPa de creux"); assert creux > 10

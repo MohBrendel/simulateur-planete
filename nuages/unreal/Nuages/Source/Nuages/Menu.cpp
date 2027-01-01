@@ -464,3 +464,61 @@ TSharedRef<SWidget> NuagesMenu(ANuages* Nuages)
 		]
 	];
 }
+
+TSharedRef<SWidget> NuagesMenuGeneration(ANuagesGeneration* Nuages)
+{
+	static const FSlateColorBrush Fond(FLinearColor(.012f, .0125f, .0135f)); static const FSlateRoundedBoxBrush Plein(Accent, 6.f), Calme(FLinearColor(.055f, .056f, .060f), 6.f);
+	TWeakObjectPtr<ANuagesGeneration> A = Nuages; const TArray<FNuageReglage>& R = ANuagesGeneration::Reglages();
+	auto Presse = [](const FString& Nom, const FSlateBrush* Dessous, const FLinearColor& Encre, TFunction<bool()> Voit, TFunction<void()> Fait)
+	{
+		return SNew(SButton).ButtonStyle(&Bouton()).IsFocusable(false).ContentPadding(FMargin(0.f)).Visibility_Lambda([Voit] { return Voit() ? EVisibility::Visible : EVisibility::Collapsed; }).OnClicked_Lambda([Fait] { Fait(); return FReply::Handled(); })
+			[ SNew(SBorder).BorderImage(Dessous).Padding(FMargin(12.f, 8.f))[ Mot(Nom, 11, Encre) ] ];
+	};
+	TSharedRef<SScrollBox> Liste = SNew(SScrollBox);
+	Liste->AddSlot()[ Curseur(TEXT("Numéro du tirage"), [A] { return A.IsValid() ? FString::Printf(TEXT("%d"), A->Tirage) : FString(); }, [A] { return A.IsValid() ? (A->Tirage - 1) / 998.f : 0.f; }, [A](float V) { if (A.IsValid()) A->Tirage = 1 + FMath::RoundToInt32(V * 998.f); }) ];
+	for (int32 I = 0; I < R.Num(); ++I)
+	{
+		const FNuageReglage Q = R[I];
+		Liste->AddSlot()[ Curseur(Q.Nom, [A, I, Q] { return A.IsValid() ? Q.Ecrit(A->Valeurs[I]) : FString(); }, [A, I, Q] { return A.IsValid() ? (A->Valeurs[I] - Q.Bas) / (Q.Haut - Q.Bas) : 0.f; }, [A, I, Q](float V) { if (A.IsValid()) A->Valeurs[I] = FMath::Clamp(FMath::GridSnap(Q.Bas + V * (Q.Haut - Q.Bas), Q.Pas), Q.Bas, Q.Haut); }) ];
+	}
+	TArray<FString> Noms; for (const FNuageCarteMonde& C : ANuagesGeneration::Cartes()) Noms.Add(C.Nom);
+	const TSharedRef<SImage> Carte = SNew(SImage).Image(Nuages->Brosse.Get()).Visibility(EVisibility::HitTestInvisible); Nuages->Image = Carte;
+	auto Libre = [A] { return A.IsValid() && !A->Travaille(); }; auto Garde = [](const FGeometry&, const FPointerEvent&) { return FReply::Handled(); };
+	return SNew(SHorizontalBox)
+	+ SHorizontalBox::Slot().AutoWidth()
+	[
+		SNew(SBox).WidthOverride(328.f)
+		[
+			SNew(SBorder).BorderImage(&Fond).Padding(FMargin(16.f, 24.f)).OnMouseButtonDown_Lambda(Garde)
+			[
+				SNew(SVerticalBox)
+				+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 0.f, 0.f, 8.f)[ Mot(TEXT("Ma planète"), 18, Clair) ]
+				+ SVerticalBox::Slot().FillHeight(1.f)[ Liste ]
+				+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 12.f, 0.f, 0.f)
+				[
+					SNew(SHorizontalBox)
+					+ SHorizontalBox::Slot().AutoWidth()[ Presse(TEXT("Au hasard"), &Calme, Clair, Libre, [A] { if (A.IsValid()) A->Hasard(); }) ]
+					+ SHorizontalBox::Slot().AutoWidth().Padding(8.f, 0.f, 0.f, 0.f)[ Presse(TEXT("Réglages de départ"), &Calme, Clair, Libre, [A] { if (A.IsValid()) A->Terre(); }) ]
+				]
+				+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 8.f, 0.f, 0.f)[ Presse(TEXT("Générer ma planète"), &Plein, FLinearColor(.02f, .012f, .004f), Libre, [A] { if (A.IsValid()) A->Genere(); }) ]
+				+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 8.f, 0.f, 0.f)[ Presse(TEXT("Annuler"), &Calme, Clair, [A] { return A.IsValid() && A->Travaille(); }, [A] { if (A.IsValid()) A->Annule(); }) ]
+				+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 8.f, 0.f, 0.f)[ Presse(TEXT("Garder cette planète"), &Calme, Clair, [A] { return A.IsValid() && A->bNeuve && !A->Travaille(); }, [A] { if (A.IsValid()) A->Garde(); }) ]
+				+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 12.f, 0.f, 4.f)[ SNew(SProgressBar).FillColorAndOpacity(FSlateColor(Accent)).Percent_Lambda([A] { return TOptional<float>(A.IsValid() ? A->Progres : 0.f); }) ]
+				+ SVerticalBox::Slot().AutoHeight()[ SNew(STextBlock).Text_Lambda([A] { return FText::FromString(A.IsValid() ? A->Etat : FString()); }).Font(FCoreStyle::GetDefaultFontStyle("Regular", 10)).ColorAndOpacity(FSlateColor(Clair)).AutoWrapText(true) ]
+			]
+		]
+	]
+	+ SHorizontalBox::Slot().FillWidth(1.f)
+	[
+		SNew(SOverlay)
+		+ SOverlay::Slot()[ Carte ]
+		+ SOverlay::Slot().HAlign(HAlign_Left).VAlign(VAlign_Top).Padding(24.f, 8.f, 24.f, 0.f)
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().AutoWidth().Padding(0.f, 0.f, 24.f, 0.f)[ Boutons(TEXT("Vue"), { TEXT("Globe"), TEXT("Carte") }, [A](int32 I) { return A.IsValid() && A->Regard.bGlobe == (I == 0); }, [A](int32 I) { if (A.IsValid()) A->EnGlobe(I == 0); }) ]
+			+ SHorizontalBox::Slot().AutoWidth()[ Boutons(TEXT("Ce qu'elle montre"), Noms, [A](int32 I) { return A.IsValid() && A->Carte == I; }, [A](int32 I) { if (A.IsValid()) A->Montre(I); }, [A](int32 I) { return A.IsValid() && A->Existe[I]; }) ]
+		]
+		+ SOverlay::Slot().HAlign(HAlign_Right).VAlign(VAlign_Bottom).Padding(0.f, 0.f, 24.f, 24.f)
+			[ SNew(STextBlock).Text_Lambda([A] { return FText::FromString(A.IsValid() ? Virgule(A->Lieu) : FString()); }).Font(FCoreStyle::GetDefaultFontStyle("Regular", 12)).Justification(ETextJustify::Right).ColorAndOpacity(FSlateColor(Clair)).Visibility(EVisibility::HitTestInvisible) ]
+	];
+}

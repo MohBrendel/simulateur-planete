@@ -52,5 +52,6 @@ if __name__ == "__main__":
         import visite
         for nom, appel in (("Ciel", lambda: exec(compile(vrai(ICI + "/scene.py", encoding="utf-8").read(), "scene.py", "exec"), {})), ("Visite", visite.cree_carte)):
             calculs, poses = joue(nom, appel); [compile_(o) for o in calculs]; print(f"{nom} : {len(calculs)} calculs compiles ; acteurs : {', '.join(o.classe.split('.')[-1] for o in poses)}"); assert calculs and poses
+        import genere; joue("Generation", genere.cree_carte)
         v = next(o for o in poses if o.classe.endswith("NuagesVisite")); assert {"matiere", "matiere_ombre", "matiere_nuit", "matiere_film", "image", "glisse", "bruit", "nue", "nue_loin", "reflet"} <= set(v.r), sorted(v.r)
     print("Tout est bon.")

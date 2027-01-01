@@ -15,7 +15,7 @@ static const double ALBEDO[3]={.37,.28,.1}, SEUIL[3]={.72,.72,.6}, SATURE=.94, S
 // MELE : part d'air voisin qu'un orage avale par metre. Sans elle il pleut partout des que la mer est chaude, et aucune depression ne grandit ; avec elle, les orages se groupent dans l'air humide et les cyclones naissent (Zhao, Held et Lin 2012)
 static const double MELE=2e-4;
 
-typedef struct { int C,E,K; const int*ab,*loin; const double*nl; const int*cote; const double*aire,*r,*phis,*sig; double omega; } Grille;
+typedef struct { int C,E,K; const int*ab,*loin; const double*nl; const int*cote; const double*aire,*r,*phis,*sig; double omega,soleil; } Grille;      // soleil : 1, comme sur la Terre
 // ab : 2 mailles par arete ; loin : la suivante de chaque cote ; nl : normale de a vers b x longueur ; cote : 4 aretes par maille
 
 static double qsat(double T,double p){ double e=610.94*exp(17.625*(T-273.15)/(T-30.11)); e=fmin(e,.5*p); return .622*e/(p-.378*e); }
@@ -41,10 +41,11 @@ static void etape(const Grille*g,double dt,const double*ps0,const double*Q0,cons
     for(int k=0;k<K;k++) VITE for(int i=0;i<c1-c0;i++){ cumul[i]+=D[k][i]; w[k+1][i]=k<K-1?-(cumul[i]-(1-s[k+1])*tot[i]):0; }
     for(int q=0;q<5;q++) for(int k=0;k<K;k++){ double ds=s[k]-s[k+1]; const double*x=Q+q*N+(long)k*C,*bas=k?x-C:x,*haut=k<K-1?x+C:x,*q0=Q0+q*N+(long)k*C,*f=fl+((long)q*K+k)*E; double*r=Qn+q*N+(long)k*C;
       VITE for(int c=c0;c<c1;c++){ double b=w[k][c-c0],h=w[k+1][c-c0]; r[c]=ps0[c]*q0[c]-dt*(COTES(f)/g->aire[c]+h*(h>0?x[c]:haut[c])-b*(b>0?bas[c]:x[c]))/ds; } }
-    for(int k=0;k<K;k++){ long o=(long)k*C; double amorti=k>=K-2?dt/86400*3:0; const double*ph=Phi+o,*t=T+o,*vx=V+o,*vy=vx+N,*vz=vy+N; double*n0=Qn+o,*n1=n0+N,*nx=n1+N,*ny=nx+N,*nz=ny+N; memset(P,0,sizeof P);
+    // rien ne freine le vent des couches du haut : freiner le jet obligeait le sol a rendre son elan, et il soufflait de l'est partout
+    for(int k=0;k<K;k++){ long o=(long)k*C; const double*ph=Phi+o,*t=T+o,*vx=V+o,*vy=vx+N,*vz=vy+N; double*n0=Qn+o,*n1=n0+N,*nx=n1+N,*ny=nx+N,*nz=ny+N; memset(P,0,sizeof P);
       for(int c=c0;c<c1;c++) for(int j=0;j<4;j++){ int e=q4[4*c+j],a=g->ab[2*e],b=g->ab[2*e+1]; double x=.5*(ph[b]-ph[a]+RD*.5*(t[a]+t[b])*(lp[b]-lp[a])); P[0][c-c0]+=x*g->nl[3*e]; P[1][c-c0]+=x*g->nl[3*e+1]; P[2][c-c0]+=x*g->nl[3*e+2]; }
-      VITE for(int c=c0;c<c1;c++){ int i=c-c0; const double*r=g->r+3*c; double f=2*g->omega*r[2],h=dt*ps[c],A=h/g->aire[c],a=amorti*ps[c];
-        double x=nx[c]-A*P[0][i]-h*f*(r[1]*vz[c]-r[2]*vy[c])-a*vx[c], y=ny[c]-A*P[1][i]-h*f*(r[2]*vx[c]-r[0]*vz[c])-a*vy[c], z=nz[c]-A*P[2][i]-h*f*(r[0]*vy[c]-r[1]*vx[c])-a*vz[c], d=x*r[0]+y*r[1]+z*r[2], m=1/psn[c];
+      VITE for(int c=c0;c<c1;c++){ int i=c-c0; const double*r=g->r+3*c; double f=2*g->omega*r[2],h=dt*ps[c],A=h/g->aire[c];
+        double x=nx[c]-A*P[0][i]-h*f*(r[1]*vz[c]-r[2]*vy[c]), y=ny[c]-A*P[1][i]-h*f*(r[2]*vx[c]-r[0]*vz[c]), z=nz[c]-A*P[2][i]-h*f*(r[0]*vy[c]-r[1]*vx[c]), d=x*r[0]+y*r[1]+z*r[2], m=1/psn[c];
         nx[c]=(x-d*r[0])*m; ny[c]=(y-d*r[1])*m; nz[c]=(z-d*r[2])*m; n0[c]*=m; n1[c]*=m; } } }
 }
 
@@ -75,7 +76,7 @@ void colonnes(const Grille*g,double dt,double*ps,double*Q,const double*cosz,cons
     for(int i=0;i<3;i++) clair*=1-ALBEDO[i]*etages[(long)i*C+c];                             // un nuage bas, epais, renvoie bien plus de soleil qu'un voile
     for(int k=K-1;k>=0;k--){ eau+=q[k]*m[k]; e_[k]=1-exp(-(.10*(s[k]-s[k+1])*3+.085*q[k]*m[k]+(k>0&&k<K-2?SERRE*etages[(long)et[k]*C+c]*(s[k]-s[k+1]):0))); B[k]=SB*T[k]*T[k]*T[k]*T[k]; }
     D[K]=0; for(int k=K-1;k>=0;k--) D[k]=D[k+1]*(1-e_[k])+B[k]*e_[k]; desc=D[0]; mont=SB*pow(Ts[c],4); U[0]=mont; for(int k=0;k<K;k++) U[k+1]=U[k]*(1-e_[k])+B[k]*e_[k];
-    double S=1361*fmax(cosz[c],0), alb=terre[c]>.5?(Ts[c]<268?.5:.22):(Ts[c]<270?.45:.08), net=S*clair*.76*(1-alb), chauffe=S*.18; espace[c]+=dt*(net+chauffe); espace[C+c]+=dt*U[K];
+    double S=1361*g->soleil*fmax(cosz[c],0), alb=terre[c]>.5?(Ts[c]<268?.5:.22):(Ts[c]<270?.45:.08), net=S*clair*.76*(1-alb), chauffe=S*.18; espace[c]+=dt*(net+chauffe); espace[C+c]+=dt*U[K];
     for(int k=0;k<K;k++) T[k]+=dt/(m[k]*CP)*(U[k]-U[k+1]+D[k+1]-D[k]+chauffe*(s[k]-s[k+1]));
     // Echanges avec le sol
     double v2=0; for(int d=0;d<3;d++){ double v=Q[(2+d)*N+c]; v2+=v*v; } double V=sqrt(v2+9), Ta=T[0]+G/CP*z[0], ro=p[0]/(RD*T[0]), Ch=(Ts[c]>Ta?1.5e-3:.6e-3)*(terre[c]>.5?1.6:1);

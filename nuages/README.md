@@ -76,6 +76,21 @@ python3 unreal/installe.py "chemin/Nuage.uproject" # si le projet n'est pas trou
 Le script inscrit le plugin dans ton projet C++, le compile, prépare les scènes, crée la carte `Nuages/Ciel` et ouvre l'éditeur. Appuie sur Play.
 ZQSD et souris pour voler, Maj pour aller 6 fois plus vite, E ou Espace pour monter, A ou Ctrl pour descendre, molette pour régler la vitesse. Menu ouvert, garde un bouton de la souris appuyé sur le ciel pour regarder autour. **Tab** (ou M) ouvre le menu. À gauche : la scène, la vitesse du temps et le son. À droite, quatre onglets : ciel, vue scientifique, atelier, bac à sable.
 
+### Générer ma planète
+
+```bash
+python3 nuages/unreal/installe.py     # Unreal fermé, compile le plugin
+python3 nuages/unreal/genere.py       # crée et ouvre la carte Nuages/Generation ; appuie sur Play
+```
+
+À gauche, le tirage et dix réglages : plaques, continents, surface des continents, durée de l'histoire, vitesse des plaques, érosion, niveau de la mer, soleil, durée d'un tour, inclinaison. « Générer ma planète » lance `genere.py`, qui montre les plaques en mouvement, puis le relief, puis la météo. Glisse pour tourner le globe, molette pour approcher ; le lieu et la valeur sous la souris s'affichent en bas à droite.
+Neuf vues, sur le globe ou à plat : satellite, relief, plaques, type de sol, pluie, température, pression, vent, humidité. Le vent est à une centaine de mètres du sol ; la pression est ramenée au niveau de la mer, une ligne tous les 4 hPa ; l'humidité est relative.
+
+Chaque réglage agit par sa cause : `./planete` et `./terre` les lisent (`out/reglages.txt`, écrit par `./planete 8 mer=40 tour=12`), et la météo aussi. Un pour cent de soleil vaut 1,8 °C (GIEC AR6). Un tour plus court serre les ceintures de vent et de pluie (Held 2000) et renforce Coriolis dans la météo. L'inclinaison change les saisons et l'écart entre équateur et pôles (North 1975).
+Le calcul se fait dans `out_essai/` : ta planète actuelle ne bouge pas. « Garder cette planète » la remplace dans `out/` ; ferme ensuite Unreal et lance `visite.py`, qui calcule les glaces, le relief à 5 km et la météo fine.
+
+Limites : la météo du menu a des mailles de 290 km, elle montre les vents et les dépressions, pas les cyclones. Le jour et la nuit gardent 24 h quel que soit le tour. Les calottes des pôles n'apparaissent qu'à la visite.
+
 ### Visiter la planète, jusqu'au sol
 
 ```bash

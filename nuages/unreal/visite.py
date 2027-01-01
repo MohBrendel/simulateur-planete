@@ -58,7 +58,10 @@ def main():
     projet, ue = installe.projet_et_moteur([a for a in sys.argv[1:] if not a.startswith("--")]); editeur = f"{ue}/Engine/Binaries/Linux/UnrealEditor"
     if ICI not in open(projet, encoding="utf-8-sig").read(): sys.exit("Lance d'abord : python3 nuages/unreal/installe.py")
     terre, relief = RACINE + "/out/terre.bin", RACINE + "/out/sol.bin"
-    if not all(os.path.exists(f"{RACINE}/{f}") for f in ("out/terre.bin", "out/couches.bin", "out/vent.bin", "meso")): sys.exit("Lance d'abord, a la racine : bash compile.sh && ./planete 8 && ./terre && ./poles")
+    if not all(os.path.exists(f"{RACINE}/{f}") for f in ("out/terre.bin", "out/couches.bin", "out/vent.bin")): sys.exit("Lance d'abord, a la racine : bash compile.sh && ./planete 8 && ./terre, ou genere ta planete avec genere.py")
+    if any(not os.path.exists(f"{RACINE}/out/pole_{p}.bin") or os.path.getmtime(f"{RACINE}/out/pole_{p}.bin") < os.path.getmtime(terre) for p in ("nord", "sud")):      # une planete gardee depuis le menu n'a pas encore ses glaces
+        print("\n== Glaces des poles (trois minutes)", flush=True)
+        if subprocess.run("bash compile.sh poles meso && ./poles", shell=True, cwd=RACINE).returncode: sys.exit("Les poles n'ont pas ete calcules. Envoie-moi les lignes ci-dessus.")
     if "--neuf" in sys.argv or not os.path.exists(relief) or os.path.getmtime(relief) < os.path.getmtime(terre):
         print("\n== Relief de toute la planete a 5 km (une a cinq minutes)", flush=True)
         if subprocess.run([sys.executable, "sol.py", "out/sol.tmp"], cwd=RACINE).returncode: sys.exit("Le relief n'a pas ete calcule. Envoie-moi les lignes ci-dessus.")
