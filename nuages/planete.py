@@ -100,11 +100,21 @@ class Mer:
         """Retient la poussee du vent. Les courants suivent sa moyenne sur un mois."""
         V = self.p.Q[2:, 0]; x = 1 - np.exp(-duree / (30 * 86400)); self.vent += x * (1.2 * 1.3e-3 * np.sqrt((V**2).sum(0) + 9) * V * self.eau / 1025 - self.vent); self.poids += x * (1 - self.poids); self.duree += duree
 
-    def coule(self):
-        """Deplace la chaleur de la mer depuis le dernier appel."""
+    def flux(self):
+        """m3/s a travers chaque arete, dans la couche de surface puis dans celle du dessous."""
         p, (a, b) = self.p, self.p.ab.T; T = self.vent / self.poids; aux = lambda v: .5 * (v[:, a] + v[:, b]).T * self.libre[:, None]
         self.tourbillons = self.B @ np.r_[0, self.A.solve((self.B.T @ (aux(T) * self.d).sum(1))[1:])] * self.libre                       # m3/s a travers chaque arete
-        self.derive = (aux((self.frein * T - self.f * np.cross(p.r, T.T).T) / (self.frein**2 + self.f**2)) * p.nl).sum(1); part = MELANGE / (MELANGE + FOND); haut, bas = part * self.tourbillons + self.derive, (1 - part) * self.tourbillons - self.derive
+        self.derive = (aux((self.frein * T - self.f * np.cross(p.r, T.T).T) / (self.frein**2 + self.f**2)) * p.nl).sum(1); part = MELANGE / (MELANGE + FOND); return part * self.tourbillons + self.derive, (1 - part) * self.tourbillons - self.derive
+
+    def vitesse(self):
+        """Le courant de la couche de surface, en m/s : celui qui rend le mieux ce qui traverse les bords de chaque maille (moindres carres)."""
+        p = self.p; n = p.nl; F = self.flux()[0] / MELANGE; M = np.einsum("ci,cj->cij", p.r, p.r) * (n**2).sum(1).mean(); B = np.zeros((p.C, 3))
+        for c in p.ab.T: np.add.at(M, c, np.einsum("ei,ej->eij", n, n)); np.add.at(B, c, n * F[:, None])
+        return np.linalg.solve(M, B[..., None])[..., 0].T * self.eau
+
+    def coule(self):
+        """Deplace la chaleur de la mer depuis le dernier appel."""
+        p, (a, b) = self.p, self.p.ab.T; haut, bas = self.flux(); part = MELANGE / (MELANGE + FOND)
         monte = -(self.C.T @ haut); fois = int(np.ceil(self.duree / 86400 * max(1, 86400 * 2 * max((self.C.T.__abs__() @ abs(haut) / p.aire).max() / MELANGE, (self.C.T.__abs__() @ abs(bas) / p.aire).max() / FOND)))); dt = self.duree / fois; self.duree = 0.
         am, bm = p.loin.T; remous = 1000 * self.long / np.linalg.norm(self.d, axis=1) * self.libre                                        # m2/s : les petits tourbillons melangent
         def porte(F, x, h): x = np.maximum(x, 271.35); g = x[b] - x[a]; q = lambda u, v: np.where(u * v > 0, u * v / np.where(u + v == 0, 1, u + v), 0); return self.C.T @ (F * np.where(F > 0, x[a] + q(np.where(self.eau[am], x[a] - x[am], 0), g), x[b] - q(np.where(self.eau[bm], x[bm] - x[b], 0), g)) - remous * h * g)
@@ -202,6 +212,8 @@ def tests():
     p = Planete(16); m = p.courants; lat = np.arcsin(p.r[:, 2]); m.vent[:] = -1e-4 * np.cos(3 * lat) * np.cross([0, 0, 1.], p.r).T * m.eau; m.poids = 1.; a = m.chaleur(); t0 = p.Ts.copy(); m.duree = 30 * 86400.; m.coule(); b = m.chaleur(); q = np.zeros(p.C); np.add.at(q, p.ab[:, 1], m.tourbillons); np.add.at(q, p.ab[:, 0], -m.tourbillons)
     print(f"Courants : chaleur {b / a - 1:+.0e}, jusqu'a {abs(p.Ts - t0)[m.eau].max():.1f} degC en un mois"); assert abs(b / a - 1) < 1e-12 and (p.Ts == t0)[~m.eau].all() and abs(q[m.eau]).max() < 1e-4 * abs(m.tourbillons).max()
     p.Ts[:] = p.fond[:] = 290.; m.duree = 86400.; m.coule(); assert abs(p.Ts - 290)[m.eau].max() < 1e-3
+    # Une eau qui tourne d'un bloc a 1 m/s a l'equateur : la vitesse se retrouve a partir de ce qui traverse les aretes
+    u = np.cross([0, 0, 1.], p.r); m.flux = lambda: (MELANGE * (.5 * (u[p.ab[:, 0]] + u[p.ab[:, 1]]) * p.nl).sum(1), 0); e = abs(m.vitesse() - u.T)[:, m.eau].max(); print(f"Vitesse du courant : a {e:.3f} m/s pres"); assert e < .03; del m.flux
     hiver = p.soleil((172 - DEPART) * 86400)[2], p.soleil((354.5 - DEPART) * 86400)[2]; assert SAISON is not None or hiver[0] > .39 and hiver[1] < -.39
     t = Terrain(); q = unit(np.random.default_rng(0).standard_normal((50000, 3))); h = t.altitude(q); print(f"Mers {(h < 0).mean() * 100:.0f} %, sommet {h.max():.0f} m"); assert abs((h < 0).mean() - MERS) < .05
     # Un faible tourbillon sur une mer a 29 degC devient un cyclone en trois jours. Sans l'air que les orages avalent (MELE a 0), il reste a 5 hPa

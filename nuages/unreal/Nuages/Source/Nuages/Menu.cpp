@@ -560,7 +560,7 @@ TSharedRef<SWidget> NuagesMenuGeneration(ANuagesGeneration* Nuages)
 						+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 0.f, 0.f, 8.f)[ Note(TEXT("Clique une terre sur le globe pour y arriver à pied."), [A, Choisi] { return A.IsValid() && A->Visite == ENuageVisite::Prete && !Choisi(); }) ]
 						+ SVerticalBox::Slot().AutoHeight()[ Presse(TEXT("Visiter depuis l'espace"), &Calme, Clair, Visite(ENuageVisite::Prete), [A] { if (A.IsValid()) A->Visiter(false); }) ]
 						+ SVerticalBox::Slot().AutoHeight()[ Presse(TEXT("Préparer la visite"), &Plein, Sombre, [A] { return A.IsValid() && A->Visite == ENuageVisite::APreparer && !A->Travaille(); }, [A] { if (A.IsValid()) A->Prepare(); }) ]
-						+ SVerticalBox::Slot().AutoHeight()[ Note(TEXT("Le relief fin et la météo de cette planète : environ 50 minutes, une seule fois. Tu peux aller voir les nuages pendant ce temps."), Visite(ENuageVisite::APreparer)) ]
+						+ SVerticalBox::Slot().AutoHeight()[ Note(TEXT("Le relief et le début de la météo de cette planète : une dizaine de minutes, une seule fois. Tu peux aller voir les nuages pendant ce temps."), Visite(ENuageVisite::APreparer)) ]
 						+ SVerticalBox::Slot().AutoHeight()[ Note(TEXT("La visite se prépare. Tu peux aller voir les nuages pendant ce temps."), Visite(ENuageVisite::EnCours)) ]
 						+ SVerticalBox::Slot().AutoHeight()[ Note(TEXT("Pour visiter une planète, génère-la d'abord, puis garde-la."), Visite(ENuageVisite::Rien)) ]
 						+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 16.f, 0.f, 0.f)[ Presse(TEXT("Générer ma planète"), &Calme, Clair, Toujours, Chez(false)) ]

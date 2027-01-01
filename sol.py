@@ -23,9 +23,9 @@ for s,nom in enumerate(('nord','sud')): # hors des plaques calculées : la calot
     b=(e>60)&(q[j]<1);haut[j]=np.where(b,np.where(fl,np.maximum(z,20),z),haut[j]);glace[j]|=b
 eau=np.where((lac>-1e8)&(haut>0)&~glace,np.clip(lac-haut,1,255),0);sol[glace]=254 # 254 : glace
 with open(sys.argv[1] if len(sys.argv)>1 else 'out/sol.bin','wb') as f:
-    f.write(b'SOL1');np.array([W,H,2048,1024],'i4').tofile(f);np.rint(haut*2).clip(-32000,32000).astype('i2').tofile(f)
+    f.write(b'SOL2');np.array([W,H,2048,1024],'i4').tofile(f);np.rint(haut*2).clip(-32000,32000).astype('i2').tofile(f)
     for a in(eau.astype('u1'),roche,sol,ep,np.clip(np.log10(np.maximum(debit/3.156e7,1))*50,0,255).astype('u1')):a.tofile(f)
-    m=lambda a:lit(a)[::4,::4];m(T[5]).clip(-60,60).astype('i1').tofile(f);np.clip(np.log10(np.maximum(m(T[4]),.01))*50+100,0,255).astype('u1').tofile(f)
+    m=lambda a:lit(a)[::4,::4];m(T[5]).clip(-60,60).astype('i1').tofile(f);np.clip(np.log10(np.maximum(m(T[3]),.01))*50+100,0,255).astype('u1').tofile(f)
     z=np.maximum(haut,0);g=lambda a:uniform_filter(a,5,mode=('nearest','wrap'));np.clip(np.sqrt(np.maximum(g(z*z)-g(z)**2,0))/4,0,255).astype('u1')[::4,::4].tofile(f) # rudesse : écart d'altitude sur 25 km, en 4 m
     import carte_terre as t;h2,l2,q2,p2,r2,t2=[lit(T[k],o)[::2,::2] for k,o in((0,1),(1,0),(2,0),(3,1),(4,0),(5,1))];c=t.couleurs(np.maximum(h2,1),l2*0-1e9,q2*0,p2,r2,t2);c=np.where(glace[::2,::2,None],[238,242,247],c);c.astype('u1').tofile(f) # teinte du sol, la même que celle du globe
     np.fromfile('out/vent.bin','f4').tofile(f)

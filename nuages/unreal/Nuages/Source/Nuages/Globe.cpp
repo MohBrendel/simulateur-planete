@@ -59,10 +59,15 @@ TSharedRef<SWidget> NuagesCoin(TFunction<FString()> Texte)
 		[ SNew(STextBlock).Text_Lambda([Texte] { return FText::FromString(Texte()); }).Font(FCoreStyle::GetDefaultFontStyle("Regular", 14)).Justification(ETextJustify::Right).ShadowOffset(FVector2D(1., 1.)).ShadowColorAndOpacity(FLinearColor(0.f, 0.f, 0.f, .8f)) ];
 }
 
+const TCHAR* NuagesCap(double Degres)
+{
+	static const TCHAR* Caps[8] = { TEXT("nord"), TEXT("nord-est"), TEXT("est"), TEXT("sud-est"), TEXT("sud"), TEXT("sud-ouest"), TEXT("ouest"), TEXT("nord-ouest") }; return Caps[(FMath::RoundToInt32(Degres / 45.) + 8) % 8];
+}
+
 FString NuagesReleve(float Fps, const FGlobeReleve& R)
 {
-	static const TCHAR* Vents[8] = { TEXT("nord"), TEXT("nord-est"), TEXT("est"), TEXT("sud-est"), TEXT("sud"), TEXT("sud-ouest"), TEXT("ouest"), TEXT("nord-ouest") }; const int32 Minutes = FMath::Min(int32(R.Heure * 60.), 1439);
-	return FString::Printf(TEXT("%.0f FPS\n%02d h %02d\n%s\n%.0f °C\nVent %.0f km/h, %s\n%.0f hPa"), Fps, Minutes / 60, Minutes % 60, *NuagesDate(R.Jour), R.Temperature, R.Vent, Vents[(FMath::RoundToInt32(R.Cap / 45.) + 8) % 8], R.Pression);
+	const int32 Minutes = FMath::Min(int32(R.Heure * 60.), 1439);
+	return FString::Printf(TEXT("%.0f FPS\n%02d h %02d\n%s\n%.0f °C\nVent %.0f km/h, %s\n%.0f hPa"), Fps, Minutes / 60, Minutes % 60, *NuagesDate(R.Jour), R.Temperature, R.Vent, NuagesCap(R.Cap), R.Pression);
 }
 
 ANuagesJeuGlobe::ANuagesJeuGlobe() { DefaultPawnClass = ANuagesGlobe::StaticClass(); }

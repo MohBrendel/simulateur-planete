@@ -1,5 +1,5 @@
 // Le sol de la planete, charge une seule fois par visite, et l'ancrage que partagent le vol, le sol et les nuages.
-#include "Sol.h"
+#include "Mer.h"
 
 #include "CoreMinimal.h"
 #include "Misc/Paths.h"
@@ -25,3 +25,6 @@ void NuagesOublieSol() { FNuagesGardeSol& G = NuagesGardeSol(); FScopeLock Verro
 NUAGES_API NuagesSol::D3& NuagesAncre() { static NuagesSol::D3 N{ 1., 0., 0. }; return N; }
 
 NUAGES_API NuagesSol::Arrivee& NuagesArrivee() { static NuagesSol::Arrivee A; return A; }
+
+/** Les vagues et le courant la ou est la camera : la visite (Visite.cpp) les fait avancer, le sol et le nageur les lisent. */
+NUAGES_API NuagesSol::Mer& NuagesLaMer() { static NuagesSol::Mer M; return M; }

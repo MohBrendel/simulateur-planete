@@ -221,7 +221,7 @@ def exporte_tout():
     version = hashlib.sha1(b"".join(open(f, "rb").read() for f in sources)).hexdigest(); import atelier; miennes = atelier.lit(); cles = [*MENU, "visite", *miennes]; version += os.environ.get("FINESSE", "")
     fini = lambda: (atelier.scenes(DONNEES, [k for k in miennes if os.path.isfile(os.path.join(DONNEES, k + ".bin"))]), atelier.decrit(DONNEES, [k for k in cles if k != "visite" and os.path.isfile(os.path.join(DONNEES, k + ".bin"))]))
     if os.path.isfile(marque) and open(marque).read() == version and all(os.path.isfile(os.path.join(DONNEES, k + ".bin")) for k in cles if k not in miennes): [prudent(k) for k in miennes if not os.path.isfile(os.path.join(DONNEES, k + ".bin"))]; fini(); return print("Scenes deja pretes.")
-    b = bruit3d().astype(np.float32) / 255; b[..., 3] = domes(); os.makedirs(DONNEES, exist_ok=True); [os.remove(f) for f in glob.glob(DONNEES + "/*.bin") if os.path.basename(f) not in ("globe.bin", "colonnes.bin", "sol.bin")]; np.pad(b, ((0, 1),) * 3 + ((0, 0),), mode="wrap").astype(np.float32).tofile(os.path.join(DONNEES, "bruit.raw"))
+    b = bruit3d().astype(np.float32) / 255; b[..., 3] = domes(); os.makedirs(DONNEES, exist_ok=True); [os.remove(f) for f in glob.glob(DONNEES + "/*.bin") if os.path.basename(f) not in ("globe.bin", "colonnes.bin", "courants.bin", "sol.bin")]; np.pad(b, ((0, 1),) * 3 + ((0, 0),), mode="wrap").astype(np.float32).tofile(os.path.join(DONNEES, "bruit.raw"))
     [exporte_simulee(k) if k not in miennes else prudent(k) for k in cles]
     with open(os.path.join(DONNEES, "scenes.txt"), "w", encoding="utf-8-sig") as f: f.writelines(f"{k}|Scènes|{SIMULEES[k][0]}|{SIMULEES[k][1]}\n" for k in MENU)
     fini(); open(marque, "w").write(version)

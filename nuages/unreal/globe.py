@@ -98,16 +98,6 @@ def zone(g, d, lat, lon, face=64, zoom=7.):
     np.save(RENDU + "/zone.npy", releves); return [float(x) for x in k.zone[:9]]
 
 
-def colonnes(g, d, zone, chemin, n=90):
-    """L'air de toute la planete, colonne par colonne, pour la visite : Colonne.h le lit, et les nuages naissent de la. Un point tous les 220 km."""
-    import numpy as np, planete, affine
-    # shortcut: la zone detaillee n'y est pas, sa meteo a 22 km ne sert qu'aux nuages vus de loin ; l'ajouter si les nuages proches n'y ressemblent pas assez a ceux vus de haut
-    c = affine.Carte(g.r, n); v = affine.HEURES // PAS; la, lo = (.5 - (np.arange(n) + .5) / n) * np.pi, ((np.arange(2 * n) + .5) / n - 1) * np.pi; la, lo = (x.ravel() for x in np.meshgrid(la, lo, indexing="ij")); nul = 0 * la; est, nord = np.stack([-np.sin(lo), np.cos(lo), nul]), np.stack([-np.sin(la) * np.cos(lo), -np.sin(la) * np.sin(lo), np.cos(la)])
-    def image(i): q = np.array([[c.lit(x) for x in y] for y in d["Q"][i]]); return np.stack([*q[0], *q[1], *np.einsum("dkp,dp->kp", q[2:], est), *np.einsum("dkp,dp->kp", q[2:], nord), *(c.lit(x) for x in (d["ps"][i], g.haut, d["Ts"][i], g.terre, *d["etages"][i]))], -1)
-    a = np.stack([image(v + i) for i in range(FILM)]); bas = a.min((0, 1)); pas = np.maximum(a.max((0, 1)) - bas, 1e-12) / 65535
-    with open(chemin, "wb") as f: [np.asarray(x, np.float32).tofile(f) for x in ([FILM, PAS, n, a.shape[-1], planete.DEPART + .5 + float(d["t0"]) / 86400 + 1, *d["soleil"], *zone[:6], 0, 0], bas, pas)]; np.rint((a - bas) / pas).astype(np.uint16).tofile(f)
-
-
 def ecrit(nom, a): import numpy as np; from PIL import Image; Image.fromarray((np.clip(a, 0, 1) * 255 + .5).astype(np.uint8)).save(f"{RENDU}/T_Globe{nom}.png", compress_level=1)
 
 
@@ -144,24 +134,7 @@ def images(neuf=False, ou=None, donnees=ICI + "/Nuages/Donnees"):
         y, x = np.gradient(np.maximum(m[0], 0)); sol("Z", m[0], m[1], m[2] / 3.156e7, m[3], m[4], m[15], x / 1000, -y / 1000); ancien = dict(nom=g.terrain.nom, debut=planete.DEPART, soleil=[float(v) for v in d["soleil"]], ou=ou, zone=zone(g, d, *ou)); json.dump(ancien, open(note, "w"))
     import affine; c = affine.Carte(g.r, 180); v = affine.HEURES // PAS; releves = np.array([au_sol(c, d["ps"][v + i], d["Q"][v + i]) for i in range(FILM)]); fin = np.load(RENDU + "/zone.npy"); os.makedirs(donnees, exist_ok=True)      # pour Globe.cpp
     with open(donnees + "/globe.bin", "wb") as f: [np.asarray(x, np.float32).tofile(f) for x in ([FILM, PAS, VITESSE, depart(ancien), planete.DEPART + .5 + float(d["t0"]) / 86400 + 1, *ancien["zone"], 180, 128], releves, fin)]
-    colonnes(g, d, ancien["zone"], donnees + "/colonnes.bin"); return ancien
-
-
-def emballe(nom, chemin):
-    """Les images d'un film, et leurs versions reduites, dans un seul fichier que le jeu lit tel quel (Visite.cpp) : 64 octets de texte, puis chaque taille, toutes les images a la suite. Les nuages en blocs BC7, quatre fois plus legers ; les vents, sans perte."""
-    import numpy as np
-    from PIL import Image
-    from nuage import charge_c
-    a = [Image.open(f"{RENDU}/{f}.png").convert("RGBA") for f in fichiers(nom)]; l, h = a[0].size; serre = nom.endswith("Nue"); n = int(math.log2(min(l, h))) - 1 if serre else 1; c = charge_c("affine")
-    with open(chemin + ".tmp", "wb") as f:
-        f.write(f"{l}|{h}|{len(a)}|{n}|{'bc7' if serre else 'bgra'}".encode().ljust(64))
-        for k in range(n):
-            for i, x in enumerate(a):
-                if k: a[i] = x = x.resize((l >> k, h >> k), Image.Resampling.BOX)
-                x = np.ascontiguousarray(np.asarray(x)); y = np.empty((l >> k) * (h >> k), np.uint8) if serre else x[..., [2, 1, 0, 3]]
-                if serre: c.bc7(l >> k, h >> k, x.ctypes, y.ctypes)
-                f.write(y.tobytes())
-    os.replace(chemin + ".tmp", chemin)
+    return ancien
 
 
 def fichiers(nom): return [f"T_Globe{nom}_{i:02}" for i in range(FILM * (3 if "Vent" in nom else 1))] if nom.endswith(("Nue", "Vent")) else ["T_Globe" + nom]

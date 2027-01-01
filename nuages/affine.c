@@ -51,6 +51,29 @@ void remonte(int m, const float *zone, long n, int fois, const float *vents, flo
 static const int POIDS[16] = {0, 4, 9, 13, 17, 21, 26, 30, 34, 38, 43, 47, 51, 55, 60, 64};
 static inline void pose(unsigned long long *b, int *ou, unsigned v, int n) { int k = *ou >> 6, d = *ou & 63; b[k] |= (unsigned long long)v << d; if (d + n > 64) b[k + 1] |= (unsigned long long)v >> (64 - d); *ou += n; }
 
+// Des pierres (sols.py), une au plus par case : la plus haute l'emporte. t : place en x et y, taille, sens, allongement, puis tirage (posee si moins de 1)
+void pierres(int n, int c, float pas, float mm, float rond, const float *t, float *haut, float *qui) {
+  int cc = c * c; float cote = (float)n / c;
+  for (int k = 0; k < cc; k++) if (t[5 * cc + k] < 1) {
+    float r = .5f * mm * (.55f + .6f * t[2 * cc + k]), a = 6.2832f * t[3 * cc + k], e = .65f + .35f * t[4 * cc + k], x = (k % c + t[k]) * cote, y = (k / c + t[cc + k]) * cote, ca = cosf(a) / (r / pas), sa = sinf(a) / (r / pas); int m = (int)(r / pas * 1.2f) + 1;
+    for (int j = (int)y - m; j <= (int)y + m; j++) for (int i = (int)x - m; i <= (int)x + m; i++) {
+      float u = i + .5f - x, v = j + .5f - y, d = 1 - powf(fabsf(u * ca + v * sa), 2.2f) - powf(fabsf((v * ca - u * sa) / e), 2.2f); if (d <= 0) continue;
+      long o = (long)((j + n) % n) * n + (i + n) % n; float z = r * e * .9f * powf(d, rond); if (z > haut[o]) { haut[o] = z; qui[o] = fmodf(t[5 * cc + k] * 977, 1); }
+    }
+  }
+}
+
+// Deux valeurs par point, chacune en blocs BC4 : huit paliers entre la plus petite et la plus grande
+void bc5(int l, int h, const unsigned char *image, unsigned char *sortie) {
+#pragma omp parallel for schedule(static)
+  for (int by = 0; by < h; by += 4) for (int bx = 0; bx < l; bx += 4) for (int c = 0; c < 2; c++) {
+    int p[16], bas = 255, haut = 0; for (int i = 0; i < 16; i++) { p[i] = image[2 * ((by + i / 4) * (long)l + bx + i % 4) + c]; if (p[i] < bas) bas = p[i]; if (p[i] > haut) haut = p[i]; }
+    unsigned char *o = sortie + ((by / 4) * (long)(l / 4) + bx / 4) * 16 + 8 * c; unsigned long long q = 0; int d = haut - bas; o[0] = haut; o[1] = bas;
+    if (d) for (int i = 0; i < 16; i++) { int k = ((haut - p[i]) * 14 + d) / (2 * d); q |= (unsigned long long)(k == 0 ? 0 : k == 7 ? 1 : k + 1) << (3 * i); }
+    for (int i = 0; i < 6; i++) o[2 + i] = q >> (8 * i);
+  }
+}
+
 void bc7(int l, int h, const unsigned char *image, unsigned char *sortie) {
 #pragma omp parallel for schedule(static)
   for (int by = 0; by < h; by += 4) for (int bx = 0; bx < l; bx += 4) {

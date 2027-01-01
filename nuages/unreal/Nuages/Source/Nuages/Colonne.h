@@ -48,20 +48,22 @@ inline FTemps Temps(const FColonne& C, double Z)
 	return { t, p / 100., Entre(C.Est, z, Z), Entre(C.Nord, z, Z) };
 }
 
-/** Les colonnes de toute la planete, heure par heure, ecrites par globe.py : 16 nombres, le plus petit et le pas de chacune des NOMBRES grandeurs, puis tout en entiers de 16 bits. */
+/** Les colonnes de toute la planete, heure par heure, ecrites par vie.py : 16 nombres, le plus petit et le pas de chacune des NOMBRES grandeurs, puis tout en entiers de 16 bits. */
 struct FColonnes
 {
-	std::vector<uint16_t> V; float Bas[NOMBRES] = {}, Pas[NOMBRES] = {}; int Images = 0, H = 0; double Heures = 3., Jour0 = 0., Soleil[3] = { 1., 0., 0. }, Zone[6] = {};      // H lignes, 2 H colonnes ; Heures entre deux images ; Jour0 : jour de l'annee a la longitude 0 ; Zone : le centre de la zone detaillee du film, et son est
+	std::vector<uint16_t> V; float Bas[NOMBRES] = {}, Pas[NOMBRES] = {}; int Images = 0, H = 0, Nombre = 0, Dernier = 0; double Heures = 3., Jour0 = 0., Soleil[3] = { 1., 0., 0. };      // H lignes, 2 H colonnes ; Heures entre deux images ; Nombre : celles deja calculees, jusqu'a Dernier, rangees a leur numero modulo Images ; Jour0 : jour de l'annee a la longitude 0
 	bool Charge(const uint8_t* O, size_t Taille)
 	{
 		float E[16]; const size_t D = sizeof(E) + sizeof(Bas) + sizeof(Pas); if (Taille < D) return false;
-		std::memcpy(E, O, sizeof(E)); std::memcpy(Bas, O + sizeof(E), sizeof(Bas)); std::memcpy(Pas, O + sizeof(E) + sizeof(Bas), sizeof(Pas)); Images = int(E[0]); Heures = E[1]; H = int(E[2]); Jour0 = E[4]; for (int i = 0; i < 3; ++i) Soleil[i] = E[5 + i]; for (int i = 0; i < 6; ++i) Zone[i] = E[8 + i];
-		if (int(E[3]) != NOMBRES || Images < 1 || H < 2 || Heures <= 0. || Taille != D + size_t(Images) * H * 2 * H * NOMBRES * 2) { Images = 0; return false; }
+		std::memcpy(E, O, sizeof(E)); std::memcpy(Bas, O + sizeof(E), sizeof(Bas)); std::memcpy(Pas, O + sizeof(E) + sizeof(Bas), sizeof(Pas)); Images = int(E[0]); Heures = E[1]; H = int(E[2]); Jour0 = E[4]; for (int i = 0; i < 3; ++i) Soleil[i] = E[5 + i]; Nombre = int(E[8]); Dernier = int(E[9]);
+		if (int(E[3]) != NOMBRES || Images < 1 || Nombre < 1 || Nombre > Images || H < 2 || Heures <= 0. || Taille != D + size_t(Images) * H * 2 * H * NOMBRES * 2) { Images = 0; return false; }
 		V.resize((Taille - D) / 2); std::memcpy(V.data(), O + D, Taille - D); return true;
 	}
+	double Fin() const { return Dernier * Heures; }
+	/** Avant la premiere image gardee ou apres la derniere, le temps de la plus proche. */
 	FColonne Lis(double x, double y, double z, double Heure) const
 	{
-		const int L = 2 * H; const double T = Heure / Heures, X = (std::atan2(y, x) / (2. * 3.14159265358979) + .5) * L - .5, Y = std::clamp((.5 - std::asin(std::clamp(z, -1., 1.)) / 3.14159265358979) * H - .5, 0., H - 1.);
+		const int L = 2 * H; const double T = std::clamp(Heure / Heures, double(Dernier - Nombre + 1), double(Dernier)), X = (std::atan2(y, x) / (2. * 3.14159265358979) + .5) * L - .5, Y = std::clamp((.5 - std::asin(std::clamp(z, -1., 1.)) / 3.14159265358979) * H - .5, 0., H - 1.);
 		const int xa = int(std::floor(X)), ya = std::min(int(Y), H - 2), i = int(std::floor(T)); const double t = T - i, fx = X - xa, fy = Y - ya; float R[NOMBRES] = {};
 		for (int c = 0; c < 8; ++c)
 		{

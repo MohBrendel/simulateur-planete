@@ -14,8 +14,9 @@ template<class T> struct TFutureV { std::shared_ptr<std::future<T>> f; T v; bool
 template<class F> auto AsyncV(EAsyncExecution, F f) { using T = decltype(f()); return TFutureV<T>{ std::make_shared<std::future<T>>(std::async(std::launch::async, f)), T() }; }
 struct UProceduralMeshComponent : USceneComponent
 {
-	static inline int nb = 0; FTransformV t{ FMatrixV({}, {}, {}, {}) }; TArrayV<FVector> P; UProceduralMeshComponent() { ++nb; } void SetCollisionEnabled(ECollisionEnabled::Type) {} void SetCastShadow(bool) {} void SetVisibility(bool) {} void SetRelativeTransform(FTransformV x) { t = x; }
-	void CreateMeshSection(int32 s, const TArrayV<FVector>& p, const TArrayV<int32>&, const TArrayV<FVector>& n, const TArrayV<FVector2D>& u, const TArrayV<FColorV>& c, const TArrayV<FProcMeshTangent>&, bool) { assert(p.Num() == n.Num() && p.Num() == u.Num() && p.Num() == c.Num()); if (!s) P = p; }
+	static inline int nb = 0; FTransformV t{ FMatrixV({}, {}, {}, {}) }; TArrayV<FVector> P; UProceduralMeshComponent() { ++nb; } void SetCollisionEnabled(ECollisionEnabled::Type) {} void SetCastShadow(bool) {} void SetVisibility(bool, bool = false) {} void SetRelativeTransform(FTransformV x) { t = x; }
+	using V2 = TArrayV<FVector2D>; 
+	void CreateMeshSection(int32 s, const TArrayV<FVector>& p, const TArrayV<int32>&, const TArrayV<FVector>& n, const V2& a, const V2& b, const V2& d, const V2& e, const TArrayV<FColorV>& c, const TArrayV<FProcMeshTangent>&, bool) { if (!c.Num()) { assert(!s && p.Num() == n.Num() && p.Num() == a.Num() && p.Num() == b.Num()); P = p; return; } assert(!s && p.Num() == n.Num() && p.Num() == c.Num()); for (const V2* u : { &a, &b, &d, &e }) assert(u->Num() == p.Num()); for (int32 i = 0; i < p.Num(); ++i) assert(a[i].X >= 0. && a[i].X < 7. && a[i].Y >= 0. && a[i].Y <= 1. && b[i].X >= 0. && b[i].X <= 1. && b[i].Y >= 0. && b[i].Y <= 1. && d[i].X >= 0. && d[i].X <= 1.); P = p; } void SetBoundsScale(float) {}
 	void SetMaterial(int32, UMaterialInterface*) {} void RegisterComponent() {} void DestroyComponent() { --nb; delete this; }
 };
 struct APlayerCameraManagerV { FVector ou; FVector GetCameraLocation() const { return ou; } }; static APlayerCameraManagerV Cam; struct UGameplayStaticsV { static APlayerCameraManagerV* GetPlayerCameraManager(void*, int) { return &Cam; } };
@@ -38,46 +39,83 @@ struct ADefaultPawnV : ADefaultPawn { FVector ou; void SetActorLocation(FVector 
 #undef private
 #include "../Nuages/Source/Nuages/Sol.cpp"
 FString NuagesDonnees() { return DOSSIER; }
+UTexture2DArray* NuagesDeroule(const TCHAR*, bool bCarreau) { assert(bCarreau); return new UTexture2DArray; }
 
 static void Planete_()      // 1000 m d'altitude partout au nord de l'equateur, 100 m de fond au sud
 {
-	FILE* f = fopen(DOSSIER "/sol.bin", "wb"); const int32 t[4] = { 8192, 4096, 2048, 1024 }; fwrite("SOL1", 1, 4, f); fwrite(t, 4, 4, f); const size_t N = 8192u * 4096u, n = N / 16; std::vector<int16_t> h(N, 2000); std::fill(h.begin() + N / 2, h.end(), int16_t(-200)); fwrite(h.data(), 2, N, f);
+	FILE* f = fopen(DOSSIER "/sol.bin", "wb"); const int32 t[4] = { 8192, 4096, 2048, 1024 }; fwrite("SOL2", 1, 4, f); fwrite(t, 4, 4, f); const size_t N = 8192u * 4096u, n = N / 16; std::vector<int16_t> h(N, 2000); std::fill(h.begin() + N / 2, h.end(), int16_t(-200)); fwrite(h.data(), 2, N, f);
 	std::vector<uint8_t> z(N, 0); for (int k = 0; k < 5; ++k) fwrite(z.data(), 1, N, f); std::vector<uint8_t> c(n, 15); fwrite(c.data(), 1, n, f); c.assign(n, 100); fwrite(c.data(), 1, n, f); c.assign(n, 5); fwrite(c.data(), 1, n, f); z.assign(N / 4 * 3, 128); fwrite(z.data(), 1, z.size(), f); std::vector<float> v(360 * 720 * 4, .5f); fwrite(v.data(), 4, v.size(), f); fclose(f);
 }
 
 int main()
 {
-	Planete_(); const Terrain& Sol = NuagesLeSol(); assert(Sol.C.L);
+	setvbuf(stdout, nullptr, _IONBF, 0); Planete_(); const Terrain& Sol = NuagesLeSol(); assert(Sol.C.L);
 	// Le repere : l'est est en X, le nord en -Y ; la pose des morceaux rend le meme point que le calcul direct
 	const D3 A = Unite(D3{ .6, .5, .4 }); const FAxes Ax(A); const D3 P = Unite(A + D3{ .001, .002, -.001 }) * (R + 800.); const FVector V = Monde(Ax, P); assert(Long(Planete(Ax, V) - P) < 1e-6 && std::fabs(Dot(Ax.Haut, Ax.Est)) < 1e-12 && Ax.Sud.z < 0.);
 	const D3 Ce = Unite(A + D3{ .0005, 0., 0. }) * R, D = P - Ce; const FVector W = Place(Ax, Ce).Applique(FVector(D.x, -D.y, D.z) * 100.); assert((W - V).Size() < 1e-3); const FTransform T = Place(Ax, Ce); assert(FVector::DotProduct(FVector::CrossProduct(T.M.L[0], T.M.L[1]), T.M.L[2]) > .999);      // rotation, pas un miroir
 	// Unreal voit de face un triangle dont (P1 - P2) ^ (P0 - P2) sort du sol
 	{ const auto M = Prepare({ 2, 9, 100, 300 }); int faux = 0; for (int32 i = 0; i < 64 * 64 * 6; i += 3) { const FVector a = M->P[M->T[i]], b = M->P[M->T[i + 1]], c = M->P[M->T[i + 2]]; faux += FVector::DotProduct(FVector::CrossProduct(b - c, a - c), M->N[M->T[i]]) <= 0.; } assert(!faux); }
 	// Le vol : on descend tout droit, on se pose, puis on court ; les morceaux suivent et ne s'accumulent pas
-	ANuagesVisiteur J; ANuagesTerrain S; S.BeginPlay(); J.Vole(0., FVector(0., 0., 0.), 0., 0., 1.);
+	ANuagesVisiteur J; ANuagesTerrain S; UMaterialInterface Matiere; S.MatiereSol = &Matiere; S.BeginPlay(); { auto* M = static_cast<UMaterialInstanceDynamic*>(static_cast<UMaterialInterface*>(S.MatiereSol)); assert(S.MatiereSol != &Matiere && M->images.count("Ton") && M->images.count("Pente")); } J.Vole(0., FVector(0., 0., 0.), 0., 0., 1.);
 	for (int i = 0; i < 2600; ++i)
 	{
 		if (!J.bPied) J.Vole(1 / 60., FVector(0., 0., -1.), 0., 0., 1.); else J.Marche(1 / 60., FVector(1., 0., 0.), .2, 0., true); Cam.ou = J.GetActorLocation(); if (i % 4 == 0) S.Tick(1 / 60.f); assert(Cam.ou.Size() < 1e10);
 		if (i > 2100) assert(J.bPied && J.Hauteur > -.5 && J.Hauteur < 4.);      // on tombe parfois d'un rocher
 	}
-	do { S.Tick(1 / 60.f); for (auto& c : S.Chantiers) c.Travail.Wait(); } while (!S.Chantiers.empty());      // le temps que tout arrive
+	do { S.Tick(1 / 60.f); for (auto& c : S.Chantiers) c.Travail.Wait(); for (auto& c : S.Tailles) c.Travail.Wait(); } while (!S.Chantiers.empty() || !S.Tailles.empty());      // le temps que tout arrive, et que les pieds retrouvent le sol, que l'erosion a change
+	assert(Sol.Fins.Nombre > 8); for (auto& p : S.Poses) assert(!p.second.bVisible || !p.second.bVieux);
+	{	// Deux carreaux voisins, calcules chacun de son cote, se rejoignent ; le meme calcul rend le meme sol ; les montagnes gardent leur altitude
+		double ecart = 0., moyenne = 0.; int n = 0, m = 0; for (int j = 0; j < 512; ++j) for (int i = 0; i < 511; ++i) for (int f = 0; f < 6; ++f) { const Carreau *a = Sol.Fins.Lit(f, i, j), *b = a ? Sol.Fins.Lit(f, i + 1, j) : nullptr; if (!b) continue; for (int v = 20; v < 600; v += 20) { float z, y, x, w, g, q; a->Lis(600., v, 1.f, z, x, w, g, q); b->Lis(0., v, 1.f, y, x, w, g, q); ecart += std::fabs(z - y); ++n; } }
+		for (int j = 0; j < 512; ++j) for (int i = 0; i < 512; ++i) for (int f = 0; f < 6; ++f) if (const Carreau* a = Sol.Fins.Lit(f, i, j)) for (int v = 10; v < 600; v += 20) for (int u = 10; u < 600; u += 20) { float z, x, w, g, q; a->Lis(u, v, 30.f, z, x, w, g, q); moyenne += z - Sol.C.Lis(Direction(f, -Pi / 4. + (i + u / 600.) * Carreau::COTE_M / R, -Pi / 4. + (j + v / 600.) * Carreau::COTE_M / R)).h; ++m; }
+		printf("erosion : %.1f m entre voisins sur %d points, %.0f m de difference avec la carte en moyenne\n", ecart / n, n, moyenne / m); assert(n > 100 && ecart / n < 8. && std::fabs(moyenne / m) < 60.);
+		const auto& q = Sol.Fins.Garde[0]; int f = 0, i = 0, j = 0; for (f = 0; f < 6; ++f) { bool ok = false; for (j = 0; j < 512 && !ok; ++j) for (i = 0; i < 512 && !ok; ++i) ok = Sol.Fins.Lit(f, i, j) == q.get(); if (ok) break; } assert(f < 6 && Taille_(Sol.C, f, i - 1, j - 1)->h[0] == q->h[0]);
+	}
+	for (int i = 0; i < 90; ++i) J.Marche(1 / 60., FVector(0., 0., 0.), 0., 0., false); Cam.ou = J.GetActorLocation();
 	int vus = 0, fond = 0; double sol = 0., mieux = 1e30; for (auto& p : S.Poses) if (p.second.bVisible) { ++vus; fond = std::max(fond, p.first.n); const auto* C = p.second.Maille; if (p.first.n > 15) for (int32 k = 0; k < 65 * 65; ++k) { const FVector q = C->t.Applique(C->P[k]); const double d = std::hypot(q.X - Cam.ou.X, q.Y - Cam.ou.Y); if (d < mieux) { mieux = d; sol = q.Z; } } }
-	printf("au sol : %d morceaux montres, etage %d ; pied a %.2f m du sol\n", vus, fond, (Cam.ou.Z - sol) / 100. - OEIL); fflush(stdout); assert(vus > 150 && vus < 1500 && fond == FIN && std::fabs((Cam.ou.Z - sol) / 100. - OEIL) < .5);
+	printf("au sol : %d morceaux montres, etage %d ; pied a %.2f m du sol\n", vus, fond, (Cam.ou.Z - sol) / 100. - OEIL); assert(vus > 150 && vus < 1500 && fond == FIN && std::fabs((Cam.ou.Z - sol) / 100. - OEIL) < .5);
 	const int32 avant = UProceduralMeshComponent::nb;
 	// A pied : 1,4 m/s a plat ; on saute et on retombe ; on arrive au lieu choisi, et l'ecran de chargement attend le sol
 	{
 		ANuagesVisiteur M; NuagesArrivee() = { true, 0.f, 0.f }; M.BeginPlay(); assert(M.bPied && M.bAttend && Long(Unite(M.Ou) - NuagesAncre()) * R < .01 && M.Site == 0.); const D3 O = M.Ou; for (int i = 0; i < 660; ++i) M.Marche(1 / 60., FVector(1., 0., 0.), 0., 0., false);
-		const double fait = Long(M.Ou - O); printf("a pied : %.1f m en 11 s\n", fait); assert(fait > 11. && fait < 16.5); const double Z = M.Pieds; double haut = 0.; for (int i = 0; i < 120; ++i) { M.Marche(1 / 60., FVector(0., 0., i == 0), 0., 0., false); haut = std::max(haut, M.Pieds - Z); } assert(haut > .35 && haut < .6 && !M.bAir);
-		ANuagesTerrain Q; Q.BeginPlay(); Cam.ou = M.GetActorLocation(); Q.Tick(.02f); assert(NuagesArrivee().Sol < 1.f); for (int i = 0; i < 4000 && NuagesArrivee().Sol < 1.f; ++i) { for (auto& c : Q.Chantiers) c.Travail.Wait(); Q.Tick(.02f); } printf("arrivee : %zu morceaux\n", Q.Poses.size()); assert(NuagesArrivee().Sol == 1.f); Q.EndPlay(EEndPlayReason::Quit);
+		const double fait = Long(M.Ou - O); printf("a pied : %.1f m en 11 s\n", fait); assert(fait > 11. && fait < 16.5); for (int i = 0; i < 60; ++i) M.Marche(1 / 60., FVector(0., 0., 0.), 0., 0., false); const double Z = M.Pieds; double haut = 0.; for (int i = 0; i < 120; ++i) { M.Marche(1 / 60., FVector(0., 0., i == 0), 0., 0., false); haut = std::max(haut, M.Pieds - Z); } printf("saut : %.2f m, en l'air %d\n", haut, M.bAir); assert(haut > .35 && haut < .6 && !M.bAir);
+		ANuagesTerrain Q; Q.BeginPlay(); Cam.ou = M.GetActorLocation(); Q.Tick(.02f); assert(NuagesArrivee().Sol < 1.f); for (int i = 0; i < 4000 && NuagesArrivee().Sol < 1.f; ++i) { for (auto& c : Q.Chantiers) c.Travail.Wait(); for (auto& c : Q.Tailles) c.Travail.Wait(); Q.Tick(.02f); } printf("arrivee : %zu morceaux\n", Q.Poses.size()); assert(NuagesArrivee().Sol == 1.f); Q.EndPlay(EEndPlayReason::Quit);
+	}
+	// La mer : toute une planete d'eau sous un vent regulier donne la mer formee de Pierson et Moskowitz ; un vent plus fort, plus de vagues ; une cote au vent, presque rien
+	{
+		const Carte& C = NuagesLeSol().C; const D3 n = Unite(D3{ .5, .5, -.6 }); auto Air = [](double v) { return [v](D3, double, float* w) { w[0] = float(v); w[1] = 0.f; }; };
+		double Avant = 0.; for (double v : { 5., 10., 20. }) { Mer M; M.Avance(C, n, n, .02, Air(v)); printf("vent de %.0f m/s : vagues de %.2f m, %.1f s\n", v, M.Hauteur(), M.Periode(0)); assert(M.Hauteur() > 1.8 * Avant && M.Hauteur() < .27 * v * v / 9.81 && M.Periode(0) < 8.2 * v / 9.81); Avant = M.Hauteur(); }
+		{ const D3 b = Unite(D3{ .7, .7, -30000. / R }); Mer M; double h[2]; for (const int i : { 0, 1 }) { M = Mer(); M.Avance(C, b, b, .02, [i](D3, double, float* w) { w[0] = 0.f; w[1] = i ? 15.f : -15.f; }); h[i] = M.Hauteur(); } printf("a 30 km d'une cote, 15 m/s : %.2f m si le vent vient de terre, %.2f m s'il vient du large\n", h[0], h[1]); assert(h[0] < .45 * h[1] && h[0] > .5); }
+		// Le vent se leve : rien sous 1,9 m/s, puis des vagues qui s'allongent ; il tourne : l'ancienne mer devient une houle qui s'use ; les vagues courtes naissent les premieres et meurent les premieres
+		{
+			auto Depuis = [](double v, double h, double avant) { return [=](D3, double a, float* w) { w[0] = a < h ? float(v) : 0.f; w[1] = a < h ? 0.f : float(avant); }; }; double av = 0., la = 0.; { Mer M; M.Avance(C, n, n, .02, Air(1.8)); assert(M.Hauteur() == 0. && M.Mouton == 0.f); }
+			for (const double h : { .5, 3., 12. }) { Mer M; M.Avance(C, n, n, .02, Depuis(10., h, 0.)); printf("10 m/s depuis %.1f h : %.2f m, %.1f s\n", h, M.Hauteur(), M.Periode(0)); assert(M.Hauteur() > 1.2 * av && M.Periode(0) > la); av = M.Hauteur(); la = M.Periode(0); } assert(av > 1.4 && av < 2.3);
+			av = 99.; for (const double h : { 1., 12., 36. }) { Mer M; M.Avance(C, n, n, .02, Depuis(0., h, 14.)); printf("le vent est tombe depuis %.0f h : vagues %.2f m, houle %.2f m, %.1f s\n", h, M.Force(M.M0[0], 0.), M.Force(M.M0[1], 0.), M.Periode(1)); assert(M.M0[0] == 0. && M.Force(M.M0[1], 0.) < av && M.Force(M.M0[1], 0.) > 1.); av = M.Force(M.M0[1], 0.); }
+			{ Mer M; M.Avance(C, n, n, .02, Depuis(12., 6., 14.)); int ho = 0; for (int i : M.Sorte) ho += i; printf("le vent a tourne depuis 6 h : vagues %.2f m, houle %.2f m, %d trains de houle\n", M.Force(M.M0[0], 0.), M.Force(M.M0[1], 0.), ho); assert(ho >= 3 && ho <= 9 && M.M0[0] > .05 && M.M0[1] > .05); double v = 0.; for (const auto& t : M.Train) v += t[2] * t[2]; assert(std::fabs(v / (M.M0[0] + M.M0[1]) - 1.) < .25); }
+			Mer M; for (float& x : M.Courte) x = 1e-6f; M.Clapote(8., 600.); assert(M.Courte[11] > .002f && M.Courte[0] < 1e-4f); M.Clapote(8., 1e7); double v = 0.; for (float x : M.Courte) v += x; printf("pentes du clapot a 8 m/s : %.4f (Cox et Munk, quatre cinquiemes : %.4f)\n", v, .8 * (.003 + .00512 * 8.)); assert(std::fabs(v / (.8 * (.003 + .00512 * 8.)) - 1.) < .2); const float g = M.Courte[0], p = M.Courte[11]; M.Clapote(0., 300.); assert(M.Courte[11] / p < .5f && M.Courte[0] / g > .8f); M.Clapote(0., 0.); assert(M.Courte[0] > 0.f);
+			const float Rafale[2] = { 0.f, 15.f }; M = Mer(); M.Avance(C, n, n, .02, Air(5.), Rafale); assert(M.Vent[1] == 15.f && M.Mouton > .001f && M.Mouton < .02f);
+		}
+		Mer& M = NuagesLaMer(); M = Mer(); M.Avance(C, n, n, .02, Air(12.)); const double Plein = M.Hauteur(); for (int i = 0; i < 1500; ++i) M.Avance(C, n, n, .02, Air(0.)); printf("le vent tombe : %.2f m, puis %.2f m apres 30 s\n", Plein, M.Hauteur()); assert(M.Hauteur() < .3 * Plein);
+		{ FILE* f = fopen(DOSSIER "/courants.bin", "wb"); std::vector<float> v(37, 1.f); v[0] = 3.f; std::fill(v.begin() + 19, v.end(), -.5f); fwrite(v.data(), 4, v.size(), f); fclose(f); Courants E; float r[2]; assert(E.Charge(DOSSIER "/courants.bin")); for (const D3 q : { n, D3{ -1., 1e-9, 0. }, D3{ 0., 0., 1. }, D3{ 0., 0., -1. } }) { E.Lis(q, r); assert(std::fabs(r[0] - 1.f) < 1e-5 && std::fabs(r[1] + .5f) < 1e-5); } assert(!E.Charge(DOSSIER "/rien") && (E.Lis(n, r), r[0] == 0.f)); }
+		// Un train garde sa phase quand l'origine du monde change, et la somme a l'ecart-type annonce
+		M = Mer(); M.Avance(C, n, n, .02, Air(12.)); auto Haut = [&](D3 p, D3 a) { NuagesMer::float4 T[12]; memcpy(T, M.Train, sizeof(T)); const FVector x = Monde(FAxes(a), p * R) / 100.; return double(NuagesMer::Houle(T, float(x.X), float(x.Y), 1000.f, 0.f, 0.f, 0.f).x); };
+		const D3 b = Unite(n + FAxes(n).Sud * (400. / R)); const double h0 = Haut(b, n); M.Avance(C, n, b, 0., Air(12.)); assert(std::fabs(Haut(b, b) - h0) < .05);
+		NuagesMer::float4 T[12]; memcpy(T, M.Train, sizeof(T)); double s = 0., s2 = 0., pres = 0.; for (int i = 0; i < 40000; ++i) { const float x = 7.3f * float(i), y = 3.1f * float(i % 977); const double h = NuagesMer::Houle(T, x, y, 1000.f, 0.f, 0.f, 0.f).x; s += h; s2 += h * h; pres = std::max(pres, std::fabs(double(NuagesMer::Houle(T, x, y, 1.f, 0.f, 0.f, 0.f).x))); }
+		s /= 40000.; s2 = std::sqrt(s2 / 40000. - s * s); printf("houle : moyenne %.3f m, ecart-type %.3f pour %.3f voulu ; par 1 m de fond, %.2f m au plus\n", s, s2, std::sqrt(M.M0[0] + M.M0[1]), pres); assert(std::fabs(s) < .05 && std::fabs(s2 / std::sqrt(M.M0[0] + M.M0[1]) - 1.) < .1 && pres < 1.);
+		// La pente rendue est bien celle de la hauteur, le fond qui remonte compris
+		for (const float d : { 1.3f, 9.f, 200.f }) for (int i = 0; i < 50; ++i) { const float x = 11.f * float(i), e = .02f; auto H = [&](float u) { return NuagesMer::Houle(T, x + u, 5.f, d + .03f * u, .03f, 0.f, 0.f); }; const double vu = (H(e).x - H(-e).x) / (2. * e); assert(std::fabs(vu - H(0.f).y) < .05 + .25 * std::fabs(vu)); }
+		const auto K = Prepare({ 5, 6, 30, 30 }); assert(K->Te.Num() > 0 && K->Ue.Num() == K->Pe.Num() && K->Ve.Num() == K->Pe.Num() && K->Ue[0].X > 50. && K->Ue[0].Y == 0.);
+		// Le nageur monte et descend avec l'eau, et le courant l'emporte ; a terre, rien ne bouge
+		ANuagesVisiteur N; N.Ou = n * (R + .3); N.Cap = { 0., 0., 1. }; N.SePose(); NuagesAncre() = n; M.Courant[0] = 1.f; M.Vent[0] = M.Vent[1] = 0.f; const D3 O = N.Ou; double haut = 0., bas = 0.; for (int i = 0; i < 900; ++i) { for (int j = 0; j < 12; ++j) M.Train[j][3] += .01f; N.Marche(1 / 60., FVector(0., 0., 0.), 0., 0., false); haut = std::max(haut, N.Onde); bas = std::min(bas, N.Onde); }
+		printf("a la nage : de %.2f a %.2f m, emporte de %.1f m en 15 s\n", bas, haut, Dot(N.Ou - O, FAxes(n).Est)); assert(haut > .2 && bas < -.2 && std::fabs(Dot(N.Ou - O, FAxes(n).Est) - 15.) < .5 && std::fabs(N.Pieds + 1.5) < .01); M = Mer();
 	}
 	// Les pierres : sur une face, le monde retrouve la meme, on ne traverse pas les grosses et on monte sur les petites
 	{
 		int n = 0, arret = 0, monte = 0; for (int i = 0; i < 400000 && (arret < 4 || monte < 4); ++i) { const int e = 21 + i % 4; Pierre r, r2; const Cle c{ 4, e, (1 << (e - 1)) + i * 7, (1 << (e - 1)) + i * 3 }; if (!Tombe(Sol, c, r)) continue; ++n; assert(Tombe(Sol, c, r2) && r.D == r2.D && r.D <= 2.f * JOINT[r.sol.roche]);
 			const float dessus = Pied(Sol, r.n) - r.sol.h; assert(dessus > .8f * r.haut); ANuagesVisiteur M; const FAxes B(r.n); M.Ou = Unite(r.n - B.Est * (3. / R)) * (R + Sol.Altitude(r.n) + OEIL + .3); M.Cap = B.Est; M.bPied = true; M.SePose(); M.Pieds = Pied(Sol, Unite(M.Ou)); double pres = 9.; for (int k = 0; k < 300; ++k) { M.Marche(1 / 60., FVector(1., 0., 0.), 0., 0., false); pres = std::min(pres, Long(Unite(M.Ou) - r.n) * R); assert(!std::isnan(M.Ou.x)); }
 			if (dessus > .8f && pres > .2) ++arret; else if (dessus < .3f && pres < .2) ++monte; }
-		printf("pierres : %d essayees, %d arretent, %d s'enjambent\n", n, arret, monte); fflush(stdout); assert(arret > 3 && monte > 3);
+		printf("pierres : %d essayees, %d arretent, %d s'enjambent\n", n, arret, monte); assert(arret > 3 && monte > 3);
 	}
-	UProceduralMeshComponent::nb = avant; J.Ou = Unite(J.Ou) * (R + 3e6); J.Vole(0., FVector(0., 0., 0.), 0., 0., 1.); Cam.ou = J.GetActorLocation(); for (int i = 0; i < 700; ++i) { S.Tick(1 / 60.f); for (auto& c : S.Chantiers) c.Travail.Wait(); }
+	UProceduralMeshComponent::nb = avant; J.Ou = Unite(J.Ou) * (R + 3e6); J.Vole(0., FVector(0., 0., 0.), 0., 0., 1.); Cam.ou = J.GetActorLocation(); for (int i = 0; i < 700; ++i) { S.Tick(1 / 60.f); for (auto& c : S.Chantiers) c.Travail.Wait(); for (auto& c : S.Tailles) c.Travail.Wait(); }
 	printf("en memoire : %d au sol, %d apres etre remonte\n", avant, UProceduralMeshComponent::nb); assert(avant < 2500 && UProceduralMeshComponent::nb < 300);      // ce qui ne sert plus est rendu
 	const double T0 = J.Site; J.Vole(1 / 60., FVector(), 90., 200., 1.); assert(J.Site == 89. && T0 < 89.); S.EndPlay(EEndPlayReason::Quit); remove(DOSSIER "/sol.bin"); puts("Tout est bon.");
 }

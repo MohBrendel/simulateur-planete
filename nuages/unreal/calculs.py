@@ -17,7 +17,7 @@ def range_(ou):
     """ou/ devient un petit depot : les scripts, les programmes, et calcul/calcul a la place de python3. Ce que le jeu y a deja genere (out/) reste."""
     def lance(quoi, *commande, **env):
         if subprocess.run(commande, cwd=ou, env={**os.environ, **env}).returncode: sys.exit(f"Echec : {quoi}. Envoie-moi les lignes ci-dessus.")
-    sources = [f for m in ("carte_terre.py", "sol.py", "compile.sh", "*.hpp", *(p + ".cpp" for p in PROGRAMMES), "nuages/*.py", "nuages/*.c", "nuages/*.h", "nuages/unreal/genere.py", "nuages/unreal/globe.py", "nuages/unreal/visite.py") for f in glob.glob(m, root_dir=RACINE)]
+    sources = [f for m in ("carte_terre.py", "sol.py", "compile.sh", "*.hpp", *(p + ".cpp" for p in PROGRAMMES), "nuages/*.py", "nuages/*.c", "nuages/*.h", "nuages/unreal/genere.py", "nuages/unreal/globe.py", "nuages/unreal/visite.py", "nuages/unreal/vie.py") for f in glob.glob(m, root_dir=RACINE)]
     for f in sources: os.makedirs(os.path.dirname(f"{ou}/{f}") or ou, exist_ok=True); shutil.copyfile(f"{RACINE}/{f}", f"{ou}/{f}")
     # Pour tout processeur d'apres 2013 (AVX2), et pas seulement celui qui compile
     lance("compilation des programmes", "bash", "compile.sh", *PROGRAMMES, MARCH="x86-64-v3"); lance("compilation de la meteo", sys.executable, "-c", METEO, MARCH="x86-64-v3")

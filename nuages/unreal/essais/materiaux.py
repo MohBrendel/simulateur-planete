@@ -35,10 +35,10 @@ def compile_(o):
     def lit(f):      # chaque fichier une fois, comme #pragma once
         if f in lus: return ""
         lus.append(f); t = open(f"{ICI}/Nuages/Shaders/{f}", encoding="utf-8").read().replace("#pragma once", ""); return re.sub(r'#include "/Plugin/Nuages/(\w+\.ush)"', lambda m: lit(m[1]), t)
-    source = "".join(lit(os.path.basename(f)) for f in o.r.get("include_file_paths", [])); types, args, appels = {"Scalar": "float", "Vector": "float3", "WorldPosition": "float3", "CameraPosition": "float3", "SceneDepth": "float", "PixelDepth": "float", "VertexColor": "float4", "TextureCoordinate": "float2", "VertexNormal": "float3", "PixelNormal": "float3"}, [], []
+    source = "".join(lit(os.path.basename(f)) for f in o.r.get("include_file_paths", [])); types, args, appels = {"Scalar": "float", "Vector": "float3", "WorldPosition": "float3", "CameraPosition": "float3", "SceneDepth": "float", "PixelDepth": "float", "VertexColor": "float4", "TextureCoordinate": "float2", "VertexNormalWS": "float3", "PixelNormal": "float3"}, [], []
     for k, e in o.e.items():
         if "Texture" in e.classe and "Coordinate" not in e.classe:
-            t = "Texture3D" if k in ("Im", "Gl", "Br", "Fi") else "Texture2DArray" if "Globe.ush" in str(o.r.get("include_file_paths")) and k in ("Nue", "Vent", "ZNue", "ZVent") else "Texture2D"; args += [f"{t} {k}", f"SamplerState {k}Sampler"]; appels.append(f"{t} g{k}; SamplerState g{k}S;"); continue
+            t = "Texture3D" if k in ("Im", "Gl", "Br", "Fi") else "Texture2DArray" if any(f in str(o.r.get("include_file_paths")) for f in ("Globe.ush", "Terrain.ush")) and k in ("Nue", "Vent", "ZNue", "ZVent", "Ton", "Pente") else "Texture2D"; args += [f"{t} {k}", f"SamplerState {k}Sampler"]; appels.append(f"{t} g{k}; SamplerState g{k}S;"); continue
         args.append(f"{rendu(e) if e.classe.endswith('Custom') else next(v for c, v in types.items() if c in e.classe)} {k}"); appels.append(f"{args[-1].split()[0]} g{k};")
     rend = rendu(o); donne = ", ".join(x for k, e in o.e.items() for x in ([f"g{k}", f"g{k}S"] if f"SamplerState {k}Sampler" in args else [f"g{k}"]))
     macros = "".join(f"#define Texture{d}SampleLevel(T, S, u, l) T.SampleLevel(S, u, l)\n#define Texture{d}Sample(T, S, u) T.SampleLevel(S, u, 0)\n" for d in ("2D", "3D", "2DArray")) + "#define ddx(x) ((x)*1e-3)\n#define ddy(x) ((x)*1e-3)\n"

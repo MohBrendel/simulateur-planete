@@ -66,6 +66,8 @@ struct FGlobeMeteo
 };
 
 FString NuagesDate(int32 Jour);
+/** Un cap, en degres depuis le nord, dit en toutes lettres. */
+const TCHAR* NuagesCap(double Degres);
 
 /** Le coin en haut a droite : images par seconde, heure, date, temperature, vent, pression. Texte : relu a chaque image. */
 FString NuagesReleve(float Fps, const FGlobeReleve& R);
@@ -536,6 +538,7 @@ public:
 private:
 	struct FVol;                                        // ou l'on est, et l'air qu'il y fait
 	TSharedPtr<FVol> Vol;
+	void Meteo(float Duree);
 
 	UPROPERTY(Transient)
 	TObjectPtr<UMaterialInstanceDynamic> VueFilm;

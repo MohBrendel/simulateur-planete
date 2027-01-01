@@ -69,7 +69,7 @@ def pose(de, vers):
     """Les donnees du jeu. La planete ne part avec lui que si sa visite est prete ; sinon il garde la sienne, ou en genere une."""
     lit = lambda f: open(f"{de}/Generation/{f}.txt").read() if os.path.exists(f"{de}/Generation/{f}.txt") else ""; prete = lit("planete") and lit("planete") == lit("visite")
     print("Ta planete part avec le jeu." if prete else "La visite de ta planete n'est pas preparee : elle ne part pas avec le jeu, qui peut en generer une autre."); os.makedirs(vers + "/Generation", exist_ok=True)
-    shutil.copytree(de, vers, dirs_exist_ok=True, ignore=None if prete else shutil.ignore_patterns("Generation", "sol.bin", "globe.bin", "colonnes.bin", "*.film"))
+    shutil.copytree(de, vers, dirs_exist_ok=True, ignore=None if prete else shutil.ignore_patterns("Generation", "sol.bin", "globe.bin", "colonnes.bin", "courants.bin", "vie.npz*", "besoin.txt", "*Nue.film", "*Vent.film"))
 
 
 def jeu(projet, ue):
@@ -102,7 +102,7 @@ def main():
     if not cibles: sys.exit("Ce projet n'a pas de code C++ : dans Unreal, Tools > New C++ Class, puis relance.")
 
     change(projet, lambda a: inscrit(a, ICI), "Plugin inscrit"); change(os.path.join(os.path.dirname(projet), "Config/DefaultEngine.ini"), sm5, "Niveau graphique SM5")
-    print("\n== Scenes (la carte graphique forme les nuages d'avance : quelques minutes, une seule fois)", flush=True); import bruitages, exporte; bruitages.sons(); exporte.exporte_tout()
+    print("\n== Scenes (la carte graphique forme les nuages d'avance : quelques minutes, une seule fois)", flush=True); import bruitages, exporte, sols; bruitages.sons(); sols.cree(); exporte.exporte_tout()
     lance("Compilation du plugin (quelques minutes la premiere fois)", f"{ue}/Engine/Build/BatchFiles/Linux/Build.sh", os.path.basename(cibles[0])[:-len(".Target.cs")], "Linux", "Development", f"-project={projet}", "-waitmutex")
     import genere; genere.accueil(); cartes = [os.path.join(os.path.dirname(projet), f"Content/Nuages/{c}.umap") for c in ("Ciel", "Visite", "Generation")]; carte = cartes[0]
     # Les cartes sont refaites quand leurs scripts ont change ; l'ancienne carte Ciel est gardee dans Saved
