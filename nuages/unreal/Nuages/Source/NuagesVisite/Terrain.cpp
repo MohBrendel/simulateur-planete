@@ -20,11 +20,14 @@ IMPLEMENT_MODULE(FDefaultModuleImpl, NuagesVisite)
 using namespace NuagesSol;
 NUAGES_API const NuagesSol::Terrain& NuagesLeSol();
 NUAGES_API NuagesSol::D3& NuagesAncre();
+NUAGES_API NuagesSol::Arrivee& NuagesArrivee();
 NUAGES_API bool NuagesPause(APlayerController* C, bool bBascule);
+NUAGES_API void NuagesAttend(APlayerController* C, bool bOuvre);
 
 namespace
 {
 	constexpr double OEIL = 1.75, DEGRES = 3.14159265358979 / 180.;
+	constexpr double PAS = 1.4, COURSE = 5., MARCHE = .5, SAUT = 3.;      // m/s, m/s, hauteur (m) que l'on enjambe, m/s vers le haut
 	constexpr int32 ENSEMBLE = 24;      // morceaux calcules a la fois
 	constexpr int64 GARDE = 300;        // images pendant lesquelles un morceau inutile reste en memoire
 
@@ -54,6 +57,7 @@ ANuagesTerrain::ANuagesTerrain() { PrimaryActorTick.bCanEverTick = true; Primary
 void ANuagesTerrain::BeginPlay()
 {
 	Super::BeginPlay(); Ancre = NuagesAncre();
+	if (!NuagesLeSol().C.L) NuagesArrivee().Sol = 1.f;
 	if (!NuagesLeSol().C.L && GEngine) GEngine->AddOnScreenDebugMessage(70, 60.f, FColor::Red, TEXT("Sol introuvable : à l'accueil, prépare la visite"));
 }
 
@@ -72,13 +76,14 @@ void ANuagesTerrain::Tick(float Duree)
 {
 	Super::Tick(Duree); const Terrain& Sol = NuagesLeSol(); APlayerCameraManager* Camera = UGameplayStatics::GetPlayerCameraManager(this, 0); if (!Sol.C.L || !Camera) return; ++Image;
 	const D3 A = NuagesAncre(); const FAxes Axes(A); if (Long(A - Ancre) > 0.) { Ancre = A; for (auto& P : Poses) P.second.Maille->SetRelativeTransform(Place(Axes, P.second.Centre)); }
-	// Ce qui est pret : pas plus de 2 ms par image, pour que le vol reste fluide
-	const double Fin = FPlatformTime::Seconds() + .002;
+	// Ce qui est pret : pas plus de 2 ms par image, pour que le vol reste fluide, et 30 derriere l'ecran de chargement
+	const bool bCharge = NuagesArrivee().Sol < 1.f; const double Fin = FPlatformTime::Seconds() + (bCharge ? .03 : .002);
 	for (size_t I = 0; I < Chantiers.size() && FPlatformTime::Seconds() < Fin;) if (Chantiers[I].Travail.IsReady()) { Pose(Chantiers[I].Cle, *Chantiers[I].Travail.Get()); if (I + 1 < Chantiers.size()) Chantiers[I] = MoveTemp(Chantiers.back()); Chantiers.pop_back(); } else ++I;
 	const D3 Oeil = Planete(Axes, Camera->GetCameraLocation()); std::vector<std::pair<double, Cle>> Voulus;
 	auto Pret = [this](Cle K) -> const FPose* { const auto P = Poses.find(K); if (P == Poses.end()) return nullptr; P->second.Lu = Image; return &P->second; };
 	auto Demande = [&](Cle K, double D) { Voulus.push_back({ K.n * 1e9 + D, K }); };
 	for (int32 F = 0; F < 6; ++F) { const Cle K{ F, 0, 0, 0 }; if (Pret(K)) Parcourt(K, Oeil, Finesse, Pret, [this](Cle M) { Poses[M].Vu = Image; }, Demande); else Demande(K, 0.); }
+	if (bCharge) NuagesArrivee().Sol = Voulus.empty() && Chantiers.empty() ? 1.f : FMath::Min(float(Poses.size()) / 1400.f, .99f);      // environ 1400 morceaux pour voir jusqu'a l'horizon
 	std::sort(Voulus.begin(), Voulus.end());      // les grands d'abord, puis les plus proches
 	for (const auto& V : Voulus)
 	{
@@ -98,33 +103,83 @@ ANuagesJeuVisite::ANuagesJeuVisite() { DefaultPawnClass = ANuagesVisiteur::Stati
 
 ANuagesVisiteur::ANuagesVisiteur() { PrimaryActorTick.bCanEverTick = true; bAddDefaultMovementBindings = false; Ou = Unite(D3{ -.462, -.745, .482 }) * (R + 9e6); }
 
-void ANuagesVisiteur::Vole(double Duree, FVector Ordre, double Tourne, double Leve, double Fois)
+/** De la planete, l'est est a droite du nord : on tourne a droite en allant de Cap vers Croix(Cap, Haut). */
+void ANuagesVisiteur::Regarde(double Tourne, double Leve)
 {
-	const Terrain& Sol = NuagesLeSol(); D3 Haut = Unite(Ou); auto Couche = [&] { Cap = Cap - Haut * Dot(Cap, Haut); if (Long(Cap) < 1e-3) Cap = Croix(Haut, std::fabs(Haut.z) < .9 ? D3{ 0., 0., 1. } : D3{ 1., 0., 0. }); Cap = Unite(Cap); };
-	auto Plancher = [&](D3 N) { if (!Sol.C.L) return OEIL; const Point P = Sol.Lis(N, .6f); return std::max(P.h, P.eau) + OEIL; };
-	// De la planete, l'est est a droite du nord : on tourne a droite en allant de Cap vers Croix(Cap, Haut)
-	Couche(); Cap = Cap * std::cos(Tourne * DEGRES) + Croix(Cap, Haut) * std::sin(Tourne * DEGRES); Site = std::min(std::max(Site + Leve, -89.), 89.);
-	const D3 Regard = Cap * std::cos(Site * DEGRES) + Haut * std::sin(Site * DEGRES), Droite = Croix(Cap, Haut); double Bas = Plancher(Haut); const double H0 = Long(Ou) - R - Bas; const bool bSol = H0 < .05 && Ordre.Z <= 0.;
-	const D3 Voulu = ((bSol ? Cap : Regard) * Ordre.X + Droite * Ordre.Y + Haut * Ordre.Z) * (std::max(H0, bSol ? 1.5 : 3.) * Fois);      // en une seconde, on parcourt sa hauteur ; au sol, on marche
-	Elan = Elan + (Voulu - Elan) * (1. - std::exp(-6. * Duree)); Ou = Ou + Elan * Duree; Haut = Unite(Ou); Bas = Plancher(Haut);
-	const double Z = Long(Ou) - R; Ou = Haut * (R + (bSol ? Bas : std::min(std::max(Z, Bas), 3e7))); Hauteur = Long(Ou) - R - Bas; Couche();      // au sol, on suit le terrain, en descente aussi
-	if (Long(Haut - NuagesAncre()) * R > 20000. + .3 * Hauteur) NuagesAncre() = Haut;
+	const D3 Haut = Unite(Ou); Cap = Cap - Haut * Dot(Cap, Haut); if (Long(Cap) < 1e-3) Cap = Croix(Haut, std::fabs(Haut.z) < .9 ? D3{ 0., 0., 1. } : D3{ 1., 0., 0. });
+	Cap = Unite(Cap); Cap = Cap * std::cos(Tourne * DEGRES) + Croix(Cap, Haut) * std::sin(Tourne * DEGRES); Site = std::min(std::max(Site + Leve, -89.), 89.);
+}
+
+void ANuagesVisiteur::Place()
+{
+	const D3 Haut = Unite(Ou); if (Long(Haut - NuagesAncre()) * R > 20000. + .3 * Hauteur) NuagesAncre() = Haut;
 	const FAxes A(NuagesAncre()); auto Axe = [&A](D3 D) { return FVector(Dot(D, A.Est), Dot(D, A.Sud), Dot(D, A.Haut)); };
 	SetActorLocation(Monde(A, Ou)); Vers = FRotationMatrix::MakeFromXZ(Axe(Cap * std::cos(Site * DEGRES) + Haut * std::sin(Site * DEGRES)), Axe(Haut)).Rotator();
+}
+
+void ANuagesVisiteur::Vole(double Duree, FVector Ordre, double Tourne, double Leve, double Fois)
+{
+	const Terrain& Sol = NuagesLeSol(); auto Plancher = [&](D3 N) { if (!Sol.C.L) return OEIL; const Point P = Sol.Lis(N, .15f); return std::max(P.h, P.eau) + OEIL; };
+	Regarde(Tourne, Leve); D3 Haut = Unite(Ou); const D3 Regard = Cap * std::cos(Site * DEGRES) + Haut * std::sin(Site * DEGRES), Droite = Croix(Cap, Haut);
+	const D3 Voulu = (Regard * Ordre.X + Droite * Ordre.Y + Haut * Ordre.Z) * (std::max(Long(Ou) - R - Plancher(Haut), 3.) * Fois);      // en une seconde, on parcourt sa hauteur
+	Elan = Elan + (Voulu - Elan) * (1. - std::exp(-6. * Duree)); Ou = Ou + Elan * Duree; Haut = Unite(Ou); const double Bas = Plancher(Haut);
+	Ou = Haut * (R + std::min(std::max(Long(Ou) - R, Bas), 3e7)); Hauteur = Long(Ou) - R - Bas; Regarde(0., 0.); Place();
+	if (Hauteur < .05 && Ordre.Z <= 0. && Duree > 0.) SePose();
+}
+
+void ANuagesVisiteur::SePose() { bPied = true; bAir = bDescend = false; Chute = 0.; Elan = D3(); Pieds = Long(Ou) - R - OEIL; }
+
+void ANuagesVisiteur::Marche(double Duree, FVector Ordre, double Tourne, double Leve, bool bCourt)
+{
+	const Terrain& Sol = NuagesLeSol(); Regarde(Tourne, Leve); D3 Haut = Unite(Ou); D3 Vers_ = Cap * Ordre.X + Croix(Cap, Haut) * Ordre.Y; if (const double L = Long(Vers_); L > 1.) Vers_ = Vers_ * (1. / L);
+	double Vitesse = bCourt ? COURSE : PAS;
+	if (Sol.C.L && Long(Vers_) > 0.)
+	{
+		const D3 Demi = Unite(Vers_) * (.5 / R); const Point A = Sol.Lis(Unite(Haut - Demi), .5f), B = Sol.Lis(Unite(Haut + Demi), .5f);
+		Vitesse *= std::exp(.175 - 3.5 * std::fabs(double(B.h - A.h) + .05)) * Mele(1.f, .4f, Borne((B.eau - B.h) / 1.2f, 0.f, 1.f));      // Tobler 1993 : 5 km/h a plat, la moitie sur une pente de 20 %, presque rien a 45 degres. L'eau freine : regle a l'oeil
+	}
+	Elan = Elan + (Vers_ * Vitesse - Elan) * (1. - std::exp(-(bAir ? 1. : 8.) * Duree));
+	// Trop haut pour l'enjamber : on essaie de le contourner, sinon on s'arrete
+	double Bas = Sol.C.L ? Pied(Sol, Haut) : 0.; bool bPasse = false;
+	for (const double Angle : { 0., 40., -40., 80., -80. })
+	{
+		const D3 Essai = Elan * std::cos(Angle * DEGRES) + Croix(Elan, Haut) * std::sin(Angle * DEGRES), N = Unite(Ou + Essai * (Duree * std::cos(Angle * DEGRES))); const double H = Sol.C.L ? Pied(Sol, N) : 0.;
+		if (H > Pieds + MARCHE && H > Bas) continue;
+		Haut = N; Bas = H; bPasse = true; break;
+	}
+	if (!bPasse) Elan = D3();
+	if (!bAir && Ordre.Z > 0.) { bAir = true; Chute = SAUT; }
+	if (bAir || Pieds > Bas + MARCHE) { bAir = true; Chute -= 9.81 * Duree; Pieds += Chute * Duree; if (Pieds <= Bas) { Pieds = Bas; Chute = 0.; bAir = false; } }
+	else Pieds += (Bas - Pieds) * (1. - std::exp(-12. * Duree));      // le regard ne tressaute pas a chaque motte
+	Ou = Haut * (R + Pieds + OEIL); Hauteur = Pieds - Bas; Regarde(0., 0.); Place();
+}
+
+void ANuagesVisiteur::BeginPlay()
+{
+	Super::BeginPlay(); if (!NuagesArrivee().bPied) return;
+	const Terrain& Sol = NuagesLeSol(); const D3 N = NuagesAncre(); Ou = N * (R + OEIL + (Sol.C.L ? Pied(Sol, N) : 0.)); Cap = { 0., 0., 1. }; Site = 0.; SePose(); bAttend = true; Marche(0., FVector(0., 0., 0.), 0., 0., false);
 }
 
 void ANuagesVisiteur::Tick(float Duree)
 {
 	Super::Tick(Duree); APlayerController* C = Cast<APlayerController>(GetController()); if (!C) return;
-	if (!bPris) { bPris = true; C->SetInputMode(FInputModeGameOnly()); C->SetShowMouseCursor(false); }
+	if (!bPris) { bPris = true; C->SetInputMode(FInputModeGameOnly()); C->SetShowMouseCursor(false); if (bAttend) NuagesAttend(C, true); }
 	if (C->WasInputKeyJustPressed(EKeys::Tab) || C->WasInputKeyJustPressed(EKeys::M) || C->WasInputKeyJustPressed(EKeys::Escape)) NuagesPause(C, true);
+	if (bAttend)
+	{
+		NuagesSol::Arrivee& A = NuagesArrivee(); if (A.Sol < 1.f || (A.Nuages < 1.f && !C->WasInputKeyJustPressed(EKeys::SpaceBar))) return;
+		bAttend = false; A.Nuages = 1.f; NuagesAttend(C, false);
+	}
 	const bool bPause = NuagesPause(C, false); auto Appuie = [C, bPause](std::initializer_list<FKey> Touches) { if (bPause) return 0.; for (const FKey& T : Touches) if (C->IsInputKeyDown(T)) return 1.; return 0.; };
 	float X = 0.f, Y = 0.f; C->GetInputMouseDelta(X, Y); if (bPause) X = Y = 0.f;
-	Vole(FMath::Min(Duree, .1f), FVector(Appuie({ EKeys::Z, EKeys::Up }) - Appuie({ EKeys::S, EKeys::Down }), Appuie({ EKeys::D, EKeys::Right }) - Appuie({ EKeys::Q, EKeys::Left }), Appuie({ EKeys::E, EKeys::SpaceBar }) - Appuie({ EKeys::A, EKeys::LeftControl })), X * 2.5, Y * 2.5, Appuie({ EKeys::LeftShift, EKeys::RightShift }) > 0. ? 4. : 1.);
+	const double Avant = Appuie({ EKeys::Z, EKeys::Up }) - Appuie({ EKeys::S, EKeys::Down }), Cote = Appuie({ EKeys::D, EKeys::Right }) - Appuie({ EKeys::Q, EKeys::Left }), Monte = Appuie({ EKeys::E }), Saute = Appuie({ EKeys::SpaceBar }); const bool bVite = Appuie({ EKeys::LeftShift, EKeys::RightShift }) > 0.;
+	if (Monte > 0.) bPied = bDescend = false; else if (!bPied && !bPause && C->WasInputKeyJustPressed(EKeys::F)) bDescend = true;
+	if (bPied) Marche(FMath::Min(Duree, .1f), FVector(Avant, Cote, Saute), X * 2.5, Y * 2.5, bVite);
+	else Vole(FMath::Min(Duree, .1f), FVector(Avant, Cote, bDescend ? -1. : FMath::Max(Monte, Saute) - Appuie({ EKeys::A, EKeys::LeftControl })), X * 2.5, Y * 2.5, bVite ? 4. : 1.);
 	++Images; Attente += Duree; if (Attente < .25f || !GEngine) return; const D3 N = Unite(Ou);
-	GEngine->AddOnScreenDebugMessage(71, 1.f, FColor::White, FString::Printf(TEXT("%.0f FPS   lat %.2f   lon %.2f   altitude %.0f m   hauteur %.0f m"), Images / Attente, std::asin(N.z) / DEGRES, std::atan2(N.y, N.x) / DEGRES, Long(Ou) - R, Hauteur)); Images = 0; Attente = 0.f;
+	GEngine->AddOnScreenDebugMessage(71, 1.f, FColor::White, FString::Printf(TEXT("%.0f FPS   lat %.2f   lon %.2f   altitude %.0f m   %s"), Images / Attente, std::asin(N.z) / DEGRES, std::atan2(N.y, N.x) / DEGRES, Long(Ou) - R, *(bPied ? FString(TEXT("à pied (E : s'envoler)")) : FString::Printf(TEXT("hauteur %.0f m (F : se poser)"), Hauteur)))); Images = 0; Attente = 0.f;
 }
 
-void ANuagesVisiteur::EndPlay(const EEndPlayReason::Type Raison) { if (NuagesPause(nullptr, false)) NuagesPause(Cast<APlayerController>(GetController()), true); Super::EndPlay(Raison); }
+void ANuagesVisiteur::EndPlay(const EEndPlayReason::Type Raison) { if (bAttend) NuagesAttend(Cast<APlayerController>(GetController()), false); if (NuagesPause(nullptr, false)) NuagesPause(Cast<APlayerController>(GetController()), true); Super::EndPlay(Raison); }
 
 void ANuagesVisiteur::CalcCamera(float Duree, FMinimalViewInfo& Sortie) { Super::CalcCamera(Duree, Sortie); Sortie.Location = GetActorLocation(); Sortie.Rotation = Vers; }

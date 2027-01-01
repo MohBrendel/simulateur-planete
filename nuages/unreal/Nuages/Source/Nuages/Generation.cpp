@@ -1,5 +1,6 @@
 // L'accueil du programme, et le menu « Generer ma planete ». genere.py fait les calculs et ecrit les cartes ; ici on regle, on lance, on regarde.
 #include "Nuages.h"
+#include "Sol.h"
 
 #include "Async/ParallelFor.h"
 #include "Engine/GameViewportClient.h"
@@ -19,6 +20,8 @@
 
 FString NuagesDonnees();
 void NuagesOublieSol();
+NuagesSol::D3& NuagesAncre();
+NuagesSol::Arrivee& NuagesArrivee();
 
 TArray<float> ANuagesGeneration::Valeurs; FString ANuagesGeneration::Etat; float ANuagesGeneration::Progres = 0.f; int32 ANuagesGeneration::Tirage = 8; bool ANuagesGeneration::bNeuve = false;
 FProcHandle ANuagesGeneration::Travail; ANuagesGeneration::ETache ANuagesGeneration::Tache = ANuagesGeneration::ETache::Aucune;
@@ -94,6 +97,12 @@ void ANuagesGeneration::Garde() { if (!bNeuve || Travaille()) return; Tache = ET
 
 void ANuagesGeneration::Prepare() { if (Travaille()) return; Tache = ETache::Visite; Lance(FString::Printf(TEXT("--visite \"%s\""), *Dossier)); }
 
+void ANuagesGeneration::Visiter(bool bPied)
+{
+	if (bPied) NuagesAncre() = NuagesSol::D3{ std::cos(ChoixLat) * std::cos(ChoixLon), std::cos(ChoixLat) * std::sin(ChoixLon), std::sin(ChoixLat) };
+	NuagesArrivee() = bPied ? NuagesSol::Arrivee{ true, 0.f, 0.f } : NuagesSol::Arrivee(); Part(TEXT("Visite"));
+}
+
 void ANuagesGeneration::Quitte() { UKismetSystemLibrary::QuitGame(this, Cast<APlayerController>(GetController()), EQuitPreference::Quit, false); }
 
 void ANuagesGeneration::Annule()
@@ -134,6 +143,8 @@ void ANuagesGeneration::Dessine()
 	const int32 L = Regard.L, H = Regard.H; if (L < 16 || H < 16) return;
 	if (!Toile || Toile->GetSizeX() != L || Toile->GetSizeY() != H) { Toile = UTexture2D::CreateTransient(L, H, PF_B8G8R8A8); if (!Toile) return; Toile->UpdateResource(); Brosse->SetResourceObject(Toile); Brosse->ImageSize = FVector2D(L, H); }
 	uint8* Points = new uint8[size_t(L) * H * 4]; ParallelFor(H, [&](int32 Y) { NuagesAtlas::Ligne(Monde, Regard, Y, Points + size_t(Y) * L * 4); });
+	double X0 = 0., Y0 = 0.; if (bAccueil && !Choix.IsEmpty() && Regard.Ecran(ChoixLat, ChoixLon, X0, Y0))      // un anneau clair borde de noir, autour du lieu choisi
+		for (int32 Y = FMath::Max(int32(Y0) - 12, 0); Y < FMath::Min(int32(Y0) + 13, H); ++Y) for (int32 X = FMath::Max(int32(X0) - 12, 0); X < FMath::Min(int32(X0) + 13, L); ++X) { const double D = FMath::Abs(std::hypot(X + .5 - X0, Y + .5 - Y0) - 8.); if (D < 3.) for (int32 K = 0; K < 3; ++K) Points[(size_t(Y) * L + X) * 4 + K] = D < 1.5 ? 255 : 0; }
 	Toile->UpdateTextureRegions(0, 1, new FUpdateTextureRegion2D(0, 0, 0, 0, L, H), uint32(L) * 4, 4, Points, [](uint8* P, const FUpdateTextureRegion2D* R) { delete[] P; delete R; }); bRefaire = false;
 }
 
@@ -150,10 +161,15 @@ void ANuagesGeneration::Tick(float Duree)
 	if (C->IsInputKeyDown(EKeys::LeftMouseButton) && bDedans && (P.X != Souris.X || P.Y != Souris.Y) && !C->WasInputKeyJustPressed(EKeys::LeftMouseButton)) { Regard.Tire(P.X - Souris.X, P.Y - Souris.Y); bRefaire = true; }
 	Souris = P; const double Cran = (C->WasInputKeyJustPressed(EKeys::MouseScrollUp) ? 1. : 0.) - (C->WasInputKeyJustPressed(EKeys::MouseScrollDown) ? 1. : 0.); if (Cran != 0. && bDedans) { Regard.Grossit(FMath::Pow(1.25, Cran)); bRefaire = true; }
 
-	double Lat = 0., Lon = 0., Bord = 0.; Lieu.Empty();
+	double Lat = 0., Lon = 0., Bord = 0.; Lieu.Empty(); if (C->WasInputKeyJustPressed(EKeys::LeftMouseButton)) Appui = bDedans ? P : FVector2D(-1e6, 0.);
 	if (bDedans && !Monde.Points.empty() && Regard.Lieu(P.X, P.Y, Lat, Lon, Bord))
 		Lieu = FString::Printf(TEXT("%s\n%.1f° %s, %.1f° %s"), UTF8_TO_TCHAR(Monde.Lit(Lat, Lon).c_str()), FMath::Abs(Lat) * 180. / UE_PI, Lat < 0. ? TEXT("S") : TEXT("N"), FMath::Abs(Lon) * 180. / UE_PI, Lon < 0. ? TEXT("O") : TEXT("E"));
-	// A l'accueil, la planete tourne toute seule, un tour en deux minutes, dessinee trente fois par seconde au plus
-	if (bAccueil && Regard.bGlobe && !Monde.Points.empty()) { Tourne += Duree; if (Tourne > .033f) { Regard.Lon = std::remainder(Regard.Lon - Tourne * NuagesAtlas::Pi / 60., 2. * NuagesAtlas::Pi); Tourne = 0.f; bRefaire = true; } }
+	// A l'accueil, un clic sans tirer choisit ou l'on arrivera a pied. Il faut la carte de la planete gardee, et une terre
+	if (bAccueil && C->WasInputKeyJustReleased(EKeys::LeftMouseButton) && FMath::Abs(P.X - Appui.X) + FMath::Abs(P.Y - Appui.Y) < 5.)
+	{
+		const bool bTerre = Visite == ENuageVisite::Prete && Existe[0] && !Lieu.IsEmpty() && std::atof(Monde.Lit(Lat, Lon).c_str()) > 0.; Choix = bTerre ? Lieu : FString(); ChoixLat = Lat; ChoixLon = Lon; bRefaire = true;
+	}
+	// A l'accueil, la planete tourne toute seule, un tour en deux minutes, dessinee trente fois par seconde au plus ; un lieu choisi l'arrete
+	if (bAccueil && Choix.IsEmpty() && Regard.bGlobe && !Monde.Points.empty()) { Tourne += Duree; if (Tourne > .033f) { Regard.Lon = std::remainder(Regard.Lon - Tourne * NuagesAtlas::Pi / 60., 2. * NuagesAtlas::Pi); Tourne = 0.f; bRefaire = true; } }
 	if (bRefaire) Dessine();
 }

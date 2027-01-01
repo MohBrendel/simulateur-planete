@@ -19,6 +19,7 @@
 using NuagesSol::D3; using NuagesColonne::FColonne;
 const NuagesSol::Terrain& NuagesLeSol();
 NuagesSol::D3& NuagesAncre();
+NuagesSol::Arrivee& NuagesArrivee();
 
 namespace
 {
@@ -112,7 +113,8 @@ void ANuagesVisite::EndPlay(const EEndPlayReason::Type Raison)
 
 void ANuagesVisite::Tick(float Duree)
 {
-	AActor::Tick(Duree); const APlayerCameraManager* Camera = UGameplayStatics::GetPlayerCameraManager(this, 0); if (!Simu || !Camera) return;
+	AActor::Tick(Duree); const APlayerCameraManager* Camera = UGameplayStatics::GetPlayerCameraManager(this, 0); if (!Simu || (Vol && Vol->bRate)) NuagesArrivee().Nuages = 1.f;      // rien a attendre
+	if (!Simu || !Camera) return;
 	FVol& V = *Vol; const NuagesSol::FAxes A(NuagesAncre()); const FVector Oeil = Camera->GetCameraLocation(); auto Axe = [&A](D3 X) { return FVector(NuagesSol::Dot(X, A.Est), NuagesSol::Dot(X, A.Sud), NuagesSol::Dot(X, A.Haut)); };
 	const D3 P = A.Haut * (NuagesSol::R + Oeil.Z / 100.) + A.Est * (Oeil.X / 100.) + A.Sud * (Oeil.Y / 100.), N = NuagesSol::Unite(P); const double Alt = NuagesSol::Long(P) - NuagesSol::R;
 	if (!V.bParti)      // on arrive a 10 h du matin, la ou l'on est
@@ -136,13 +138,14 @@ void ANuagesVisite::Tick(float Duree)
 		V.Naissance = Async(EAsyncExecution::ThreadPool, [Dossier = NuagesDonnees(), Cle = Depart, C = V.Ici, G, Maille, N, Ax = V.Ax, Motif = V.Motif, Soleil = V.Soleil()]() -> FCalcul
 		{
 			FCalcul S = MakeShared<FNuageSimu, ESPMode::ThreadSafe>(); if (!S->Charge(Dossier, Cle)) return FCalcul();
-			const FVector2D Rien[3] = {}; double Lcl = 0.; const FAir M = Souffle(C, G, N, Ax, Motif, Rien, Lcl); S->Nait(*M, C.Ts, Lcl + C.Haut); S->Faconne(Arpente(G, Maille, N, Ax, FVector2D(), C, Soleil)); S->bMemoire = false; S->PartVite = .25f; S->Lent = .022f; return S;      // on garde 45 images par seconde avant de calculer plus vite
+			const FVector2D Rien[3] = {}; double Lcl = 0.; const FAir M = Souffle(C, G, N, Ax, Motif, Rien, Lcl); S->Nait(*M, C.Ts, Lcl + C.Haut); S->Faconne(Arpente(G, Maille, N, Ax, FVector2D(), C, Soleil)); S->bMemoire = false; S->Lent = .022f; return S;      // on garde 45 images par seconde avant de calculer plus vite
 		});
 	}
 
 	// Le temps : vingt fois le vrai pres des nuages, et toujours plus vite en montant. Pres d'eux, c'est leur calcul qui donne l'heure
 	const FNuageScene& Q = Simu->Scene; const FNuageSimu::FHeures H = Simu->Lis(); const bool bVite = H.Apres < Q.Formation * 60., bMontre = V.bNe && !bVite && Alt < VOIT; const double Avant = Horloge;
 	Vitesse = 20.f * FMath::Pow(36.f, FMath::Clamp(float(FMath::Loge(FMath::Max(Alt, 1.) / 2e4) / 4.605), 0.f, 1.f));
+	if (float& Pret = NuagesArrivee().Nuages; Pret < 1.f && V.bNe) Pret = bVite ? float(H.Apres / (Q.Formation * 60.)) : 1.f;
 	float Voulue = Vitesse; if (H.Reste > 0. && Horloge >= H.Avant) Voulue = FMath::Min(Voulue, float((H.Apres - Horloge) / H.Reste));
 	Allure = FMath::Lerp(Allure, Voulue, FMath::Min(Duree * 6.f, 1.f)); if (V.bNe && bVite) { Horloge = H.Apres; V.HeureNe = V.Heure; } else if (bMontre) Horloge = FMath::Clamp(Horloge + Duree * Allure, FMath::Min(H.Debut, H.Apres), H.Apres);
 	V.Heure = V.Heure + (bMontre ? Horloge - Avant : double(Duree) * Vitesse) / 3600.; const double Tour = V.Air.Images * V.Air.Heures; if (V.Heure >= Tour) { V.Heure -= Tour; V.HeureNe -= Tour; V.HeureSol -= Tour; }
@@ -204,5 +207,5 @@ void ANuagesVisite::Tick(float Duree)
 	if (!V.bNe || !(bVite || bMontre || L > 0.f)) return;      // caches, les nuages attendent
 	const int32 M = Simu->N; FNuageRegard Voit = Regard; if (L <= 0.f) Voit.Vers = Voit.VersLoin = nullptr;
 	const FIntVector Case((Simu->Trouve(V.D.X) % M + M) % M, (Simu->Trouve(V.D.Y) % M + M) % M, Simu->TrouveZ(FMath::Max(Alt, 0.)));
-	ENQUEUE_RENDER_COMMAND(NuagesAvance)([S = Simu, Voit, Quand = Horloge, bVite, Case, Lampe = FVector3f(Regard.Soleil.X, -Regard.Soleil.Y, Regard.Soleil.Z)](FRHICommandListImmediate& RHICmdList) { S->Avance(RHICmdList, Quand, bVite, Case, Lampe, Voit); });
+	ENQUEUE_RENDER_COMMAND(NuagesAvance)([S = Simu, Part = NuagesArrivee().Nuages < 1.f ? 1.f : .25f, Voit, Quand = Horloge, bVite, Case, Lampe = FVector3f(Regard.Soleil.X, -Regard.Soleil.Y, Regard.Soleil.Z)](FRHICommandListImmediate& RHICmdList) { S->PartVite = Part; S->Avance(RHICmdList, Quand, bVite, Case, Lampe, Voit); });
 }

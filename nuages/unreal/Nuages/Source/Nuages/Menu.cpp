@@ -1,5 +1,6 @@
 // Le menu en jeu : scenes, soleil, temps, son. Gris neutre, pour ne pas voler la vedette au ciel.
 #include "Nuages.h"
+#include "Sol.h"
 
 #include "Brushes/SlateColorBrush.h"
 #include "Engine/GameViewportClient.h"
@@ -23,6 +24,8 @@
 #include "Widgets/SOverlay.h"
 #include "Widgets/Notifications/SProgressBar.h"
 #include "Widgets/Text/STextBlock.h"
+
+NuagesSol::Arrivee& NuagesArrivee();
 
 FString NuagesDate(int32 Jour)
 {
@@ -475,6 +478,26 @@ TSharedRef<SWidget> NuagesMenu(ANuages* Nuages)
 	];
 }
 
+/** L'ecran de chargement de l'arrivee a pied : il cache tout, le temps que le sol et les nuages du lieu soient la. */
+void NuagesAttend(APlayerController* C, bool bOuvre)
+{
+	static TSharedPtr<SWidget> Ouvert; UGameViewportClient* Ecran = C ? C->GetWorld()->GetGameViewport() : nullptr; if (!Ecran || bOuvre == Ouvert.IsValid()) return;
+	if (!bOuvre) { Ecran->RemoveViewportWidgetContent(Ouvert.ToSharedRef()); Ouvert.Reset(); return; }
+	static const FSlateColorBrush Fond(FLinearColor(.012f, .0125f, .0135f));
+	auto Barre = [](TFunction<float()> Part) { return SNew(SBox).WidthOverride(360.f).HeightOverride(6.f)[ SNew(SProgressBar).FillColorAndOpacity(FSlateColor(Accent)).Percent_Lambda([Part] { return TOptional<float>(Part()); }) ]; };
+	const TSharedRef<SWidget> Neuf = SNew(SBorder).BorderImage(&Fond).HAlign(HAlign_Center).VAlign(VAlign_Center)
+	[
+		SNew(SVerticalBox)
+		+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 0.f, 0.f, 24.f)[ Mot(TEXT("Chargement du lieu"), 18, Clair) ]
+		+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 0.f, 0.f, 6.f)[ Mot(TEXT("Le sol"), 11, Moyen) ]
+		+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 0.f, 0.f, 16.f)[ Barre([] { return NuagesArrivee().Sol; }) ]
+		+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 0.f, 0.f, 6.f)[ Mot(TEXT("Les nuages"), 11, Moyen) ]
+		+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 0.f, 0.f, 24.f)[ Barre([] { return NuagesArrivee().Nuages; }) ]
+		+ SVerticalBox::Slot().AutoHeight()[ SNew(SBox).Visibility_Lambda([] { return NuagesArrivee().Sol >= 1.f ? EVisibility::HitTestInvisible : EVisibility::Hidden; })[ Mot(TEXT("Espace : entrer sans attendre les nuages"), 10, Moyen) ] ]
+	];
+	Ouvert = Neuf; Ecran->AddViewportWidgetContent(Neuf, 15);
+}
+
 bool NuagesPause(APlayerController* C, bool bBascule)
 {
 	static TSharedPtr<SWidget> Ouvert; if (!bBascule) return Ouvert.IsValid();
@@ -514,7 +537,7 @@ TSharedRef<SWidget> NuagesMenuGeneration(ANuagesGeneration* Nuages)
 	TArray<FString> Noms; for (const FNuageCarteMonde& C : ANuagesGeneration::Cartes()) Noms.Add(C.Nom);
 	const TSharedRef<SImage> Carte = SNew(SImage).Image(Nuages->Brosse.Get()).Visibility(EVisibility::HitTestInvisible); Nuages->Image = Carte;
 	auto Est = [A](bool bChez) { return [A, bChez] { return A.IsValid() && A->bAccueil == bChez ? EVisibility::SelfHitTestInvisible : EVisibility::Collapsed; }; };      // a l'accueil, ou dans les reglages
-	auto Visite = [A](ENuageVisite V) { return [A, V] { return A.IsValid() && A->Visite == V; }; }; auto Vers = [A](const TCHAR* Ou) { return [A, Ou] { if (A.IsValid()) A->Part(Ou); }; }; auto Chez = [A](bool bChez) { return [A, bChez] { if (!A.IsValid()) return; A->bAccueil = bChez; if (bChez) A->EnGlobe(true); }; };
+	auto Visite = [A](ENuageVisite V) { return [A, V] { return A.IsValid() && A->Visite == V; }; }; auto Choisi = [A] { return A.IsValid() && A->Visite == ENuageVisite::Prete && !A->Choix.IsEmpty(); }; auto Vers = [A](const TCHAR* Ou) { return [A, Ou] { if (A.IsValid()) A->Part(Ou); }; }; auto Chez = [A](bool bChez) { return [A, bChez] { if (!A.IsValid()) return; A->bAccueil = bChez; if (bChez) A->EnGlobe(true); }; };
 	auto Note = [](const FString& Texte, TFunction<bool()> Voit) { return SNew(SBox).Padding(FMargin(0.f, 4.f, 0.f, 0.f)).Visibility_Lambda([Voit] { return Voit() ? EVisibility::HitTestInvisible : EVisibility::Collapsed; })[ Mot(Texte, 10, Moyen) ]; };
 	const FLinearColor Sombre(.02f, .012f, .004f); auto Toujours = [] { return true; }; auto Libre = [A] { return A.IsValid() && !A->Travaille(); }; auto Garde = [](const FGeometry&, const FPointerEvent&) { return FReply::Handled(); };
 	return SNew(SHorizontalBox)
@@ -532,7 +555,10 @@ TSharedRef<SWidget> NuagesMenuGeneration(ANuagesGeneration* Nuages)
 					+ SOverlay::Slot()
 					[
 						SNew(SVerticalBox).Visibility_Lambda(Est(true))
-						+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 24.f, 0.f, 0.f)[ Presse(TEXT("Visiter la planète"), &Plein, Sombre, Visite(ENuageVisite::Prete), Vers(TEXT("Visite"))) ]
+						+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 24.f, 0.f, 0.f)[ Presse(TEXT("Arriver à pied ici"), &Plein, Sombre, Choisi, [A] { if (A.IsValid()) A->Visiter(true); }) ]
+						+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 4.f, 0.f, 8.f)[ SNew(STextBlock).Text_Lambda([A] { return FText::FromString(A.IsValid() ? Virgule(A->Choix) : FString()); }).Font(FCoreStyle::GetDefaultFontStyle("Regular", 10)).ColorAndOpacity(FSlateColor(Moyen)).Visibility_Lambda([Choisi] { return Choisi() ? EVisibility::HitTestInvisible : EVisibility::Collapsed; }) ]
+						+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 0.f, 0.f, 8.f)[ Note(TEXT("Clique une terre sur le globe pour y arriver à pied."), [A, Choisi] { return A.IsValid() && A->Visite == ENuageVisite::Prete && !Choisi(); }) ]
+						+ SVerticalBox::Slot().AutoHeight()[ Presse(TEXT("Visiter depuis l'espace"), &Calme, Clair, Visite(ENuageVisite::Prete), [A] { if (A.IsValid()) A->Visiter(false); }) ]
 						+ SVerticalBox::Slot().AutoHeight()[ Presse(TEXT("Préparer la visite"), &Plein, Sombre, [A] { return A.IsValid() && A->Visite == ENuageVisite::APreparer && !A->Travaille(); }, [A] { if (A.IsValid()) A->Prepare(); }) ]
 						+ SVerticalBox::Slot().AutoHeight()[ Note(TEXT("Le relief fin et la météo de cette planète : environ 50 minutes, une seule fois. Tu peux aller voir les nuages pendant ce temps."), Visite(ENuageVisite::APreparer)) ]
 						+ SVerticalBox::Slot().AutoHeight()[ Note(TEXT("La visite se prépare. Tu peux aller voir les nuages pendant ce temps."), Visite(ENuageVisite::EnCours)) ]
