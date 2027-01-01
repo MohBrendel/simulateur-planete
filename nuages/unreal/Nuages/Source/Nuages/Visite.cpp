@@ -38,7 +38,7 @@ namespace
 	}
 
 	/** Le relief, la mer et le soleil des pentes sous le domaine, autour de N. D : le chemin fait dans le domaine. Une vingtaine de millisecondes : jamais sur le fil du jeu. */
-	FModele Releve(const NuagesColonne::FGrille& G, double Maille, D3 N, D3 Ax, FVector2D D, const FColonne& C, D3 Soleil)
+	FModele Arpente(const NuagesColonne::FGrille& G, double Maille, D3 N, D3 Ax, FVector2D D, const FColonne& C, D3 Soleil)
 	{
 		const NuagesSol::Terrain& Sol = NuagesLeSol(); const D3 Ay = NuagesSol::Croix(N, Ax); const int32 M = G.N, T = M * M; const double Cote = M * Maille, Jour = FMath::Max(NuagesSol::Dot(N, Soleil), 0.);
 		FModele S = MakeShared<FNuageModele, ESPMode::ThreadSafe>(); S->bVent = false; S->Haut.SetNumUninitialized(T); S->Sol.SetNumUninitialized(3 * T); TArray<float> H, Part; H.SetNumUninitialized(T); Part.SetNumUninitialized(T);
@@ -118,7 +118,7 @@ void ANuagesVisite::Tick(float Duree)
 		V.Naissance = Async(EAsyncExecution::ThreadPool, [Dossier = NuagesDonnees(), Cle = Depart, C = V.Ici, G, Maille, N, Ax = V.Ax, Motif = V.Motif, Soleil = V.Soleil()]() -> FCalcul
 		{
 			FCalcul S = MakeShared<FNuageSimu, ESPMode::ThreadSafe>(); if (!S->Charge(Dossier, Cle)) return FCalcul();
-			const FVector2D Rien[3]; double Lcl = 0.; const FAir M = Souffle(C, G, N, Ax, Motif, Rien, Lcl); S->Nait(*M, C.Ts, Lcl + C.Haut); S->Faconne(Releve(G, Maille, N, Ax, FVector2D(), C, Soleil)); S->bMemoire = false; S->PartVite = .25f; S->Lent = .022f; return S;      // on garde 45 images par seconde avant de calculer plus vite
+			const FVector2D Rien[3]; double Lcl = 0.; const FAir M = Souffle(C, G, N, Ax, Motif, Rien, Lcl); S->Nait(*M, C.Ts, Lcl + C.Haut); S->Faconne(Arpente(G, Maille, N, Ax, FVector2D(), C, Soleil)); S->bMemoire = false; S->PartVite = .25f; S->Lent = .022f; return S;      // on garde 45 images par seconde avant de calculer plus vite
 		});
 	}
 
@@ -126,7 +126,7 @@ void ANuagesVisite::Tick(float Duree)
 	const FNuageScene& Q = Simu->Scene; const FNuageSimu::FHeures H = Simu->Lis(); const bool bVite = H.Apres < Q.Formation * 60., bMontre = V.bNe && !bVite && Alt < VOIT; const double Avant = Horloge;
 	Vitesse = 20.f * FMath::Pow(36.f, FMath::Clamp(float(FMath::Loge(FMath::Max(Alt, 1.) / 2e4) / 4.605), 0.f, 1.f));
 	float Voulue = Vitesse; if (H.Reste > 0. && Horloge >= H.Avant) Voulue = FMath::Min(Voulue, float((H.Apres - Horloge) / H.Reste));
-	Allure = FMath::Lerp(Allure, Voulue, FMath::Min(Duree * 6.f, 1.f)); if (V.bNe && bVite) Horloge = H.Apres; else if (bMontre) Horloge = FMath::Clamp(Horloge + Duree * Allure, FMath::Min(H.Debut, H.Apres), H.Apres);
+	Allure = FMath::Lerp(Allure, Voulue, FMath::Min(Duree * 6.f, 1.f)); if (V.bNe && bVite) { Horloge = H.Apres; V.HeureNe = V.Heure; } else if (bMontre) Horloge = FMath::Clamp(Horloge + Duree * Allure, FMath::Min(H.Debut, H.Apres), H.Apres);
 	V.Heure = V.Heure + (bMontre ? Horloge - Avant : double(Duree) * Vitesse) / 3600.; const double Tour = V.Air.Images * V.Air.Heures; if (V.Heure >= Tour) { V.Heure -= Tour; V.HeureNe -= Tour; V.HeureSol -= Tour; }
 	const float Cible = bMontre ? 1.f - FMath::SmoothStep(float(NET), float(VOIT), float(Alt)) : 0.f; V.Local += (Cible - V.Local) * (1.f - FMath::Exp(-Duree)); if (Cible <= 0.f && V.Local < .004f) V.Local = 0.f;
 
@@ -148,7 +148,7 @@ void ANuagesVisite::Tick(float Duree)
 		if (V.Sol.IsValid() && V.Sol.IsReady()) { const FModele M = V.Sol.Get(); V.Sol.Reset(); if (V.NumeroSol == V.Numero) { ENQUEUE_RENDER_COMMAND(NuagesRelief)([S = Simu, M](FRHICommandListImmediate&) { S->Faconne(M); }); } }
 		else if (!V.Sol.IsValid() && ((V.D - V.DSol).Size() > 3000. || FMath::Abs(V.Heure - V.HeureSol) > .4))
 		{
-			V.DSol = V.D; V.HeureSol = V.Heure; V.NumeroSol = V.Numero; V.Sol = Async(EAsyncExecution::ThreadPool, [G, Maille, N, Ax = V.Ax, D = V.D, C = V.Ici, Soleil] { return Releve(G, Maille, N, Ax, D, C, Soleil); });
+			V.DSol = V.D; V.HeureSol = V.Heure; V.NumeroSol = V.Numero; V.Sol = Async(EAsyncExecution::ThreadPool, [G, Maille, N, Ax = V.Ax, D = V.D, C = V.Ici, Soleil] { return Arpente(G, Maille, N, Ax, D, C, Soleil); });
 		}
 	}
 

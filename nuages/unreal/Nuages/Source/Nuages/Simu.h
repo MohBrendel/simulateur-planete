@@ -354,7 +354,7 @@ struct FNuageSimu
 	/** Le bac a sable a change : pris en compte entre deux pas de temps. */
 	void Faconne(TSharedPtr<FNuageModele, ESPMode::ThreadSafe> M) { Modele = M; bVisuel = true; }
 	/** L'air des environs a change : le domaine s'en rapproche au pas suivant, sans perdre ses nuages. */
-	void Respire(TSharedPtr<FNuageAir, ESPMode::ThreadSafe> A) { Air = A; }
+	void Respire(TSharedPtr<FNuageAir, ESPMode::ThreadSafe> A) { AirVoulu = A; }
 	NuagesColonne::FGrille Grille() const { return { N, Nz, Dx, Scene.Etire_Z, Scene.T00 }; }
 	float Lent = .05f, PartVite = 1.f;                  // duree d'image (s) au-dela de laquelle on calcule moins ; part d'un pas faite par image quand le nuage se forme
 	bool bMemoire = true;                               // garder de quoi remonter le temps
@@ -415,7 +415,7 @@ struct FNuageSimu
 				FScopeLock Verrou(&Acces); Heures.Avant = Heures.Apres; Heures.Apres = Heure; Heures.Cible = 1 - Heures.Cible; if (!bVite) Retient();
 			}
 			if (Modele) Applique(G);
-			if (Air) Renouvelle(G);
+			if (AirVoulu) Renouvelle(G);
 			// Vmax date de quelques images : marge de 20 % sous la limite de stabilite, 1,53 maille par pas
 			NouveauPas(FMath::Min(1.2f * Dx / FMath::Max(Vmax, 1e-6f), 20.f));
 		}
@@ -452,7 +452,7 @@ private:
 	float Pression = 0.f;
 	double Tour = 0., PartTour = 0.;      // des bourgeons, a la fin du dernier pas
 	TSharedPtr<FNuageModele, ESPMode::ThreadSafe> Modele;      // pas encore applique
-	TSharedPtr<FNuageAir, ESPMode::ThreadSafe> Air;            // de meme
+	TSharedPtr<FNuageAir, ESPMode::ThreadSafe> AirVoulu;            // de meme
 	TArray<float> Air0;                                 // les taches du depart ; vide hors de la visite
 	TArray<float> ProfIci;                              // les profils qu'a la carte graphique
 	bool bAir = false;
@@ -540,8 +540,8 @@ private:
 	/** L'air des environs a change depuis la derniere fois : ses profils, et l'ecart que le domaine doit rattraper. */
 	void Renouvelle(FRDGBuilder& G)
 	{
-		const int32 L = Nz + 2; TArray<float>& P = Air->Prof; for (int32 F = 0; F < 4; ++F) for (int32 K = 0; K < L; ++K) { const float A = ProfIci[(F + 7) * L + K], B = P[(F + 7) * L + K]; P[(F + 11) * L + K] = F < 3 ? B - A : B / FMath::Max(A, 1e-9f); }
-		ProfIci = P; Masses(P); Corio = Air->Corio; bAir = true; Tampons[PROF] = G.ConvertToExternalBuffer(Envoie(G, TEXT("Nuages"), P)); Tampons[NIV] = G.ConvertToExternalBuffer(Envoie(G, TEXT("Nuages"), Niv0)); Tampons[TACHES] = G.ConvertToExternalBuffer(Envoie(G, TEXT("NuagesTaches"), Air->Taches)); Air.Reset();
+		const int32 L = Nz + 2; TArray<float>& P = AirVoulu->Prof; for (int32 F = 0; F < 4; ++F) for (int32 K = 0; K < L; ++K) { const float A = ProfIci[(F + 7) * L + K], B = P[(F + 7) * L + K]; P[(F + 11) * L + K] = F < 3 ? B - A : B / FMath::Max(A, 1e-9f); }
+		ProfIci = P; Masses(P); Corio = AirVoulu->Corio; bAir = true; Tampons[PROF] = G.ConvertToExternalBuffer(Envoie(G, TEXT("Nuages"), P)); Tampons[NIV] = G.ConvertToExternalBuffer(Envoie(G, TEXT("Nuages"), Niv0)); Tampons[TACHES] = G.ConvertToExternalBuffer(Envoie(G, TEXT("NuagesTaches"), AirVoulu->Taches)); AirVoulu.Reset();
 	}
 
 	/** Le relief, l'eau et les zones du bac a sable, entre deux pas. */

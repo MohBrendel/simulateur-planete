@@ -17,9 +17,9 @@ def moteur():
         for i in re.findall(r'#include "([\w/.]+)"', open(f"{ICI}/Nuages/Source/{f}", encoding="utf-8").read()):
             if not os.path.isfile(os.path.join(ICI, "Nuages/Source", os.path.dirname(f), i)): os.makedirs(os.path.dirname(f"{d}/{i}"), exist_ok=True); open(f"{d}/{i}", "w").write('#include "Faux.h"\n')
     options = ["-std=c++20", "-O1", "-Wall", "-Wextra", "-Wshadow", "-Wno-unused-parameter", f"-I{d}", f"-I{ESSAIS}", f'-DRACINE="{ICI}"', f'-DDOSSIER="{d}"', "-lz"]
-    for nom, editeur in (("essai", 1), ("essai", 0), ("bac", 1), ("foudre", 1), ("suite", 1), ("globe", 1), ("terrain", 1)): bon &= lance(f"compile {nom}{'' if editeur else ' (jeu)'}", "g++", f"{ESSAIS}/{nom}.cpp", "-o", f"{d}/{nom}{editeur}", f"-DWITH_EDITOR={editeur}", *options)
+    for nom, editeur in (("essai", 1), ("essai", 0), ("bac", 1), ("foudre", 1), ("suite", 1), ("globe", 1), ("terrain", 1), ("visite", 1)): bon &= lance(f"compile {nom}{'' if editeur else ' (jeu)'}", "g++", f"{ESSAIS}/{nom}.cpp", "-o", f"{d}/{nom}{editeur}", f"-DWITH_EDITOR={editeur}", *options)
     if not bon: return False
-    return all([lance("memes calculs que carte.py", sys.executable, ESSAIS + "/compare.py", ESSAI=d + "/essai1")] + [lance(n, f"{d}/{n}1", d + "/bac.bin") for n in ("terrain", "globe", "suite", "bac", "foudre")])      # la comparaison d'abord : les autres modifient le bac a sable enregistre
+    return all([lance("memes calculs que carte.py", sys.executable, ESSAIS + "/compare.py", ESSAI=d + "/essai1")] + [lance(n, f"{d}/{n}1", d + "/bac.bin") for n in ("terrain", "visite", "globe", "suite", "bac", "foudre")])      # la comparaison d'abord : les autres modifient le bac a sable enregistre
 
 
 if __name__ == "__main__":
