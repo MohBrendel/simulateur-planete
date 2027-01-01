@@ -1,0 +1,27 @@
+// L'eau des mers et des lacs de la visite : la houle souleve le maillage (Houle.ush), les vagues plus courtes et l'ecume sont peintes. La transparence est celle d'Unreal (Single Layer Water).
+#pragma once
+#include "/Plugin/Nuages/Houle.ush"
+#include "/Plugin/Nuages/Sol.ush"
+
+struct FMer { float3 Normale; float Rugueux; float Ecume; };
+
+/** p : place (m) ; Vent : x, y ou il va, z sa vitesse (m/s) ; E : fond (m, negatif a terre) et 1 sur un lac ; N : normale du maillage, pour la rondeur de la planete. */
+FMer MerVue(Texture3D Br, SamplerState BrS, float2 p, float loin, float plat, float3 N, float2 E, float3 Vent, float Temps)
+{
+	FMer r;
+	float pixel = loin*.0009/max(plat, .04), h = Houle(p.x, p.y, Temps, Vent.x, Vent.y, Vent.z, E.x, E.y), pas = max(.15, pixel), voit = smoothstep(6., 2., pixel), eau = E.x + h;      // eau : ce qu'il en reste ici, vague comprise
+	float2 g = 0.;
+	[branch] if (voit > 0.) g = voit*float2(Houle(p.x + pas, p.y, Temps, Vent.x, Vent.y, Vent.z, E.x, E.y) - h, Houle(p.x, p.y + pas, Temps, Vent.x, Vent.y, Vent.z, E.x, E.y) - h)/pas;
+	// Les vagues plus courtes que la houle, dans le meme sens ; elles s'eteignent sur les derniers decimetres
+	float calme = smoothstep(.02, .6, eau)*(1. - .5*E.y), souffle = max(Vent.z*sqrt(calme), .5);
+	float4 v = SolVaguesDepuis(Br, BrS, float2(p.x*Vent.x + p.y*Vent.y, p.y*Vent.x - p.x*Vent.y), pixel, Temps, souffle, 4);
+	g += float2(v.x*Vent.x - v.y*Vent.y, v.x*Vent.y + v.y*Vent.x);
+	// L'ecume : au large sur les cretes (part couverte : Monahan et Muircheartaigh 1980), pres du bord la ou ca deferle, et un lisere la ou l'eau finit. Les deux dernieres a l'oeil
+	float force = HouleForce(Vent.z, E.y), crete = h/max(min(force, .195*max(E.x, .05)), .01), deferle = smoothstep(.9, .3, .195*E.x/max(force, .01))*smoothstep(.05, .35, E.x)*smoothstep(.7, 2.2, crete)*(1. - E.y);
+	float part = saturate(clamp(3.84e-6*pow(Vent.z, 3.41), 0., .9)*3.*smoothstep(.5, 2., crete)*(1. - E.y) + .6*deferle + .6*smoothstep(.07, .01, eau)*saturate(force*6.));
+	float gros = smoothstep(3., .8, pixel), bulles = .5*lerp(.5, SolBruit(Br, BrS, p/9. + Temps*.02*Vent.xy, .2 + .03*Temps).g, gros) + lerp(.25, .3*SolBruit(Br, BrS, p/2.6, .6 + .05*Temps).r + .2*SolBruit(Br, BrS, p/.7, .9).b, smoothstep(.6, .1, pixel));
+	r.Ecume = lerp(.5*part, .9*smoothstep(.72 - .5*part, .95 - .4*part, bulles)*smoothstep(0., .08, part), gros);
+	r.Normale = normalize(N - float3(g, 0.));
+	r.Rugueux = lerp(clamp(pow(v.z + (1. - voit)*.27*(.003 + .00512*Vent.z), .25), .03, 1.), .8, r.Ecume);
+	return r;
+}

@@ -10,6 +10,7 @@
 #include <vector>
 #include "Terrain.generated.h"
 
+class UMaterialInstanceDynamic;
 class UMaterialInterface;
 class UProceduralMeshComponent;
 struct FMinimalViewInfo;
@@ -17,7 +18,7 @@ struct FMinimalViewInfo;
 /** Un morceau de sol calcule en arriere-plan, en centimetres, pret pour Unreal. */
 struct FTerrainMorceau
 {
-	TArray<FVector> P, N, Pe, Ne; TArray<FVector2D> U[4]; TArray<FColor> C, Ce; TArray<int32> T, Te;
+	TArray<FVector> P, N, Pe, Ne; TArray<FVector2D> U[4], Ue; TArray<FColor> C; TArray<int32> T, Te;
 	NuagesSol::D3 Centre; float Bas = 0.f, Hautm = 0.f;
 };
 
@@ -39,9 +40,12 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Terrain") float Finesse = 2.f;
 
 private:
-	struct FPose { UProceduralMeshComponent* Maille = nullptr; NuagesSol::D3 Centre; float Bas = 0.f, Hautm = 0.f; int64 Lu = 0, Vu = 0; bool bVisible = false; };
+	struct FPose { UProceduralMeshComponent *Maille = nullptr, *Eau = nullptr; NuagesSol::D3 Centre; float Bas = 0.f, Hautm = 0.f; int64 Lu = 0, Vu = 0; bool bVisible = false; };
 	struct FChantier { NuagesSol::Cle Cle; TFuture<TSharedPtr<FTerrainMorceau, ESPMode::ThreadSafe>> Travail; };
 	void Pose(NuagesSol::Cle Cle, const FTerrainMorceau& M);
+	void Souffle();
+
+	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> Mer;
 
 	std::map<NuagesSol::Cle, FPose> Poses;
 	std::vector<FChantier> Chantiers;
@@ -68,6 +72,7 @@ public:
 
 	NuagesSol::D3 Ou, Cap = { 0., 0., 1. }, Elan;      // depuis le centre de la planete, metres
 	double Site = -80., Hauteur = 0.;                 // Hauteur : au-dessus du sol ou de l'eau
+	double Onde = 0.;                                 // ce que la houle souleve le regard (m)
 	double Pieds = 0., Chute = 0.;                    // altitude des pieds (m), et vitesse vers le haut quand on ne touche plus le sol (m/s)
 	bool bPied = false, bAir = false, bDescend = false, bAttend = false;      // bDescend : se poser tout seul ; bAttend : l'ecran de chargement est la
 	FRotator Vers;

@@ -198,7 +198,7 @@ void ANuagesVisite::Tick(float Duree)
 	if (V.AttenteTexte > .25f)
 	{
 		const NuagesSol::Terrain& Sol = NuagesLeSol(); double Bas = 0.; if (Sol.C.L) { const NuagesSol::Point S = Sol.Lis(N, 30.f); Bas = FMath::Max(S.h, S.eau); }
-		const bool bIci = Alt - Bas < 2e4; const NuagesColonne::FTemps C = NuagesColonne::Temps(V.Air.Lis(N.x, N.y, N.z, V.Heure), bIci ? Alt : Bas + 2.); double Est = C.Est, Nord = C.Nord, T = C.T - 273.15; const NuagesSol::FAxes B(N);      // de tres haut, le temps qu'il fait au sol sous soi
+		const bool bIci = Alt - Bas < 2e4; const auto Colonne = V.Air.Lis(N.x, N.y, N.z, V.Heure); const NuagesColonne::FTemps C = NuagesColonne::Temps(Colonne, bIci ? Alt : Bas + 2.), Ras = NuagesColonne::Temps(Colonne, Bas + 2.); NuagesArrivee().Vent[0] = float(Ras.Est); NuagesArrivee().Vent[1] = float(Ras.Nord); double Est = C.Est, Nord = C.Nord, T = C.T - 273.15; const NuagesSol::FAxes B(N);      // de tres haut, le temps qu'il fait au sol sous soi
 		if (L > .5f && H.Cap.X * H.Cap.X + H.Cap.Y * H.Cap.Y > 0.f) { const D3 W = V.Ax * H.Cap.X - Ay * H.Cap.Y; Est = NuagesSol::Dot(W, B.Est); Nord = -NuagesSol::Dot(W, B.Sud); T = H.Mesure.X; }      // dans les nuages calcules, leur air a eux
 		FGlobeReleve R; R.Temperature = T; R.Vent = FMath::Sqrt(Est * Est + Nord * Nord) * 3.6; R.Cap = FMath::Atan2(float(-Est), float(-Nord)) * 180. / NuagesSol::Pi; R.Pression = C.P; const double Date = V.Air.Jour0 + V.Heure / 24. + std::atan2(N.y, N.x) / (2. * NuagesSol::Pi); R.Jour = FMath::FloorToInt32(Date); R.Heure = (Date - R.Jour) * 24.;
 		Texte = NuagesReleve(V.Images / V.AttenteTexte, R); V.Images = 0; V.AttenteTexte = 0.f;

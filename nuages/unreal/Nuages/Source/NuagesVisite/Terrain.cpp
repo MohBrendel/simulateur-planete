@@ -18,6 +18,14 @@
 
 IMPLEMENT_MODULE(FDefaultModuleImpl, NuagesVisite)
 
+namespace NuagesMer
+{
+using std::cos; using std::exp; using std::floor; using std::sin; using std::sqrt;
+#include "../../Shaders/Houle.ush"
+struct FTemps { float T = 0.f, X = 1.f, Y = 0.f, V = 5.f; };      // l'heure des vagues, ou va le vent (est, sud) et sa vitesse
+static FTemps& Temps() { static FTemps M; return M; }
+}
+
 using namespace NuagesSol;
 NUAGES_API const NuagesSol::Terrain& NuagesLeSol();
 NUAGES_API NuagesSol::D3& NuagesAncre();
@@ -45,10 +53,10 @@ namespace
 		auto Octet = [](float X) { return uint8(Borne(X, 0.f, 1.f) * 255.f + .5f); }; const int32 V = int32(M.P.size() / 3), E = int32(M.E.size() / 4); S->P.Reserve(V); S->N.Reserve(V); S->C.Reserve(V); for (TArray<FVector2D>& U : S->U) U.Reserve(V);
 		for (int32 I = 0; I < V; ++I) { S->P.Add(FVector(M.P[I * 3], -M.P[I * 3 + 1], M.P[I * 3 + 2]) * 100.); S->N.Add(FVector(M.N[I * 3], -M.N[I * 3 + 1], M.N[I * 3 + 2])); const float* U = &M.U[I * 7]; S->U[0].Add(FVector2D(U[0], U[1])); S->U[1].Add(FVector2D(U[2], U[3])); S->U[2].Add(FVector2D(U[4], M.C[I * 4 + 3])); S->U[3].Add(FVector2D(U[5], U[6])); S->C.Add(FColor(Octet(M.C[I * 4]), Octet(M.C[I * 4 + 1]), Octet(M.C[I * 4 + 2]), Octet(M.C[I * 4 + 3]))); }
 		S->T.Append(M.T.data(), int32(M.T.size())); S->Te.Append(M.Te.data(), int32(M.Te.size())); if (M.Te.empty()) return S;
-		for (int32 I = 0; I < E; ++I)      // l'eau : verte pres du bord, bleu nuit au large
+		for (int32 I = 0; I < E; ++I)      // l'eau : son fond, et si c'est un lac
 		{
-			const float* X = &M.E[I * 4]; const D3 N = Unite(M.Centre + D3{ X[0], X[1], X[2] }); const float F = Lisse(0.f, 40.f, X[3]);
-			S->Pe.Add(FVector(X[0], -X[1], X[2]) * 100.); S->Ne.Add(FVector(N.x, -N.y, N.z)); S->Ce.Add(FColor(Octet(Mele(.30f, .10f, F)), Octet(Mele(.52f, .22f, F)), Octet(Mele(.52f, .36f, F)), 255));
+			const float* X = &M.E[I * 4]; const D3 Q = M.Centre + D3{ X[0], X[1], X[2] }, N = Unite(Q);
+			S->Pe.Add(FVector(X[0], -X[1], X[2]) * 100.); S->Ne.Add(FVector(N.x, -N.y, N.z)); S->Ue.Add(FVector2D(std::min(X[3], 1000.f), Long(Q) - R > 1.5 ? 1. : 0.));
 		}
 		return S;
 	}
@@ -63,27 +71,45 @@ void ANuagesTerrain::BeginPlay()
 	{
 		UMaterialInstanceDynamic* M = UMaterialInstanceDynamic::Create(MatiereSol, this); M->SetTextureParameterValue(TEXT("Ton"), Ton); M->SetTextureParameterValue(TEXT("Pente"), Pente); M->SetScalarParameterValue(TEXT("Fin"), 1.f); MatiereSol = M;
 	}
+	if (MatiereEau) { UMaterialInstanceDynamic* M = UMaterialInstanceDynamic::Create(MatiereEau, this); MatiereEau = M; Mer = M; }
+	NuagesMer::Temps().V = 0.f;
 	if (!NuagesLeSol().C.L) NuagesArrivee().Sol = 1.f;
 	if (!NuagesLeSol().C.L && GEngine) GEngine->AddOnScreenDebugMessage(70, 60.f, FColor::Red, TEXT("Sol introuvable : à l'accueil, prépare la visite"));
 }
 
 void ANuagesTerrain::EndPlay(const EEndPlayReason::Type Raison) { for (FChantier& C : Chantiers) C.Travail.Wait(); Chantiers.clear(); Poses.clear(); Super::EndPlay(Raison); }
 
+/** Le vent qui leve les vagues : celui du releve affiche, au ras du sol. Il ne change qu'avec l'ancrage, sinon les vagues sauteraient. */
+void ANuagesTerrain::Souffle()
+{
+	// shortcut: la mer est deja levee pour le vent du moment et la houle venue de loin manque, d'ou au moins 3 m/s ; a revoir quand la meteo avancera en jeu
+	const float E = NuagesArrivee().Vent[0], N = NuagesArrivee().Vent[1], V = std::hypot(E, N); if (!(V > 0.f)) return;
+	NuagesMer::FTemps& M = NuagesMer::Temps(); M.X = E / V; M.Y = -N / V; M.V = Borne(V, 3.f, 14.f);
+	if (Mer) Mer->SetVectorParameterValue(TEXT("Vent"), FLinearColor(M.X, M.Y, M.V));
+}
+
 void ANuagesTerrain::Pose(Cle K, const FTerrainMorceau& M)
 {
 	// shortcut: ProceduralMeshComponent garde aussi les points en memoire vive (environ 0,7 Mo par morceau) ; un dessin a nous le jour ou la memoire manque
 	UProceduralMeshComponent* C = NewObject<UProceduralMeshComponent>(this); C->SetupAttachment(RootComponent); C->SetCollisionEnabled(ECollisionEnabled::NoCollision); C->SetCastShadow(K.n >= 11); C->SetVisibility(false); C->SetRelativeTransform(Place(FAxes(Ancre), M.Centre));
-	const TArray<FProcMeshTangent> Aucune; const TArray<FVector2D> Rien; C->CreateMeshSection(0, M.P, M.T, M.N, M.U[0], M.U[1], M.U[2], M.U[3], M.C, Aucune, false); C->SetMaterial(0, MatiereSol);
-	if (M.Te.Num() > 0) { C->CreateMeshSection(1, M.Pe, M.Te, M.Ne, Rien, M.Ce, Aucune, false); C->SetMaterial(1, MatiereEau); }
-	C->RegisterComponent(); FPose P; P.Maille = C; P.Centre = M.Centre; P.Bas = M.Bas; P.Hautm = M.Hautm; P.Lu = Image; Poses[K] = P;
+	const TArray<FProcMeshTangent> Aucune; C->CreateMeshSection(0, M.P, M.T, M.N, M.U[0], M.U[1], M.U[2], M.U[3], M.C, Aucune, false); C->SetMaterial(0, MatiereSol);
+	C->RegisterComponent(); FPose P; P.Maille = C;
+	if (M.Te.Num() > 0)      // l'eau a part : elle est transparente et ne fait pas d'ombre sur son fond
+	{
+		P.Eau = NewObject<UProceduralMeshComponent>(this); P.Eau->SetupAttachment(C); P.Eau->SetCollisionEnabled(ECollisionEnabled::NoCollision); P.Eau->SetCastShadow(false); P.Eau->SetVisibility(false);
+		P.Eau->CreateMeshSection(0, M.Pe, M.Te, M.Ne, M.Ue, TArray<FColor>(), Aucune, false); P.Eau->SetMaterial(0, MatiereEau); P.Eau->RegisterComponent();
+	}
+	P.Centre = M.Centre; P.Bas = M.Bas; P.Hautm = M.Hautm; P.Lu = Image; Poses[K] = P;
 }
 
 void ANuagesTerrain::Tick(float Duree)
 {
 	Super::Tick(Duree); const Terrain& Sol = NuagesLeSol(); APlayerCameraManager* Camera = UGameplayStatics::GetPlayerCameraManager(this, 0); if (!Sol.C.L || !Camera) return; ++Image;
-	const D3 A = NuagesAncre(); const FAxes Axes(A); if (Long(A - Ancre) > 0.) { Ancre = A; for (auto& P : Poses) P.second.Maille->SetRelativeTransform(Place(Axes, P.second.Centre)); }
+	const D3 A = NuagesAncre(); const FAxes Axes(A); if (Long(A - Ancre) > 0.) { Ancre = A; Souffle(); for (auto& P : Poses) P.second.Maille->SetRelativeTransform(Place(Axes, P.second.Centre)); }
+	const bool bCharge = NuagesArrivee().Sol < 1.f; if (bCharge || NuagesMer::Temps().V == 0.f) Souffle();
+	NuagesMer::Temps().T += Duree; if (Mer) Mer->SetScalarParameterValue(TEXT("Temps"), NuagesMer::Temps().T);
 	// Ce qui est pret : pas plus de 2 ms par image, pour que le vol reste fluide, et 30 derriere l'ecran de chargement
-	const bool bCharge = NuagesArrivee().Sol < 1.f; const double Fin = FPlatformTime::Seconds() + (bCharge ? .03 : .002);
+	const double Fin = FPlatformTime::Seconds() + (bCharge ? .03 : .002);
 	for (size_t I = 0; I < Chantiers.size() && FPlatformTime::Seconds() < Fin;) if (Chantiers[I].Travail.IsReady()) { Pose(Chantiers[I].Cle, *Chantiers[I].Travail.Get()); if (I + 1 < Chantiers.size()) Chantiers[I] = MoveTemp(Chantiers.back()); Chantiers.pop_back(); } else ++I;
 	const D3 Oeil = Planete(Axes, Camera->GetCameraLocation()); std::vector<std::pair<double, Cle>> Voulus;
 	auto Pret = [this](Cle K) -> const FPose* { const auto P = Poses.find(K); if (P == Poses.end()) return nullptr; P->second.Lu = Image; return &P->second; };
@@ -100,8 +126,8 @@ void ANuagesTerrain::Tick(float Duree)
 	}
 	for (auto P = Poses.begin(); P != Poses.end();)
 	{
-		FPose& M = P->second; const bool bVoir = M.Vu == Image; if (bVoir != M.bVisible) { M.bVisible = bVoir; M.Maille->SetVisibility(bVoir); }
-		if (P->first.n > 0 && Image - M.Lu > GARDE) { M.Maille->DestroyComponent(); P = Poses.erase(P); } else ++P;
+		FPose& M = P->second; const bool bVoir = M.Vu == Image; if (bVoir != M.bVisible) { M.bVisible = bVoir; M.Maille->SetVisibility(bVoir, true); }
+		if (P->first.n > 0 && Image - M.Lu > GARDE) { if (M.Eau) M.Eau->DestroyComponent(); M.Maille->DestroyComponent(); P = Poses.erase(P); } else ++P;
 	}
 }
 
@@ -120,7 +146,7 @@ void ANuagesVisiteur::Place()
 {
 	const D3 Haut = Unite(Ou); if (Long(Haut - NuagesAncre()) * R > 20000. + .3 * Hauteur) NuagesAncre() = Haut;
 	const FAxes A(NuagesAncre()); auto Axe = [&A](D3 D) { return FVector(Dot(D, A.Est), Dot(D, A.Sud), Dot(D, A.Haut)); };
-	SetActorLocation(Monde(A, Ou)); Vers = FRotationMatrix::MakeFromXZ(Axe(Cap * std::cos(Site * DEGRES) + Haut * std::sin(Site * DEGRES)), Axe(Haut)).Rotator();
+	SetActorLocation(Monde(A, Ou + Haut * Onde)); Vers = FRotationMatrix::MakeFromXZ(Axe(Cap * std::cos(Site * DEGRES) + Haut * std::sin(Site * DEGRES)), Axe(Haut)).Rotator();
 }
 
 void ANuagesVisiteur::Vole(double Duree, FVector Ordre, double Tourne, double Leve, double Fois)
@@ -128,7 +154,7 @@ void ANuagesVisiteur::Vole(double Duree, FVector Ordre, double Tourne, double Le
 	const Terrain& Sol = NuagesLeSol(); auto Plancher = [&](D3 N) { if (!Sol.C.L) return OEIL; const Point P = Sol.Lis(N, .15f); return std::max(P.h, P.eau) + OEIL; };
 	Regarde(Tourne, Leve); D3 Haut = Unite(Ou); const D3 Regard = Cap * std::cos(Site * DEGRES) + Haut * std::sin(Site * DEGRES), Droite = Croix(Cap, Haut);
 	const D3 Voulu = (Regard * Ordre.X + Droite * Ordre.Y + Haut * Ordre.Z) * (std::max(Long(Ou) - R - Plancher(Haut), 3.) * Fois);      // en une seconde, on parcourt sa hauteur
-	Elan = Elan + (Voulu - Elan) * (1. - std::exp(-6. * Duree)); Ou = Ou + Elan * Duree; Haut = Unite(Ou); const double Bas = Plancher(Haut);
+	Onde = 0.; Elan = Elan + (Voulu - Elan) * (1. - std::exp(-6. * Duree)); Ou = Ou + Elan * Duree; Haut = Unite(Ou); const double Bas = Plancher(Haut);
 	Ou = Haut * (R + std::min(std::max(Long(Ou) - R, Bas), 3e7)); Hauteur = Long(Ou) - R - Bas; Regarde(0., 0.); Place();
 	if (Hauteur < .05 && Ordre.Z <= 0. && Duree > 0.) SePose();
 }
@@ -157,7 +183,12 @@ void ANuagesVisiteur::Marche(double Duree, FVector Ordre, double Tourne, double 
 	if (!bAir && Ordre.Z > 0.) { bAir = true; Chute = SAUT; }
 	if (bAir || Pieds > Bas + MARCHE) { bAir = true; Chute -= 9.81 * Duree; Pieds += Chute * Duree; if (Pieds <= Bas) { Pieds = Bas; Chute = 0.; bAir = false; } }
 	else Pieds += (Bas - Pieds) * (1. - std::exp(-12. * Duree));      // le regard ne tressaute pas a chaque motte
-	Ou = Haut * (R + Pieds + OEIL); Hauteur = Pieds - Bas; Regarde(0., 0.); Place();
+	Ou = Haut * (R + Pieds + OEIL); Hauteur = Pieds - Bas; Regarde(0., 0.); Onde = 0.;
+	if (const Point P = Sol.C.L ? Sol.Lis(Haut, .15f) : Point(); P.eau > P.h)      // dans l'eau, une vague souleve le regard au lieu de passer par-dessus
+	{
+		const FVector M = Monde(FAxes(NuagesAncre()), Ou) / 100.; const NuagesMer::FTemps& H = NuagesMer::Temps(); Onde = std::max(0., P.eau + NuagesMer::Houle(float(M.X), float(M.Y), H.T, H.X, H.Y, H.V, P.eau - P.h, P.eau > 1.5f ? 1.f : 0.f) + .2 - Pieds - OEIL);
+	}
+	Place();
 }
 
 void ANuagesVisiteur::BeginPlay()

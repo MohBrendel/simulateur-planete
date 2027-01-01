@@ -27,7 +27,7 @@ inline float Lisse(float a, float b, float x) { x = Borne((x - a) / (b - a), 0.f
 inline float Mele(float a, float b, float t) { return a + (b - a) * t; }
 
 /** Ce que l'accueil dit a la visite : arriver a pied, a l'ancrage. Puis ou en sont le sol et les nuages d'ici, 1 : prets. */
-struct Arrivee { bool bPied = false; float Sol = 1.f, Nuages = 1.f; };
+struct Arrivee { bool bPied = false; float Sol = 1.f, Nuages = 1.f; float Vent[2] = {}; };
 
 /** Nombre de 0 a 1, le meme a chaque fois pour les memes entiers. */
 inline uint32_t Melange(int32_t x, int32_t y, uint32_t s) { uint32_t h = uint32_t(x) * 0x27d4eb2du ^ uint32_t(y) * 0x165667b1u ^ s * 0x9e3779b9u; h ^= h >> 15; h *= 0x85ebca6bu; h ^= h >> 13; h *= 0xc2b2ae35u; return h ^ h >> 16; }
@@ -215,7 +215,7 @@ struct Terrain
 			h += float(w) * q; gx += float(w) * x; gy += float(w) * y; poids += w; if (w == 1.) break;
 		}
 		h /= float(poids); gx /= float(poids); gy /= float(poids); Point r; const float p = std::sqrt(gx * gx + gy * gy);
-		if (l.eau > -1e8f) { const float b = l.bord + .12f * Bruit(n.x * R / 2600., (n.y + n.z) * R / 2600., 11).v, d = Lisse(.38f, .75f, b); h = Mele(h, std::min(h, l.eau - 1.f - 45.f * d), Lisse(.30f, .50f, b)); if (b > .3f) r.eau = l.eau; }
+		if (l.eau > -1e8f) { const float b = l.bord + .12f * Bruit(n.x * R / 2600., (n.y + n.z) * R / 2600., 11).v, d = Lisse(.38f, .75f, b), f = l.eau - 1.f - 45.f * d + .5f * Bruit(n.x * R / 34., (n.y + n.z) * R / 34., 12).v; h = Mele(h, .5f * (h + f - std::sqrt((h - f) * (h - f) + 4.f)), Lisse(.30f, .50f, b)); if (b > .3f) r.eau = l.eau; }
 		if (h < 4.f && l.h < 60.f && r.eau < -1e8f) r.eau = 0.f;
 		r.h = h; Pierres(l, p, r); Couleur(l, h, p, n, maille, r); return r;
 	}
@@ -225,8 +225,8 @@ struct Terrain
 		const float roc = Lisse(.42f, .85f, p); float tache = 1.f; { double f = 1. / 700.; for (int k = 0; k < 5 && 1. / f > 2.f * maille; ++k, f *= 4.3) tache += .10f * Bruit(n.x * R * f, (n.y + .7 * n.z) * R * f, 21 + 10 * k).v; }
 		 const uint8_t* c = PATINE[std::min<int>(l.roche, 40)]; r.roc = roc; const float neige = std::max(Lisse(.42f, .58f, l.glace + .22f * Bruit(n.x * R / 3100., (n.y + .7 * n.z) * R / 3100., 23).v), Lisse(-120.f, 220.f, h - ((l.temp + 6.f) / .0062f - 200.f * std::min(l.pluie, 3.f)) - 260.f * Lisse(.5f, 1.1f, p) + 90.f * Bruit(n.x * R / 400., (n.y + .7 * n.z) * R / 400., 22).v)), sable = Lisse(1.f, 8.f, l.sable) * (1.f - roc), plage = h > -30.f && l.eau < -1e8f ? (1.f - roc) * (1.f - Lisse(4.f, 6.f, h)) : 0.f; static const float BLANC[3] = { .93f, .95f, .97f }, SABLE[3] = { .925f, .757f, .506f }, PLAGE[3] = { .84f, .776f, .686f };
 		r.pierres *= 1.f - neige; r.neige = neige; r.sable = std::max(sable, plage); r.gravier = Borne(l.gravier + .8f * Lisse(.3f, .65f, p) + (maille < 1.f ? .35f * Bruit(n.x * R / 4., (n.y + .7 * n.z) * R / 4., 24).v * (l.gravier > 0.f) : 0.f), 0.f, 1.f) * (1.f - sable);
-		if (r.eau > -1e8f) r.trempe = 1.f - Lisse(.1f, .7f, h - r.eau); r.trempe = std::max(r.trempe, .3f * Lisse(1.5f, 3.f, l.pluie) * (1.f - sable));      // l'eau monte de quelques decimetres dans le sol ; au-dela de trois metres de pluie par an, il ne seche plus
-		for (int k = 0; k < 3; ++k) { float t = Mele(l.teinte[k], .8f * c[k] / 255.f, roc * .85f); t = Mele(t, SABLE[k], sable * .6f); t = Mele(t, PLAGE[k], plage * .7f) * tache; if (h < 0.f) t *= .55f; r.c[k] = Borne(Mele(t, BLANC[k], neige), 0.f, 1.f); }
+		if (r.eau > -1e8f) r.trempe = h < r.eau ? 1.f - .2f * Lisse(0.f, .1f, r.eau - h) : 1.f - Lisse(.1f, .7f, h - r.eau); r.trempe = std::max(r.trempe, .3f * Lisse(1.5f, 3.f, l.pluie) * (1.f - sable));      // l'eau monte de quelques decimetres dans le sol ; au-dela de trois metres de pluie par an, il ne seche plus
+		for (int k = 0; k < 3; ++k) { float t = Mele(l.teinte[k], .8f * c[k] / 255.f, roc * .85f); t = Mele(t, SABLE[k], sable * .6f); t = Mele(t, PLAGE[k], plage * .7f) * tache; r.c[k] = Borne(Mele(t, BLANC[k], neige), 0.f, 1.f); }
 	}
 	double Altitude(D3 n, float maille = 2.f) const { return Lis(n, maille).h; }
 	/** Altitudes (m) et niveau de l'eau (-1e9 : a sec) sur un carre de cote (m) centre en n, N x N, du nord au sud puis d'ouest en est. Lisible depuis n'importe quel fil d'execution. */
@@ -296,11 +296,13 @@ inline void Sculpte(Morceau& m, const Pierre& r, int f, D3 o, D3 z, int finesse)
 	for (int t : B.t) m.T.push_back(de + t);
 }
 
+constexpr float RIVE = .4f;      // m : jusqu'ou l'eau monte sur la plage, entre deux vagues
+
 inline Morceau Batit(const Terrain& S, Cle c)
 {
 	constexpr int M = COTE + 3; const double k = Pi / 2. / double(1 << c.n), pas = k / COTE; const float maille = float(Taille(c.n) / COTE); Morceau m; std::vector<Point> q(M * M); std::vector<D3> d(M * M), p(M * M);
 	const D3 mi = Milieu(c); m.Centre = mi * (R + S.C.Lis(mi).h); m.Bas = 1e9f; m.Hautm = -1e9f; bool mouille = false;
-	for (int j = 0; j < M; ++j) for (int i = 0; i < M; ++i) { const int a = j * M + i; d[a] = Direction(c.f, -Pi / 4. + c.i * k + (i - 1) * pas, -Pi / 4. + c.j * k + (j - 1) * pas); q[a] = S.Lis(d[a], maille); p[a] = d[a] * (R + q[a].h) - m.Centre; if (q[a].h < q[a].eau) mouille = true; m.Bas = std::min(m.Bas, q[a].h); m.Hautm = std::max(m.Hautm, q[a].h); }
+	for (int j = 0; j < M; ++j) for (int i = 0; i < M; ++i) { const int a = j * M + i; d[a] = Direction(c.f, -Pi / 4. + c.i * k + (i - 1) * pas, -Pi / 4. + c.j * k + (j - 1) * pas); q[a] = S.Lis(d[a], maille); p[a] = d[a] * (R + q[a].h) - m.Centre; if (q[a].h < q[a].eau + RIVE) mouille = true; m.Bas = std::min(m.Bas, q[a].h); m.Hautm = std::max(m.Hautm, q[a].h); }
 	constexpr int V = COTE + 1; const float jupe = maille * 3.f + float(Taille(c.n) * Taille(c.n) / (8. * R)) * .1f; m.P.reserve((V * V + 4 * V) * 3); m.N.reserve(m.P.capacity()); m.C.reserve((V * V + 4 * V) * 4);
 	auto Pose = [&](int i, int j, float bas) { const int a = (j + 1) * M + i + 1; const D3 x = p[a] - d[a] * bas, n = Unite(Croix(p[a + 1] - p[a - 1], p[a + M] - p[a - M])); for (double t : { x.x, x.y, x.z }) m.P.push_back(float(t)); for (double t : { n.x, n.y, n.z }) m.N.push_back(float(t)); m.C.insert(m.C.end(), { q[a].c[0], q[a].c[1], q[a].c[2], q[a].roc }); const int o = std::min<int>(q[a].roche, 40); m.U.insert(m.U.end(), { MATIERE[o] + PATINE[o][2] / 256.f, q[a].gravier, q[a].sable, q[a].neige, q[a].trempe, PATINE[o][0] / 255.f, PATINE[o][1] / 255.f }); };
 	for (int j = 0; j < V; ++j) for (int i = 0; i < V; ++i) Pose(i, j, 0.f);
@@ -317,8 +319,8 @@ inline Morceau Batit(const Terrain& S, Cle c)
 	}
 	if (mouille)
 	{
-		m.E.resize(V * V * 4); for (int j = 0; j < V; ++j) for (int i = 0; i < V; ++i) { const int a = (j + 1) * M + i + 1; float n = q[a].eau; for (int b : { -1, 1, -M, M, -M - 1, M + 1, M - 1, 1 - M }) n = std::max(n, q[a + b].eau); if (n < -1e8f) n = q[a].h; const D3 x = d[a] * (R + n) - m.Centre; float* e = &m.E[(j * V + i) * 4]; e[0] = float(x.x); e[1] = float(x.y); e[2] = float(x.z); e[3] = n - q[a].h; }
-		for (int j = 0; j < COTE; ++j) for (int i = 0; i < COTE; ++i) { const int a = j * V + i; bool eau = false; for (int b : { a, a + 1, a + V, a + V + 1 }) eau |= m.E[b * 4 + 3] > 0.f; if (eau) Carre(m.Te, a, a + 1, a + V, a + V + 1); }
+		m.E.resize(V * V * 4); for (int j = 0; j < V; ++j) for (int i = 0; i < V; ++i) { const int a = (j + 1) * M + i + 1; float n = q[a].eau; for (int b : { -1, 1, -M, M, -M - 1, M + 1, M - 1, 1 - M }) n = std::max(n, q[a + b].eau); const bool sec = n < -1e8f; if (sec) n = q[a].h; const D3 x = d[a] * (R + n) - m.Centre; float* e = &m.E[(j * V + i) * 4]; e[0] = float(x.x); e[1] = float(x.y); e[2] = float(x.z); e[3] = sec ? -9.f : n - q[a].h; }
+		for (int j = 0; j < COTE; ++j) for (int i = 0; i < COTE; ++i) { const int a = j * V + i; bool eau = false; for (int b : { a, a + 1, a + V, a + V + 1 }) eau |= m.E[b * 4 + 3] > -RIVE; if (eau) Carre(m.Te, a, a + 1, a + V, a + V + 1); }
 	}
 	return m;
 }

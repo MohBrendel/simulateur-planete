@@ -14,8 +14,8 @@ template<class T> struct TFutureV { std::shared_ptr<std::future<T>> f; T v; bool
 template<class F> auto AsyncV(EAsyncExecution, F f) { using T = decltype(f()); return TFutureV<T>{ std::make_shared<std::future<T>>(std::async(std::launch::async, f)), T() }; }
 struct UProceduralMeshComponent : USceneComponent
 {
-	static inline int nb = 0; FTransformV t{ FMatrixV({}, {}, {}, {}) }; TArrayV<FVector> P; UProceduralMeshComponent() { ++nb; } void SetCollisionEnabled(ECollisionEnabled::Type) {} void SetCastShadow(bool) {} void SetVisibility(bool) {} void SetRelativeTransform(FTransformV x) { t = x; }
-	using V2 = TArrayV<FVector2D>; void CreateMeshSection(int32 s, const TArrayV<FVector>& p, const TArrayV<int32>&, const TArrayV<FVector>& n, const V2&, const TArrayV<FColorV>& c, const TArrayV<FProcMeshTangent>&, bool) { assert(s == 1 && p.Num() == n.Num() && p.Num() == c.Num()); }
+	static inline int nb = 0; FTransformV t{ FMatrixV({}, {}, {}, {}) }; TArrayV<FVector> P; UProceduralMeshComponent() { ++nb; } void SetCollisionEnabled(ECollisionEnabled::Type) {} void SetCastShadow(bool) {} void SetVisibility(bool, bool = false) {} void SetRelativeTransform(FTransformV x) { t = x; }
+	using V2 = TArrayV<FVector2D>; void CreateMeshSection(int32 s, const TArrayV<FVector>& p, const TArrayV<int32>&, const TArrayV<FVector>& n, const V2& u, const TArrayV<FColorV>&, const TArrayV<FProcMeshTangent>&, bool) { assert(!s && p.Num() == n.Num() && p.Num() == u.Num()); P = p; }
 	void CreateMeshSection(int32 s, const TArrayV<FVector>& p, const TArrayV<int32>&, const TArrayV<FVector>& n, const V2& a, const V2& b, const V2& d, const V2& e, const TArrayV<FColorV>& c, const TArrayV<FProcMeshTangent>&, bool) { assert(!s && p.Num() == n.Num() && p.Num() == c.Num()); for (const V2* u : { &a, &b, &d, &e }) assert(u->Num() == p.Num()); for (int32 i = 0; i < p.Num(); ++i) assert(a[i].X >= 0. && a[i].X < 7. && a[i].Y >= 0. && a[i].Y <= 1. && b[i].X >= 0. && b[i].X <= 1. && b[i].Y >= 0. && b[i].Y <= 1. && d[i].X >= 0. && d[i].X <= 1.); P = p; }
 	void SetMaterial(int32, UMaterialInterface*) {} void RegisterComponent() {} void DestroyComponent() { --nb; delete this; }
 };
@@ -71,6 +71,14 @@ int main()
 		ANuagesVisiteur M; NuagesArrivee() = { true, 0.f, 0.f }; M.BeginPlay(); assert(M.bPied && M.bAttend && Long(Unite(M.Ou) - NuagesAncre()) * R < .01 && M.Site == 0.); const D3 O = M.Ou; for (int i = 0; i < 660; ++i) M.Marche(1 / 60., FVector(1., 0., 0.), 0., 0., false);
 		const double fait = Long(M.Ou - O); printf("a pied : %.1f m en 11 s\n", fait); assert(fait > 11. && fait < 16.5); const double Z = M.Pieds; double haut = 0.; for (int i = 0; i < 120; ++i) { M.Marche(1 / 60., FVector(0., 0., i == 0), 0., 0., false); haut = std::max(haut, M.Pieds - Z); } assert(haut > .35 && haut < .6 && !M.bAir);
 		ANuagesTerrain Q; Q.BeginPlay(); Cam.ou = M.GetActorLocation(); Q.Tick(.02f); assert(NuagesArrivee().Sol < 1.f); for (int i = 0; i < 4000 && NuagesArrivee().Sol < 1.f; ++i) { for (auto& c : Q.Chantiers) c.Travail.Wait(); Q.Tick(.02f); } printf("arrivee : %zu morceaux\n", Q.Poses.size()); assert(NuagesArrivee().Sol == 1.f); Q.EndPlay(EEndPlayReason::Quit);
+	}
+	// La houle : l'ecart-type annonce, presque rien au bord, et l'eau de la mer a part du sol
+	{
+		const float V = 8.f, F = NuagesMer::HouleForce(V, 0.f); double s = 0., s2 = 0., bord = 0.; for (int i = 0; i < 40000; ++i) { const float x = 7.3f * float(i), y = 3.1f * float(i % 977); const double h = NuagesMer::Houle(x, y, .1f * float(i), .8f, .6f, V, 50.f, 0.f); s += h; s2 += h * h; bord = std::max(bord, std::fabs(double(NuagesMer::Houle(x, y, .1f * float(i), .8f, .6f, V, 0.f, 0.f)))); }
+		s /= 40000.; s2 = std::sqrt(s2 / 40000. - s * s); printf("houle : moyenne %.3f m, ecart-type %.3f pour %.3f voulu, au bord %.2f m\n", s, s2, F, bord); assert(std::fabs(s) < .03 && std::fabs(s2 / F - 1.) < .15 && bord < .2);
+		{ ANuagesTerrain Q; Q.Mer = nullptr; NuagesArrivee().Vent[0] = -6.f; NuagesArrivee().Vent[1] = 8.f; Q.Souffle(); const auto& W = NuagesMer::Temps(); assert(W.V == 10.f && W.X < -.59f && W.Y < -.79f); }      // vers l'ouest et le nord
+		const auto M = Prepare({ 5, 6, 30, 30 }); assert(M->Te.Num() > 0 && M->Ue.Num() == M->Pe.Num() && M->Ue[0].X > 50. && M->Ue[0].Y == 0.);
+		ANuagesVisiteur N; N.Ou = Unite(D3{ .5, .5, -.6 }) * (R + .3); N.Cap = { 0., 0., 1. }; N.SePose(); double haut = 0.; for (int i = 0; i < 900; ++i) { NuagesMer::Temps().T += 1 / 60.f; N.Marche(1 / 60., FVector(0., 0., 0.), 0., 0., false); haut = std::max(haut, N.Onde); } printf("a la nage : souleve de %.2f m\n", haut); fflush(stdout); assert(haut > .05 && haut < 3. && std::fabs(N.Pieds + 1.5) < .01);
 	}
 	// Les pierres : sur une face, le monde retrouve la meme, on ne traverse pas les grosses et on monte sur les petites
 	{

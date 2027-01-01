@@ -45,23 +45,36 @@ def cree_terrain(outils, image):
     dessin.recompile_material(m); outils["actifs"].save_loaded_asset(m); return m
 
 
+def cree_mer(outils, bruit):
+    """Dans l'editeur : l'eau. Unreal dessine sa transparence (Single Layer Water) : il lit le fond derriere elle et compte la lumiere absorbee en route. Coefficients par centimetre."""
+    import unreal
+    dessin, P, F = outils["dessin"], unreal.MaterialProperty, unreal.CustomMaterialOutputType; m = outils["actif"]("M_Mer", unreal.Material, unreal.MaterialFactoryNew()); dessin.delete_all_material_expressions(m); noeud = lambda classe, y, x=-800: dessin.create_material_expression(m, classe, x, y)
+    outils["regle"](m, shading_model=unreal.MaterialShadingModel.MSM_SINGLE_LAYER_WATER, two_sided=True, tangent_space_normal=False)
+    e = {"Br": outils["image"](noeud, bruit, 0), "WP": noeud(unreal.MaterialExpressionWorldPosition, 200), "Oeil": noeud(unreal.MaterialExpressionCameraPositionWS, 280), "N": noeud(unreal.MaterialExpressionVertexNormalWS, 360), "E": noeud(unreal.MaterialExpressionTextureCoordinate, 440), "Vent": outils["couleur"](noeud, "Vent", 520, (1, 0, 5)), "Temps": outils["nombre"](noeud, "Temps", 700, 0.)}
+    code = "float3 v = (Oeil - WP)/100.; float d = length(v); FMer r = MerVue(Br, BrSampler, WP.xy/100., d, abs(dot(v, N))/max(d, .01), N, E, Vent.xyz, Temps); return "; une = lambda rend, sortie, y, **plus: outils["calcule"](noeud, code + rend, sortie, y, {**e, **plus}, ["/Plugin/Nuages/Mer.ush"])
+    vue = une("float4(r.Ecume.xxx*.8, r.Rugueux);", F.CMOT_FLOAT4, 0); outils["branche"](noeud, vue, P.MP_BASE_COLOR, P.MP_ROUGHNESS)
+    monte = outils["calcule"](noeud, "float d = length(Oeil - WP)/100.; return float3(0., 0., d > 600. ? 0. : 100.*Houle(WP.x/100., WP.y/100., Temps, Vent.x, Vent.y, Vent.z, E.x, E.y)*smoothstep(600., 200., d));", F.CMOT_FLOAT3, 900, {k: e[k] for k in ("WP", "Oeil", "E", "Vent", "Temps")}, ["/Plugin/Nuages/Houle.ush"])
+    if not all(dessin.connect_material_property(a, "", p) for a, p in ((une("r.Normale;", F.CMOT_FLOAT3, 300), P.MP_NORMAL), (une("r.Ecume;", F.CMOT_FLOAT1, 600), P.MP_OPACITY), (monte, P.MP_WORLD_POSITION_OFFSET))): raise RuntimeError("M_Mer non branchee")
+    # Eau pure : Pope et Fry 1997. Ce qu'elle porte (plancton, sable souleve par les vagues, limon des lacs) est regle a l'oeil
+    corps = noeud(unreal.MaterialExpressionSingleLayerWaterMaterialOutput, 1200, 0)
+    for nom, rend, y in (("ScatteringCoefficients", "return lerp(float3(.004, .007, .009), float3(.020, .030, .022), E.y)*(1. + 4.*exp(-max(E.x, 0.)/2.))/100.;", 1200), ("AbsorptionCoefficients", "return (float3(.340, .062, .020) + lerp(float3(.01, .012, .03), float3(.04, .05, .14), E.y))/100.;", 1400)):
+        if not dessin.connect_material_expressions(outils["calcule"](noeud, rend, F.CMOT_FLOAT3, y, {"E": e["E"]}), "", corps, nom): raise RuntimeError("transparence de l'eau non branchee : " + nom)
+    dessin.recompile_material(m); outils["actifs"].save_loaded_asset(m); return m
+
+
 def cree_carte():
     """Dans l'editeur : les deux matieres, le soleil, l'air, l'acteur qui pose le sol et celui qui fait les nuages."""
     import unreal
     sys.path.insert(0, ICI)
     if not hasattr(unreal, "NuagesVisite"): raise RuntimeError("plugin trop ancien : lance python3 nuages/unreal/installe.py")
     outils = {"unreal": unreal}; exec(open(ICI + "/scene.py", encoding="utf-8").read().rsplit("\n\ncree_carte(", 1)[0], outils); actif, regle, dessin, actifs, niveaux, acteurs, DOSSIER = (outils[k] for k in "actif regle dessin actifs niveaux acteurs DOSSIER".split())
-    P, image = unreal.MaterialProperty, images_vides(outils); terrain = cree_terrain(outils, image)
-    m = actif("M_Mer", unreal.Material, unreal.MaterialFactoryNew()); dessin.delete_all_material_expressions(m); m.set_editor_property("two_sided", True); noeud = lambda classe, y, x=-800: dessin.create_material_expression(m, classe, x, y)
-    c = outils["calcule"](noeud, "return pow(max(Teinte.rgb, 0.), 2.2)*.65;", unreal.CustomMaterialOutputType.CMOT_FLOAT3, 0, {"Teinte": noeud(unreal.MaterialExpressionVertexColor, 0)}); r = outils["nombre"](noeud, "Rugueux", 450, .12)
-    if not all(dessin.connect_material_property(e, "", p) for e, p in ((c, P.MP_BASE_COLOR), (r, P.MP_ROUGHNESS))): raise RuntimeError("M_Mer non branchee")
-    dessin.recompile_material(m); actifs.save_loaded_asset(m)
+    image = images_vides(outils); terrain = cree_terrain(outils, image)
     carte = DOSSIER + "/Visite"
     if actifs.does_asset_exist(carte): niveaux.load_level(carte); [acteurs.destroy_actor(a) for a in acteurs.get_all_level_actors()]
     else: niveaux.new_level(carte)
     pose = lambda classe, x=0., y=0., z=0., **r: acteurs.spawn_actor_from_class(classe, unreal.Vector(x, y, z), unreal.Rotator(**r)); mobile = unreal.ComponentMobility.MOVABLE
-    t = pose(unreal.NuagesTerrain); t.set_editor_property("matiere_sol", terrain); t.set_editor_property("matiere_eau", m)
-    *matieres_, images = outils["cree_materiau"](); n = outils["nuages"](pose, unreal.NuagesVisite, *matieres_, images); n.set_editor_property("matiere_film", cree_film(outils, images["Bruit"], image))
+    t = pose(unreal.NuagesTerrain); t.set_editor_property("matiere_sol", terrain)
+    *matieres_, images = outils["cree_materiau"](); t.set_editor_property("matiere_eau", cree_mer(outils, images["Bruit"])); n = outils["nuages"](pose, unreal.NuagesVisite, *matieres_, images); n.set_editor_property("matiere_film", cree_film(outils, images["Bruit"], image))
     outils["lumieres"](pose, cast_shadows=True, dynamic_shadow_distance_movable_light=500000., per_pixel_atmosphere_transmittance=True); outils["regle_vue"](pose)      # Visite.cpp tourne le soleil autour de la planete. Par pixel : de l'orbite, le soleil se couche sur l'horizon de chaque lieu, pas sur celui de l'oeil
     regle(pose(unreal.SkyAtmosphere).get_component_by_class(unreal.SkyAtmosphereComponent), mobility=mobile, bottom_radius=6371.)      # le haut de la planete est l'origine du monde : justement l'ancrage
     regle(pose(unreal.SkyLight).get_component_by_class(unreal.SkyLightComponent), mobility=mobile, real_time_capture=True); pose(unreal.PlayerStart)

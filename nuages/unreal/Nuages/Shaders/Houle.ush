@@ -1,0 +1,28 @@
+// La houle qui souleve l'eau. Le materiau de la mer et le C++ (ou l'on nage, Terrain.cpp) lisent ce meme fichier : rien que des flottants.
+#pragma once
+#ifdef __cplusplus
+#define HOULE inline
+#else
+#define HOULE
+#endif
+
+/** Ecart-type de la hauteur (m) d'une mer formee par ce vent (m/s) : Pierson et Moskowitz 1964, hauteur significative .21 v2/g. lac : 1 sur un lac, trop court pour de vraies vagues (a l'oeil). */
+HOULE float HouleForce(float vent, float lac) { return 0.00535f*vent*vent*(1.f - 0.75f*lac); }
+
+/** Hauteur de l'eau (m) au-dessus de son niveau. x, y : place (m) ; capx, capy : ou va le vent ; fond : profondeur, negative a terre. */
+HOULE float Houle(float x, float y, float temps, float capx, float capy, float vent, float fond, float lac)
+{
+	float force = HouleForce(vent, lac), haut = 0.f, creux = fond > 0.f ? fond : 0.f;
+	if (force > 0.195f*creux) force = 0.195f*creux;      // pres du bord, une vague deferle quand sa hauteur passe 0,78 fois le fond (McCowan 1894)
+	float qx = x - 1024.f*floor(x/1024.f), qy = y - 1024.f*floor(y/1024.f), longue = vent*vent*(1.f - 0.7f*lac);      // le motif se referme sur 1024 m, pour que la phase reste exacte loin de l'origine
+	longue = longue < 12.f ? 12.f : longue > 90.f ? 90.f : longue;
+	for (int i = 0; i < 5; i++)
+	{
+		float n = float(i), part = 1.f - 0.18f*n, biais = 0.42f*sin(2.4f*n + 0.5f), c = cos(biais), s = sin(biais), t = 6.28318f/1024.f;
+		float k = 1024.f/(longue*exp(-0.27f*n)), kx = t*floor(k*(capx*c - capy*s) + 0.5f), ky = t*floor(k*(capx*s + capy*c) + 0.5f);
+		haut += sqrt(part)*(exp(sin(kx*qx + ky*qy - sqrt(9.81f*sqrt(kx*kx + ky*ky))*temps + 1.9f*n) - 1.f) - 0.4658f);      // cretes pointues, creux larges
+	}
+	haut *= force*1.847f;      // 1,847 rend a la somme un ecart-type de 1
+	float bord = fond > 2.f ? 0.f : fond < 0.5f ? 1.f : (2.f - fond)/1.5f, w = 0.7f*temps + 2.5f*sin(0.021f*qx*0.8763f + 1.3f*sin(0.0123f*qy)) + 1.7f*sin(0.0307f*qy);      // le va-et-vient sur la plage : toutes les neuf secondes, jamais partout a la fois. A l'oeil
+	return haut + bord*(0.04f + 0.015f*vent*(1.f - 0.75f*lac))*sin(w + 0.5f*sin(w));
+}
