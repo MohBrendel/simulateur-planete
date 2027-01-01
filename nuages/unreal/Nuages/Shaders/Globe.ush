@@ -93,6 +93,15 @@ float4 GlobeVue(Texture2D Sol, SamplerState SolS, Texture2D Pente, SamplerState 
   return float4(lumiere + reste*fond, 1.);
 }
 
+float GlobeBruit(Texture3D Br, SamplerState BrS, float3 o) { return Texture3DSampleLevel(Br, BrS, (frac(o)*96. + .5)/97., 0).r; }
+
+// De pres, la part couverte q d'une maille de la meteo devient des nuages separes, sur la meme part du ciel. Quatre tailles de bruit ; celles qu'un pixel (km) ne voit plus restent une part. flou : bord du nuage
+// Rend ce qui est cache, et de combien on est dans le nuage (0 au bord)
+float2 GlobeMasse(Texture3D Br, SamplerState BrS, float3 w, float q, float km, float flou) {
+  float n = 0., perdu = 0., taille = 120., part = .5; for (int k = 0; k < 4; k++) { float voit = 1. - smoothstep(.01, .04, km/taille); if (voit > 0.) n += voit*part*(GlobeBruit(Br, BrS, w/taille + .37*k) - .5); perdu += (1. - voit*voit)*part*part; taille *= .33; part *= .8; }
+  q = clamp(q, .002, .995); float h = .0667*log(q/(1. - q)) - n; return float2(1./(1. + exp(-h/sqrt(.00778*perdu + flou*flou))), h);
+}
+
 // Les memes nuages pour la visite, devant le sol et le ciel d'Unreal : de l'orbite, puis du sol jusqu'a l'horizon. n : au-dessus de quel point est l'oeil ; haut : son altitude (km) ; fond : distance de ce qu'il y a derriere (km)
 // local : part des nuages calcules autour de l'oeil, qui remplacent ceux-ci a moins de 95 km. Rend une lumiere deja multipliee par la part cachee, qui est dans a
 float4 GlobeCouches(Texture2DArray Nue, SamplerState NueS, Texture2DArray Vent, SamplerState VentS, Texture2DArray ZNue, SamplerState ZNueS, Texture2DArray ZVent, SamplerState ZVentS, Texture3D Br, SamplerState BrS, FGlobeFilm film, FGlobeZone ici,
@@ -104,18 +113,16 @@ float4 GlobeCouches(Texture2DArray Nue, SamplerState NueS, Texture2DArray Vent, 
     float t = k < 3 ? (c > 0. && b < 0. ? c/(h - b) : -1.) : (b < 0. ? h - b : c < 0. ? -c/(h + b) : -1.); if (t <= 0. || t > fond) continue;
     float3 w = o + d*t, nw = normalize(w), vent = GlobeVent(Vent, VentS, ZVent, ZVentS, film, ici, nw, e); float vue = max(abs(dot(nw, d)), .02), km = t*pixel/sqrt(vue), mu = dot(nw, s);
     float a = GlobeNuage(Nue, NueS, ZNue, ZNueS, film, ici, nw, vent, e, km); if (a < .01) continue;
-    // De plus pres que les mailles de la meteo, la part couverte devient des nuages separes, sur la meme part du ciel
-    float q = a*a, pres = 1. - smoothstep(.4, 3., km);
-    if (pres > 0.) { float2 x = float2(Texture3DSampleLevel(Br, BrS, frac(w/210.), 0).r, Texture3DSampleLevel(Br, BrS, frac(w/57. + .37), 0).r); float f = smoothstep(.25, .75, x.x > 0. ? .65*x.x + .35*x.y : .5); q = lerp(q, saturate((1.15*q - f)/.15), pres); }
+    float3 cote = s - mu*nw; cote /= max(length(cote), 1e-3); float2 masse = GlobeMasse(Br, BrS, w, a*a, km, e < 2 ? .015 : .05); float q = masse.x;
     float loin = length(w - n*dot(w, n)), cache = saturate(GLOBE_CACHE[e]*q*(1. + .35*(1. - vue)/max(vue, .25)))*(1. - local*smoothstep(96., 53., loin))*(1. - r.a); if (cache < .002) continue;
     for (int i = 0; i < 6; i++) {                                                              // l'air jusqu'au nuage, a pas serres du cote du sol
       float u = i/6., v = (i + 1)/6.; if (k < 3) { u = 1. - (1. - u)*(1. - u); v = 1. - (1. - v)*(1. - v); } else { u *= u; v *= v; }
       float pas = (v - u)*(t - deja); float3 p = o + d*(deja + .5*(u + v)*(t - deja)); float y = max(length(p) - GLOBE_R, 0.), R = exp(-y/8.), B = exp(-y/1.2); float3 perte = GLOBE_RAYLEIGH*R + GLOBE_BRUME*1.11*B + GLOBE_OZONE*max(0., 1. - abs(y - 25.)/15.), passe = exp(-perte*pas);
       air += reste*GlobeSoleil(p, s)*(GLOBE_RAYLEIGH*R*(phaseR + .04) + GLOBE_BRUME*B*phaseM)*(1. - passe)/max(perte, 1e-7); reste *= passe;
     }
-    deja = t; float3 ciel = .08*float3(.55, .75, 1.)*smoothstep(-.10, .35, mu), cote = s - mu*nw; cote /= max(length(cote), 1e-3); float dessous = c < 0. ? 1. : 0.;
-    float relief = a - GlobeNuage(Nue, NueS, ZNue, ZNueS, film, ici, nw + cote*max(12., 2.*km)/GLOBE_R, vent, e, km), passe = lerp(1., e < 2 ? .5 - .25*a : .8, dessous);      // de dessous, un nuage epais est gris : reglage a l'oeil
-    float3 eclat = .78*GlobeSoleil(w, s)*(.12*smoothstep(-.12, .1, mu) + .88*max(mu, 0.))*clamp(1. + .9*relief, .55, 1.35)*passe + ciel; r += float4(eclat*reste + GLOBE_PI*air, 1.)*cache;
+    deja = t; float3 ciel = .08*float3(.55, .75, 1.)*smoothstep(-.10, .35, mu); float dessous = c < 0. ? 1. : 0.;
+    float relief = a - GlobeNuage(Nue, NueS, ZNue, ZNueS, film, ici, nw + cote*max(12., 2.*km)/GLOBE_R, vent, e, km), pas = max(.5, 1.5*km), bosse = e < 2 && km < 4. ? 6.*(masse.y - GlobeMasse(Br, BrS, w + cote*pas, a*a, km, .015).y) : 0., passe = lerp(1., e < 2 ? .5 - .25*a : .8, dessous);      // de dessous, un nuage epais est gris : reglage a l'oeil
+    float3 eclat = .78*GlobeSoleil(w, s)*(.12*smoothstep(-.12, .1, mu) + .88*max(mu, 0.))*clamp(1. + .9*relief + bosse, .4, 1.35)*passe + ciel; r += float4(eclat*reste + GLOBE_PI*air, 1.)*cache;
   }
   return float4(r.rgb*10./GLOBE_PI, r.a);                                                      // 10 : le soleil de scene.py
 }
