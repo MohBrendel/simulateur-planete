@@ -5,11 +5,11 @@
 
 struct FMer { float3 Normale; float Rugueux; float Ecume; };
 
-/** T : les trains de vagues (Houle.ush) ; p : place (m) ; E : fond (m, negatif a terre) et 1 sur un lac ; D : pente du fond ; N : normale du maillage, pour la rondeur de la planete ; Vent : x, y ou il va, z sa vitesse a 10 m (m/s) ; Glisse : le chemin de ce qui flotte (m), z la cambrure des trains ; Risee : le chemin des rafales (m), z la part blanche d'ecume ; Courte : la variance des pentes de chaque vague courte. */
+/** T : les trains de vagues (Houle.ush) ; p : place (m) ; E : fond (m, negatif a terre) et 1 sur un lac ou une riviere ; D : pente du fond, ou leur courant (m/s) ; N : normale du maillage, pour la rondeur de la planete ; Vent : x, y ou il va, z sa vitesse a 10 m (m/s) ; Glisse : le chemin de ce qui flotte (m), z la cambrure des trains ; Risee : le chemin des rafales (m), z la part blanche d'ecume ; Courte : la variance des pentes de chaque vague courte. */
 FMer MerVue(Texture3D Br, SamplerState BrS, float4 T[12], float2 p, float loin, float plat, float3 N, float2 E, float2 D, float3 Vent, float3 Glisse, float3 Risee, float Courte[12], float Temps)
 {
 	FMer r;
-	float pixel = loin*.0009/max(plat, .04); float4 o = Houle(T, p.x, p.y, E.x, D.x, D.y, pixel); float h = o.x, eau = E.x + h;      // eau : ce qu'il en reste ici, vague comprise
+	float pixel = loin*.0009/max(plat, .04); float4 o = Houle(T, p.x, p.y, E.x, D.x, D.y, pixel)*step(E.y, 0.); float h = o.x, eau = E.x + h;      // eau : ce qu'il en reste ici, vague comprise
 	// Les vagues de moins de 12 m, que le vent du moment leve et que le courant emporte ; elles s'eteignent sur les derniers decimetres
 	float calme = smoothstep(.02, .6, eau)*(1. - .5*E.y); float2 q = p - Glisse.xy, sens = dot(Vent.xy, Vent.xy) > .5 ? Vent.xy : float2(1., 0.);
 	// Les risees : une rafale ride l'eau en quelques secondes, et sous 1,9 m/s la viscosite eteint les rides. Un vent faible laisse donc des plaques lisses entre des plaques ridees
@@ -17,12 +17,22 @@ FMer MerVue(Texture3D Br, SamplerState BrS, float4 T[12], float2 p, float loin, 
 	float rides = .0011*sqrt(max(souffle*souffle - 3.6, 0.))*calme, pente = rides; float pentes[12]; for (int i = 0; i < 12; i++) { pentes[i] = Courte[i]*calme; pente += pentes[i]; }
 	float4 v = SolVaguesDe(Br, BrS, float2(q.x*sens.x + q.y*sens.y, q.y*sens.x - q.x*sens.y), pixel, Temps, pentes, rides, 12.);
 	float2 g = o.yz + float2(v.x*sens.x - v.y*sens.y, v.x*sens.y + v.y*sens.x);
+	// Une riviere : ses rides et son ecume filent avec le courant, en deux images qui se relaient ; au-dela d'un metre et demi par seconde elle blanchit
+	float vite = E.y*length(D), blanc = 0.;
+	[branch] if (vite > .05)
+	{
+		float2 f = D/vite; float poids = 0.; float4 n = 0.;
+		for (int k = 0; k < 2; k++) { float t = frac(Temps/3. + .5*k), w = 1. - abs(2.*t - 1.); float2 b = p - D*3.*t; b = float2(b.x*f.x + b.y*f.y, b.y*f.x - b.x*f.y); n += w*float4(SolBruit(Br, BrS, b/float2(9., 4.5), .31 + .37*k).rg, SolBruit(Br, BrS, b/float2(5., 1.7), .77 + .29*k).gb); poids += w; }
+		n = n/poids - .5; float2 c = (n.xy*smoothstep(1., .1, pixel) + .8*n.zw*smoothstep(.3, .03, pixel))*min(.25 + .9*vite, 2.)*smoothstep(0., .25, E.x); g += float2(c.x*f.x - c.y*f.y, c.x*f.y + c.y*f.x);
+		blanc = smoothstep(1.2, 4.5, vite); blanc = blanc*smoothstep(.95 - .7*blanc, 1.25 - .7*blanc, .5 + 1.5*n.x + 1.3*n.z);
+	}
 	// L'ecume : au large sur les cretes les plus cambrees (part couverte : Mer.h), pres du bord la ou ca deferle, et un lisere la ou l'eau finit. Les deux dernieres a l'oeil
 	float force = HouleForce(T), crete = h/max(min(force, .195*max(E.x, .05)), .01), deferle = smoothstep(.9, .3, .195*E.x/max(force, .01))*smoothstep(.05, .35, E.x)*smoothstep(.7, 2.2, crete)*(1. - E.y);
 	float part = saturate(Risee.z*4.5*smoothstep(.5, 2., o.w/max(Glisse.z, 1e-4))*(1. - E.y) + .45*deferle + .4*smoothstep(.07, .01, eau)*saturate(force*6.));
 	float gros = smoothstep(3., .8, pixel), bulles = .5*lerp(.5, SolBruit(Br, BrS, q/9., .2 + .03*Temps).g, gros) + lerp(.25, .3*SolBruit(Br, BrS, q/2.6, .6 + .05*Temps).r + .2*SolBruit(Br, BrS, q/.7, .9).b, smoothstep(.6, .1, pixel));
 	r.Ecume = .9*lerp(part, smoothstep(.59 - .32*part, .73 - .32*part, bulles)*smoothstep(0., .04, part), gros);      // .66 - .32 part : le seuil que le bruit depasse sur cette part de la surface
+	r.Ecume = max(r.Ecume, .85*blanc);
 	r.Normale = normalize(N - float3(g, 0.));
-	r.Rugueux = lerp(clamp(pow(v.z + .4*pente*smoothstep(2., 6., pixel), .25), .03, 1.), .8, r.Ecume);
+	r.Rugueux = lerp(clamp(pow(v.z + .01*min(vite, 2.) + .4*pente*smoothstep(2., 6., pixel), .25), .03, 1.), .8, r.Ecume);
 	return r;
 }

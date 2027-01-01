@@ -114,7 +114,7 @@ float4 GlobeCouches(Texture2DArray Nue, SamplerState NueS, Texture2DArray Vent, 
     float3 w = o + d*t, nw = normalize(w), vent = GlobeVent(Vent, VentS, ZVent, ZVentS, film, ici, nw, e); float vue = max(abs(dot(nw, d)), .02), km = t*pixel/sqrt(vue), mu = dot(nw, s);
     float a = GlobeNuage(Nue, NueS, ZNue, ZNueS, film, ici, nw, vent, e, km); if (a < .01) continue;
     float3 cote = s - mu*nw; cote /= max(length(cote), 1e-3); float2 masse = GlobeMasse(Br, BrS, w, a*a, km, e < 2 ? .015 : .05); float q = masse.x;
-    float loin = length(w - n*dot(w, n)), cache = saturate(GLOBE_CACHE[e]*q*(1. + .35*(1. - vue)/max(vue, .25)))*(1. - local*smoothstep(96., 53., loin))*(1. - r.a); if (cache < .002) continue;
+    float loin = length(w - n*dot(w, n)), cache = saturate(GLOBE_CACHE[e]*q*(1. + .35*(1. - vue)/max(vue, .25)))*(1. - local*smoothstep(96., 53., loin))*saturate((fond - t)*vue/.25)*(1. - r.a); if (cache < .002) continue;
     for (int i = 0; i < 6; i++) {                                                              // l'air jusqu'au nuage, a pas serres du cote du sol
       float u = i/6., v = (i + 1)/6.; if (k < 3) { u = 1. - (1. - u)*(1. - u); v = 1. - (1. - v)*(1. - v); } else { u *= u; v *= v; }
       float pas = (v - u)*(t - deja); float3 p = o + d*(deja + .5*(u + v)*(t - deja)); float y = max(length(p) - GLOBE_R, 0.), R = exp(-y/8.), B = exp(-y/1.2); float3 perte = GLOBE_RAYLEIGH*R + GLOBE_BRUME*1.11*B + GLOBE_OZONE*max(0., 1. - abs(y - 25.)/15.), passe = exp(-perte*pas);
