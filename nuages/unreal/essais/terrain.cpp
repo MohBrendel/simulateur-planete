@@ -70,6 +70,12 @@ int main()
 		printf("erosion : %.1f m entre voisins sur %d points, %.0f m de difference avec la carte en moyenne\n", ecart / n, n, moyenne / m); assert(n > 100 && ecart / n < 8. && std::fabs(moyenne / m) < 60.);
 		const auto& q = Sol.Fins.Garde[0]; int f = 0, i = 0, j = 0; for (f = 0; f < 6; ++f) { bool ok = false; for (j = 0; j < 512 && !ok; ++j) for (i = 0; i < 512 && !ok; ++i) ok = Sol.Fins.Lit(f, i, j) == q.get(); if (ok) break; } assert(f < 6 && Taille_(Sol.C, f, i - 1, j - 1)->h[0] == q->h[0]);
 	}
+	{	// L'eau douce : une riviere ne remonte jamais, son debit ne baisse pas vers l'aval, la surface d'un lac est plate. Et les aretes portent des blocs
+		size_t biefs = 0, lacs = 0; for (const auto& c : Sol.Fins.Garde) { biefs += c->Biefs.size(); for (const auto& b : c->Biefs) assert(b.w <= b.z + .01f && b.p >= .9f * b.q && b.c >= 0.f && b.c <= 6.f); for (size_t k = 1; k < c->lac.size(); ++k) if (k % Carreau::M && c->lac[k] > -1e8f) { ++lacs; assert(c->lac[k - 1] < -1e8f || std::fabs(c->lac[k] - c->lac[k - 1]) < 400.f); } }
+		Terrain T; T.C = Sol.C; auto c = std::make_shared<Carreau>(); constexpr int N = Carreau::N + 400; std::vector<float> h(N * N), rien(N * N, 0.f); for (int k = 0; k < N * N; ++k) h[k] = 9000.f - .9f * float(Carreau::PAS) * std::abs(k % N - N / 2); c->Pose(h, rien, rien, N); c->lac.assign(Carreau::M * Carreau::M, -1e9f); c->Range(); T.Fins.Pose(4, 256, 256, c);      // un toit : son arete est au milieu du carreau
+		int pris = 0, n = 0; for (int i = 0; i < 20000; ++i) { const int e = 21, t = 1 << (e - 9); Pierre r; if (Tombe(T, Cle{ 4, e, 256 * t + t / 2 + i % 11 - 5, 256 * t + t / 4 + i / 11 }, r)) { ++n; pris += r.pris; } }
+		printf("eau douce : %zu bouts de riviere, %zu points de lac ; %d blocs d'arete sur %d pierres\n", biefs, lacs, pris, n); assert(biefs > 50 && pris > 50);
+	}
 	for (int i = 0; i < 90; ++i) J.Marche(1 / 60., FVector(0., 0., 0.), 0., 0., false); Cam.ou = J.GetActorLocation();
 	int vus = 0, fond = 0; double sol = 0., mieux = 1e30; for (auto& p : S.Poses) if (p.second.bVisible) { ++vus; fond = std::max(fond, p.first.n); const auto* C = p.second.Maille; if (p.first.n > 15) for (int32 k = 0; k < 65 * 65; ++k) { const FVector q = C->t.Applique(C->P[k]); const double d = std::hypot(q.X - Cam.ou.X, q.Y - Cam.ou.Y); if (d < mieux) { mieux = d; sol = q.Z; } } }
 	printf("au sol : %d morceaux montres, etage %d ; pied a %.2f m du sol\n", vus, fond, (Cam.ou.Z - sol) / 100. - OEIL); assert(vus > 150 && vus < 1500 && fond == FIN && std::fabs((Cam.ou.Z - sol) / 100. - OEIL) < .5);

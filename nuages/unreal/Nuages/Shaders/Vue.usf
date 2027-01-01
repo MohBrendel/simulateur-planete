@@ -12,7 +12,7 @@ float2 Champ;
 int2 Ecran;                                                // pixels de l'image complete, pairs
 int2 Decal;                                                // lequel des quatre pixels de chaque carre est calcule cette fois
 RWTexture2D<float4> Sortie;
-RWTexture2D<float4> SortieLoin;                            // distance, en km
+RWTexture2D<float4> SortieLoin;                            // en km : la distance du nuage, ou la plus courte d'alentour ; puis son milieu et de combien il s'etale, pour que les montagnes le coupent
 
 float3 Regard(float2 pixel, float3 a, float3 dr, float3 h, float2 champ) { float2 q = (pixel + .5)/float2(Ecran)*2. - 1.; return normalize(a + dr*q.x*champ.x - h*q.y*champ.y); }
 
@@ -112,17 +112,17 @@ FNuageVue Monte() {
   float3 d = Regard(float2(p), Avant, Droite, Haut, Champ); float t1 = Butee(d);
 #if PASSE == 2
   // L'horizon lointain est derriere le domaine detaille ; vu du dehors, il est aussi devant
-  float4 c = Neuf[id.xy], pres = 0., fond = 0.; float loin = NeufLoin[id.xy].x*1000.; v.Trou = Trou;
+  float4 c = Neuf[id.xy], pres = 0., fond = 0.; float loin = NeufLoin[id.xy].x*1000.; float2 etale = NeufLoin[id.xy].yz*1000., ef = 0.; v.Trou = Trou;
   if (c.a < .97 && Cache < 1) {
     float3 inv = NuageInverse(d); float2 a = (-.5*Trou - Oeil.xy)*inv.xy, b = (.5*Trou - Oeil.xy)*inv.xy, lo = min(a, b), hi = max(a, b); float entre = max(lo.x, lo.y), sort = min(hi.x, hi.y); bool touche = sort > max(entre, 0.); float lf = t1;
     for (int k = 0; k < 2; k++) {
-      if (k == 0 && (!touche || entre <= 0.)) continue; v.Debut = k == 1 && touche ? lerp(max(entre, 0.), sort, .8) : 0.; float l = t1, bout = k == 0 ? min(lerp(entre, sort, .2), t1) : t1; float4 q = 0.; if (bout > v.Debut) q = NuageRend(Im, Lisse, Gl, Lisse, Br, Lisse, Im, Lisse, v, Oeil, d, bout, l); if (k == 0) pres = q; else { fond = q; lf = l; }
+      if (k == 0 && (!touche || entre <= 0.)) continue; v.Debut = k == 1 && touche ? lerp(max(entre, 0.), sort, .8) : 0.; float l = t1, bout = k == 0 ? min(lerp(entre, sort, .2), t1) : t1; float4 q = 0.; if (bout > v.Debut) q = NuageRend(Im, Lisse, Gl, Lisse, Br, Lisse, Im, Lisse, v, Oeil, d, bout, l); if (k == 0) pres = q; else { fond = q; lf = l; ef = NuageEtale; }
     }
-    float4 r = c + fond*(1. - c.a); loin = c.a > .02 ? loin : lf; c = pres + r*(1. - pres.a);
+    float4 r = c + fond*(1. - c.a); if (c.a <= .02) { loin = lf; etale = ef; } c = pres + r*(1. - pres.a);
   }
-  Sortie[id.xy] = c; SortieLoin[id.xy] = loin*.001;
+  Sortie[id.xy] = c; SortieLoin[id.xy] = float4(loin, etale, 0.)*.001;
 #else
-  float loin = t1; float4 c = 0.; if (Cache < 1) c = NuageRend(Im, Lisse, Gl, Lisse, Br, Lisse, Fi, Lisse, v, Oeil, d, t1, loin); float4 g = Sol(v, d, t1); loin = lerp(loin, lerp(loin, t1, g.a), 1. - c.a); c += g*(1. - c.a); Sortie[id.xy] = c; SortieLoin[id.xy] = loin*.001;
+  float loin = t1; float4 c = 0.; if (Cache < 1) c = NuageRend(Im, Lisse, Gl, Lisse, Br, Lisse, Fi, Lisse, v, Oeil, d, t1, loin); float4 g = Sol(v, d, t1); loin = lerp(loin, lerp(loin, t1, g.a), 1. - c.a); c += g*(1. - c.a); Sortie[id.xy] = c; SortieLoin[id.xy] = float4(loin, NuageEtale, 0.)*.001;
 #endif
 }
 #endif
@@ -139,13 +139,13 @@ float2 VieuxChamp;
 int Reprend;                                               // 0 : pas d'image d'avant
 [numthreads(8, 8, 1)] void Dessine(uint3 id : SV_DispatchThreadID) {
   int2 p = int2(id.xy); if (any(p >= Ecran)) return;
-  int2 c = p/2, fin = Ecran/2 - 1; float4 neuf = Neuf[c]; float loin = NeufLoin[c].x; Sortie[p] = neuf; SortieLoin[p] = loin; bool frais = all(p == 2*c + Decal);
+  int2 c = p/2, fin = Ecran/2 - 1; float4 neuf = Neuf[c]; float loin = NeufLoin[c].x; Sortie[p] = neuf; bool frais = all(p == 2*c + Decal);
   // Autour : ce que la couleur a le droit d'etre, et le nuage le plus proche, qui mene le mouvement
-  float4 bas = neuf, haut = neuf, somme = 0.; float poids = 0.;
+  float4 bas = neuf, haut = neuf, somme = 0.; float3 masse = 0.; float poids = 0.;
   for (int k = 0; k < 9; k++) {
-    int2 q = clamp(c + int2(k%3 - 1, k/3 - 1), 0, fin); float4 x = Neuf[q]; bas = min(bas, x); haut = max(haut, x); loin = min(loin, NeufLoin[q].x); float2 e = float2(2*q + Decal - p); float w = exp(-.5*dot(e, e)); somme += w*x; poids += w;
+    int2 q = clamp(c + int2(k%3 - 1, k/3 - 1), 0, fin); float4 x = Neuf[q]; bas = min(bas, x); haut = max(haut, x); loin = min(loin, NeufLoin[q].x); float2 e = float2(2*q + Decal - p); float w = exp(-.5*dot(e, e)); somme += w*x; poids += w; float2 m = NeufLoin[q].yz; masse += w*(x.a + .001)*float3(1., m.x, m.x*m.x + m.y*m.y);
   }
-  float4 r = frais ? neuf : somme/poids;
+  masse.yz /= masse.x; SortieLoin[p] = float4(loin, masse.y, sqrt(max(masse.z - masse.y*masse.y, 0.)), 0.); float4 r = frais ? neuf : somme/poids;
   if (Reprend > 0) {
     float3 x = Oeil + Regard(float2(p), Avant, Droite, Haut, Champ)*loin*1000. - VieilOeil; float z = dot(x, VieilAvant); float2 q = float2(dot(x, VieilDroite), -dot(x, VieilHaut))/max(z, 1e-3)/VieuxChamp, bord = abs(q);
     if (z > 0. && all(bord < 1.)) { float2 u = q*.5 + .5, g = (u*float2(Ecran) - .5), pres = abs(g - round(g)); if (all(pres < .02)) u = (round(g) + .5)/float2(Ecran); float4 marge = .12*(haut - bas) + .002, change = 0.;
@@ -153,6 +153,6 @@ int Reprend;                                               // 0 : pas d'image d'
       for (int k = 0; k < 9; k++) { int2 q = clamp(c + int2(k%3 - 1, k/3 - 1), 0, fin); float2 e = float2(2*q + Decal - p); change += exp(-.5*dot(e, e))*(Neuf[q] - Vieux.SampleLevel(Lisse, u + e/float2(Ecran), 0)); }
       r = lerp(clamp(Vieux.SampleLevel(Lisse, u, 0) + .4*change/poids, bas - marge, haut + marge), neuf, frais ? .7 : 0.); }
   }
-  Sortie[p] = max(r, 0.); SortieLoin[p] = loin;
+  Sortie[p] = max(r, 0.);
 }
 #endif

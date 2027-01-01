@@ -112,6 +112,7 @@ float NuageDiffuse(float goutte, float x, float rebonds) { x *= 2.24; return gou
 // Ce qui survit de chaque couleur apres t d'epaisseur dans l'eau et la glace. L'eau absorbe le rouge vingt-cinq fois plus que le bleu : sous un nuage mince rien ne se voit, sous quinze kilometres d'orage il ne reste qu'un bleu-vert. Absorption de Pope et Fry 1997, gouttes de 12 microns, diffusion a deux flux . 2,6 : l'eau d'un coeur d'orage est six fois plus opaque que notre couverture, mais la lumiere passe surtout par les cotes et les endroits minces
 float3 NuageEau(float t) { float3 x = t/(1. + t/1200.)*2.6*float3(1.10e-3, 5.1e-4, 2.1e-4) + 1e-4; return 2.*x*exp(-x)/(1. - exp(-2.*x)); }
 // L'air devant le nuage : il eteint surtout le bleu et ajoute sa propre lumiere, plus vive du cote du soleil. C'est ce qui met les nuages a leur distance
+static float2 NuageEtale = 0.;                             // le nuage vu, le long du rayon (m) : son milieu, et de combien il s'etale autour (un ecart type). Une montagne peut en couper une partie
 static float NuageJour = 1.;                                // part de l'air devant nous que le soleil atteint : sous l'orage il ne brille plus
 float3 NuageAir(FNuageVue v, float3 C, float o, float mu, float l, float bas, float haut) {
   float r = exp(-.5*(bas + haut)/8000.), b = 4e-6*exp(-.5*(bas + haut)/1500.); float3 R = float3(5.8, 13.5, 33.1)*1e-6*r, e = R + b, T = exp(-e*min(l, 60000.));
@@ -186,7 +187,7 @@ float3 NuageEclair(N_TEX, FNuageVue v, float3 p, float relief) {
 float4 NuageRend(N_TEX, FNuageVue v, float3 oeil, float3 d, float t1, out float loin) {
   float3 inv = NuageInverse(d), h0 = (float3(-.5*v.Taille.xy*v.Tuiles, v.Base) - oeil)*inv, h1 = (float3(.5*v.Taille.xy*v.Tuiles, v.Base + v.Taille.z) - oeil)*inv, lo = min(h0, h1), hi = max(h0, h1);
   if (v.Rond > 0.) { float2 z = NuageTranche(v.Base - oeil.z, v.Base + v.Taille.z - oeil.z, d.z, v.Rond*(1. - d.z*d.z)); lo.z = z.x; hi.z = z.y; }
-  float t = max(max(lo.x, max(lo.y, lo.z)), v.Debut), fond = min(min(hi.x, min(hi.y, hi.z)), t1), T = 1., avant = -1., tavant = t, plein = 0.; loin = 0.; float3 C = 0., halo = 1.;
+  float t = max(max(lo.x, max(lo.y, lo.z)), v.Debut), fond = min(min(hi.x, min(hi.y, hi.z)), t1), T = 1., avant = -1., tavant = t, plein = 0., carre = 0.; loin = 0.; NuageEtale = 0.; float3 C = 0., halo = 1.;
   float mu = dot(d, v.Soleil), cristal = .75*NuagePhase(mu, .82) + .02, goutte = v.Opacite < .0025 ? cristal : NuageGoutte(mu);      // les cristaux des cirrus diffusent davantage sur les cotes
   // Arc-en-ciel : 42 degres autour du point oppose au soleil, rouge dehors ; un second, plus pale, a 51, couleurs inversees
   float3 arc = 0.; { float x = degrees(acos(clamp(-mu, -1., 1.))); float3 a = (x - float3(42.1, 41.3, 40.5))/.85, b = (x - float3(50.6, 51.9, 53.2))/1.4; arc = (.30*exp(-a*a) + .07*exp(-b*b) + .07*smoothstep(41., 37., x))*smoothstep(-.02, .05, d.z)*smoothstep(1500., 6000., t1); }
@@ -257,13 +258,13 @@ float4 NuageRend(N_TEX, FNuageVue v, float3 oeil, float3 d, float t1, out float 
       teinte = lerp(teinte, float3(.34, .275, .20), poussiere/e);      // la pluie est grise, la grele blanche
       // En haut le soleil a traverse moins d'air : au couchant les sommets sont dores et les bases rouges. Le sol eclaire renvoie un peu de lumiere chaude sous les nuages
       float3 soleil = lerp(v.CoulSoleil, v.CoulHaut, saturate(p.z/11000.)), sol = v.CoulSoleil*max(v.Soleil.z, 0.)*float3(.016, .0175, .011)*exp(-p.z/5000.);
-      C += T*(1. - Tr)*(teinte*(soleil*halo*so*(.4 + .68*creux)*NuageEau(epais) + sol*(1. - ciel) + soleil*arc*exp(-tau)*(averse.x/e) + lerp(v.CoulCiel, dot(v.CoulCiel, .4), max(.75*pluie/e, .15*(1. - ciel)))*ciel*lerp(1., bosse, .7*(1. - NuageVoile))*NuageEau(.4*epais)) + (v.EclairCouleur.g > .01 ? NuageEclair(N_ARG, v, p, domes) : 0.)); loin += T*(1. - Tr)*t; plein += T*(1. - Tr); T *= Tr;
+      C += T*(1. - Tr)*(teinte*(soleil*halo*so*(.4 + .68*creux)*NuageEau(epais) + sol*(1. - ciel) + soleil*arc*exp(-tau)*(averse.x/e) + lerp(v.CoulCiel, dot(v.CoulCiel, .4), max(.75*pluie/e, .15*(1. - ciel)))*ciel*lerp(1., bosse, .7*(1. - NuageVoile))*NuageEau(.4*epais)) + (v.EclairCouleur.g > .01 ? NuageEclair(N_ARG, v, p, domes) : 0.)); loin += T*(1. - Tr)*t; carre += T*(1. - Tr)*t*t; plein += T*(1. - Tr); T *= Tr;
     }
     t += pas;
   }
   if (i == 320 && t < fond) T *= exp(-dernier*min(fond - t, 3000.));      // a court de pas dans le nuage : la suite lui ressemble
   T = max(T - .03, 0.)/.97; C *= (1. - T)/max(1. - T*.97 - .03, 1e-4);      // au-dela de 97 % le nuage est opaque : le disque du soleil percerait encore a travers les 3 % restants
-  float o = 1. - T; loin = lerp(min(.9*t1, 1e5), loin/max(plein, 1e-4), smoothstep(.002, .35, plein)); if (o < .002) return 0.;      // la brume ne compte pas dans la distance
+  float o = 1. - T, moyen = loin/max(plein, 1e-4); NuageEtale = float2(moyen, sqrt(max(carre/max(plein, 1e-4) - moyen*moyen, 0.)) + .02*moyen); loin = lerp(min(.9*t1, 1e5), loin/max(plein, 1e-4), smoothstep(.002, .35, plein)); if (o < .002) return 0.;      // la brume ne compte pas dans la distance
   if (v.Trou > 0.) { float3 a = float3(5.8, 13.5, 33.1)*1e-6*exp(-.5*(max(oeil.z, 0.) + 3000.)/8000.) + 4e-6*exp(-.5*(max(oeil.z, 0.) + 3000.)/1500.); a = exp(-a*loin); return smoothstep(1., .7, length(oeil.xy + d.xy*loin)/(.5*v.Taille.x*v.Tuiles))*lerp(float4(NuageAir(v, C, o, mu, loin, max(oeil.z, 0.), 3000.), o), float4(C*a, o*a.g), smoothstep(-.03, 0., d.z)); }      // au loin, l'air qui s'ajoute est celui du ciel derriere : le nuage s'y fond
   NuageJour = .5*(exp(-NuageEcran(N_ARG, v, oeil)/150.) + exp(-NuageEcran(N_ARG, v, oeil + d*min(loin, 30000.))/150.));
   return float4(NuageAir(v, C, o, mu, loin, max(oeil.z, 0.), max(oeil.z + d.z*loin, 0.)), o);

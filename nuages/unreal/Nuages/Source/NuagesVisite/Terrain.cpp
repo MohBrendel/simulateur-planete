@@ -53,9 +53,9 @@ namespace
 	{
 		const Morceau M = Batit(NuagesLeSol(), K); TSharedPtr<FTerrainMorceau, ESPMode::ThreadSafe> S = MakeShared<FTerrainMorceau, ESPMode::ThreadSafe>(); S->Centre = M.Centre; S->Bas = M.Bas; S->Hautm = M.Hautm;
 		auto Octet = [](float X) { return uint8(Borne(X, 0.f, 1.f) * 255.f + .5f); }; const int32 V = int32(M.P.size() / 3), E = int32(M.E.size() / 6); S->P.Reserve(V); S->N.Reserve(V); S->C.Reserve(V); for (TArray<FVector2D>& U : S->U) U.Reserve(V);
-		for (int32 I = 0; I < V; ++I) { S->P.Add(FVector(M.P[I * 3], -M.P[I * 3 + 1], M.P[I * 3 + 2]) * 100.); S->N.Add(FVector(M.N[I * 3], -M.N[I * 3 + 1], M.N[I * 3 + 2])); const float* U = &M.U[I * 7]; S->U[0].Add(FVector2D(U[0], U[1])); S->U[1].Add(FVector2D(U[2], U[3])); S->U[2].Add(FVector2D(U[4], M.C[I * 4 + 3])); S->U[3].Add(FVector2D(U[5], U[6])); S->C.Add(FColor(Octet(M.C[I * 4]), Octet(M.C[I * 4 + 1]), Octet(M.C[I * 4 + 2]), Octet(M.C[I * 4 + 3]))); }
+		for (int32 I = 0; I < V; ++I) { S->P.Add(FVector(M.P[I * 3], -M.P[I * 3 + 1], M.P[I * 3 + 2]) * 100.); S->N.Add(FVector(M.N[I * 3], -M.N[I * 3 + 1], M.N[I * 3 + 2])); const float* U = &M.U[I * 8]; S->U[0].Add(FVector2D(U[0], U[1])); S->U[1].Add(FVector2D(U[2], U[3])); S->U[2].Add(FVector2D(U[4], M.C[I * 4 + 3])); S->U[3].Add(FVector2D(U[5], U[6])); S->C.Add(FColor(Octet(M.C[I * 4]), Octet(M.C[I * 4 + 1]), Octet(M.C[I * 4 + 2]), Octet(U[7]))); }
 		S->T.Append(M.T.data(), int32(M.T.size())); S->Te.Append(M.Te.data(), int32(M.Te.size())); if (M.Te.empty()) return S;
-		for (int32 I = 0; I < E; ++I)      // l'eau : son fond, si c'est un lac, et la pente du fond
+		for (int32 I = 0; I < E; ++I)      // l'eau : son fond, si elle est douce, et la pente du fond ou le courant
 		{
 			const float* X = &M.E[I * 6]; const D3 Q = M.Centre + D3{ X[0], X[1], X[2] }, N = Unite(Q);
 			S->Pe.Add(FVector(X[0], -X[1], X[2]) * 100.); S->Ne.Add(FVector(N.x, -N.y, N.z)); S->Ue.Add(FVector2D(std::min(X[3], 1000.f), Long(Q) - R > 1.5 ? 1. : 0.)); S->Ve.Add(FVector2D(X[4], X[5]));
@@ -94,7 +94,8 @@ void ANuagesTerrain::Souffle(float Duree)
 void ANuagesTerrain::Pose(Cle K, const FTerrainMorceau& M)
 {
 	// shortcut: ProceduralMeshComponent garde aussi les points en memoire vive (environ 0,7 Mo par morceau) ; un dessin a nous le jour ou la memoire manque
-	UProceduralMeshComponent* C = NewObject<UProceduralMeshComponent>(this); C->SetupAttachment(RootComponent); C->SetCollisionEnabled(ECollisionEnabled::NoCollision); C->SetCastShadow(K.n >= 11); C->SetVisibility(false); C->SetRelativeTransform(Place(FAxes(Ancre), M.Centre));
+	UProceduralMeshComponent* C = NewObject<UProceduralMeshComponent>(this); C->SetupAttachment(RootComponent); C->SetCollisionEnabled(ECollisionEnabled::NoCollision); C->SetCastShadow(K.n >= 17 || (K.n >= 11 && M.Hautm - M.Bas > .06 * Taille(K.n))); C->SetVisibility(false); C->SetRelativeTransform(Place(FAxes(Ancre), M.Centre));
+	// Au-dessus, l'ombre : un sol presque plat n'en fait pas, sauf ses pierres de pres. Sous un soleil bas, ses grands triangles se faisaient de l'ombre a eux-memes, tout noirs
 	const TArray<FProcMeshTangent> Aucune; C->CreateMeshSection(0, M.P, M.T, M.N, M.U[0], M.U[1], M.U[2], M.U[3], M.C, Aucune, false); C->SetMaterial(0, MatiereSol);
 	C->RegisterComponent(); FPose P; P.Maille = C;
 	if (M.Te.Num() > 0)      // l'eau a part : elle est transparente et ne fait pas d'ombre sur son fond
@@ -178,7 +179,7 @@ void ANuagesVisiteur::Place()
 	if (const Point P = Sol.C.L && Hauteur < 30. ? Sol.Lis(Haut, .15f) : Point(); P.eau > P.h)
 	{
 		NuagesMer::float4 T[NuagesSol::Mer::TRAINS]; FMemory::Memcpy(T, NuagesLaMer().Train, sizeof(T)); const FVector M = Monde(A, Ou) / 100.; const double Oeil = Long(Ou) - R;
-		Onde = std::max(P.eau + NuagesMer::Houle(T, float(M.X), float(M.Y), P.eau - P.h, 0.f, 0.f, 0.f).x + .25 - Oeil, bPied && Pieds < P.eau - 1.45 ? P.h - Pieds : 0.);
+		Onde = std::max(P.eau + (P.eau > 1.5f ? 0.f : NuagesMer::Houle(T, float(M.X), float(M.Y), P.eau - P.h, 0.f, 0.f, 0.f).x) + .25 - Oeil, bPied && Pieds < P.eau - 1.45 ? P.h - Pieds : 0.);
 	}
 	SetActorLocation(Monde(A, Ou + Haut * Onde)); Vers = FRotationMatrix::MakeFromXZ(Axe(Cap * std::cos(Site * DEGRES) + Haut * std::sin(Site * DEGRES)), Axe(Haut)).Rotator();
 }

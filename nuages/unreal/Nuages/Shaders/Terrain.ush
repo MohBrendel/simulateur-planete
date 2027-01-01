@@ -50,14 +50,17 @@ float4 TerrainLit(Texture2DArray Ton, SamplerState TonS, Texture2DArray Pente, S
 	return a;
 }
 
-/** P : place ; V : vers l'oeil ; N : normale du maillage ; C : couleur ; A : roche (sa couche, plus le bleu de sa couleur) et gravier, ou glace si c'est negatif ; B : sable et neige ; D : eau (1 : trempe) et part de roche nue ; Roche : rouge et vert de la roche ; Fin : 0 sans les images. */
-FTerrain TerrainMatiere(Texture2DArray Ton, SamplerState TonS, Texture2DArray Pente, SamplerState PenteS, Texture2DArray Photo, SamplerState PhotoS, float3 P, float3 V, float3 N, float3 C, float2 A, float2 B, float2 D, float2 Roche, float Fin)
+/** P : place ; V : vers l'oeil ; N : normale du maillage ; C : couleur ; A : roche (deux couches et la part de la seconde, Paire dans Sol.h) et gravier, ou glace si c'est negatif ; B : sable et neige ; D : eau (1 : trempe) et part de roche nue ; Roche : couleur de la roche ; Fin : 0 sans les images. */
+FTerrain TerrainMatiere(Texture2DArray Ton, SamplerState TonS, Texture2DArray Pente, SamplerState PenteS, Texture2DArray Photo, SamplerState PhotoS, float3 P, float3 V, float3 N, float3 C, float2 A, float2 B, float2 D, float3 Roche, float Fin)
 {
 	FTerrain r;
 	float loin = length(V), glace = saturate(-A.y), pres = Fin*saturate(2. - loin/45.);
 	float3 v = V/max(loin, 1e-3), n = normalize(N), blanc = float3(.93, .95, .97);
-	int dessus = clamp(int(A.x), 0, 6), paroi = TERRAIN_PAROI[dessus];
 	float2 m = P.xy + .6*P.z;
+	int paire = clamp(int(A.x), 0, 20), deux = int((1. + sqrt(1.5 + 8.*paire))*.5), dessus = paire - deux*(deux - 1)/2;
+	float autre = saturate((frac(A.x) - .03125)/.9375);      // au contact de deux roches, l'une penetre l'autre par langues et par eclats
+	if (autre + 4.*autre*(1. - autre)*(.30*TerrainGrain(m + 53., 128) + .22*TerrainGrain(m + 7., 1024)) > .5) dessus = deux;
+	int paroi = TERRAIN_PAROI[dessus];
 	float tache = 1. + .14*TerrainGrain(m + 311., 1024)*exp(-loin/250.) + .10*TerrainGrain(m + 97., 128)*exp(-loin/2500.), eau = saturate(D.x);
 	r.Teinte = pow(max(C, 0.), 2.2)*.65*tache;
 	r.Rugueux = lerp(.95, .4, smoothstep(.25, .9, eau));
@@ -68,9 +71,10 @@ FTerrain TerrainMatiere(Texture2DArray Ton, SamplerState TonS, Texture2DArray Pe
 	float pixel = loin*.0009;
 	float3 e1 = normalize(cross(n, v) + 1e-5)*pixel, e2 = cross(n, e1)/max(abs(dot(n, v)), .08);
 	// Au loin, la roche, la terre et la neige se separent encore : les memes images, agrandies a soixante, deux cents et mille metres, prennent le relais du maillage quand il devient trop large
-	float3 patine = float3(Roche, frac(A.x)*1.004)*.8, nu = lerp(saturate((C - blanc*saturate(B.y))/max(1. - saturate(B.y), .1)), patine, smoothstep(.75, .88, B.y));      // aux points du maillage, les couleurs sont deja melangees : on les separe, pour que chaque grain ait celle de sa matiere (regles de Couleur, Sol.h)
+	float3 patine = Roche*.8, nu = lerp(saturate((C - blanc*saturate(B.y))/max(1. - saturate(B.y), .1)), patine, smoothstep(.75, .88, B.y));      // aux points du maillage, les couleurs sont deja melangees : on les separe, pour que chaque grain ait celle de sa matiere (regles de Couleur, Sol.h)
 	float nue = saturate(D.y), neige = saturate(B.y)*lerp(smoothstep(.42, .70, n.z), 1., glace);      // la neige ne tient pas sur une face trop raide : elle souligne les vires
 	float3 terre = nue < .8 ? saturate((nu - patine*.85*nue)/(1. - .85*nue)) : nu;
+	float roche = max(nue, smoothstep(.62, .45, n.z + .13*TerrainGrain(m + 19., 128) + .09*TerrainGrain(m + 5., 512) + .05*TerrainGrain(m + 71., 1024)))*(1. - glace);      // trop raide, la terre ne tient pas : la roche est a nu, avec un bord dechiquete
 	[branch] if (pres < 1. && B.x < .5)
 	{
 		static const float GRAND[3] = { .0171, .0043, .0009 }, DEPUIS[3] = { 22., 250., 1300. };
@@ -96,7 +100,7 @@ FTerrain TerrainMatiere(Texture2DArray Ton, SamplerState TonS, Texture2DArray Pe
 			}
 			total += fort;
 		}
-		float raide = smoothstep(.97, .75, n.z), sort = lerp(nue, smoothstep(.2, .8, nue + 2.5*haut*raide + .8*haut), saturate(total))*(1. - glace), blanche = lerp(neige, smoothstep(0., 1., saturate(neige*3. - 1. - 3.*haut)), saturate(total)*(1. - glace)), lisse = max(blanche, glace);      // la roche sort sur les bosses, la neige et la terre restent dans les creux
+		float raide = smoothstep(.97, .75, n.z), grande = lerp(nue, roche, pres), sort = lerp(grande, smoothstep(.2, .8, grande + 2.5*haut*raide + .8*haut), saturate(total))*(1. - glace), blanche = lerp(neige, smoothstep(0., 1., saturate(neige*3. - 1. - 3.*haut)), saturate(total)*(1. - glace)), lisse = max(blanche, glace);      // la roche sort sur les bosses, la neige et la terre restent dans les creux
 		float3 fond = lerp(terre, patine, sort*.85);
 		r.Teinte = lerp(pow(max(fond, 0.), 2.2)*lerp(1., max(1. + ton, .1)*max(1. + pigment, 0.), lerp(.35, .9, sort)*(1. - .85*glace)), pow(blanc, 2.2), blanche)*.65*tache;
 		creuse *= lerp(lerp(.2, .9 + .5*raide, sort), .2, lisse);
@@ -106,8 +110,8 @@ FTerrain TerrainMatiere(Texture2DArray Ton, SamplerState TonS, Texture2DArray Pe
 	[branch] if (pres <= 0.) return r;
 	float4 somme = 0.;      // ton, hauteur, rugosite, pente perdue, puis le poids
 	float3 pente = 0., pigments = 0.;
-	float poids = 0., cailloux = 0., roche = max(nue, smoothstep(.6, .45, n.z))*(1. - glace), sable = saturate(B.x)*(1. - roche), gravier = min(saturate(A.y)*(1. - roche), 1. - roche - sable), flou = saturate(log2(max(length(e2)/.001, 1.))/6.);
-	[branch] if (roche > .02)      // trop raide, la terre ne tient pas : la roche est a nu
+	float poids = 0., cailloux = 0., sable = saturate(B.x)*(1. - roche), gravier = min(saturate(A.y)*(1. - roche), 1. - roche - sable), flou = saturate(log2(max(length(e2)/.001, 1.))/6.);
+	[branch] if (roche > .02)
 	{
 		int cote = dessus == 3 || dessus == 5 ? dessus + 1 : dessus;      // gres et schiste montrent leurs lits sur le cote. shortcut: lits toujours horizontaux ; le pendage si la carte le donne un jour
 		float3 w = n*n;
