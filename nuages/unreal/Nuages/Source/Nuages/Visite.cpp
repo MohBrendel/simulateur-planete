@@ -118,7 +118,7 @@ void ANuagesVisite::Tick(float Duree)
 		V.Naissance = Async(EAsyncExecution::ThreadPool, [Dossier = NuagesDonnees(), Cle = Depart, C = V.Ici, G, Maille, N, Ax = V.Ax, Motif = V.Motif, Soleil = V.Soleil()]() -> FCalcul
 		{
 			FCalcul S = MakeShared<FNuageSimu, ESPMode::ThreadSafe>(); if (!S->Charge(Dossier, Cle)) return FCalcul();
-			const FVector2D Rien[3]; double Lcl = 0.; const FAir M = Souffle(C, G, N, Ax, Motif, Rien, Lcl); S->Nait(*M, C.Ts, Lcl + C.Haut); S->Faconne(Arpente(G, Maille, N, Ax, FVector2D(), C, Soleil)); S->bMemoire = false; S->PartVite = .25f; S->Lent = .022f; return S;      // on garde 45 images par seconde avant de calculer plus vite
+			const FVector2D Rien[3] = {}; double Lcl = 0.; const FAir M = Souffle(C, G, N, Ax, Motif, Rien, Lcl); S->Nait(*M, C.Ts, Lcl + C.Haut); S->Faconne(Arpente(G, Maille, N, Ax, FVector2D(), C, Soleil)); S->bMemoire = false; S->PartVite = .25f; S->Lent = .022f; return S;      // on garde 45 images par seconde avant de calculer plus vite
 		});
 	}
 
