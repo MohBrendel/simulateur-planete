@@ -1,7 +1,7 @@
 // La visite : on survole la planete, et les nuages naissent de l'air qu'elle a la ou l'on est (Colonne.h), au-dessus de son relief et de ses mers (Sol.h).
 // Le domaine calcule fait 48 km et se repete : il reste pose sur le sol, l'oeil s'y deplace, et rien ne se recalcule quand on avance. De haut, et au-dela de 95 km, on voit les nuages de la meteo.
 #include "Simu.h"
-#include "Sol.h"
+#include "Mer.h"
 
 #include "Camera/PlayerCameraManager.h"
 #include "Components/StaticMeshComponent.h"
@@ -20,6 +20,7 @@ using NuagesSol::D3; using NuagesColonne::FColonne;
 const NuagesSol::Terrain& NuagesLeSol();
 NuagesSol::D3& NuagesAncre();
 NuagesSol::Arrivee& NuagesArrivee();
+NuagesSol::Mer& NuagesLaMer();
 
 /** Un film de globe.py (emballe) ou de sols.py : toutes ses images et leurs versions reduites, mises telles quelles dans une texture. bCarreau : elle se repete aussi de haut en bas. Rien si le fichier manque ou ne tient pas debout. */
 NUAGES_API UTexture2DArray* NuagesDeroule(const TCHAR* Nom, bool bCarreau)
@@ -94,6 +95,7 @@ void ANuagesVisite::BeginPlay()
 {
 	AActor::BeginPlay(); RegleNettete(Nettete); Vol = MakeShared<FVol>(); auto Manque = [](const TCHAR* Quoi) { if (GEngine) GEngine->AddOnScreenDebugMessage(1, 60.f, FColor::Red, Quoi); };
 	TArray<uint8> Octets; if (!FFileHelper::LoadFileToArray(Octets, *FPaths::Combine(NuagesDonnees(), TEXT("colonnes.bin"))) || !Vol->Air.Charge(Octets.GetData(), Octets.Num())) { Manque(TEXT("Météo introuvable : à l'accueil, prépare la visite")); return; }
+	NuagesLaMer() = NuagesSol::Mer(); NuagesLaMer().Eaux.Charge(TCHAR_TO_UTF8(*FPaths::Combine(NuagesDonnees(), TEXT("courants.bin"))));
 	if (MatiereNuit) { VueNuit = UMaterialInstanceDynamic::Create(MatiereNuit, this); Voute->SetStaticMesh(Sphere); Voute->SetMaterial(0, VueNuit); Voute->SetWorldScale3D(FVector(2e8)); }      // 100 000 km de rayon : derriere la planete, meme vue de loin
 	if (MatiereFilm) { VueFilm = UMaterialInstanceDynamic::Create(MatiereFilm, this); Film->SetStaticMesh(Cube); Film->SetMaterial(0, VueFilm); Film->SetWorldScale3D(FVector(1000.));
 		for (const TCHAR* Nom : { TEXT("Nue"), TEXT("Vent"), TEXT("ZNue"), TEXT("ZVent") }) { UTexture2DArray* T = NuagesDeroule(Nom, false); if (T) VueFilm->SetTextureParameterValue(Nom, T); else Manque(TEXT("Nuages lointains introuvables : à l'accueil, prépare la visite")); }
@@ -191,6 +193,9 @@ void ANuagesVisite::Tick(float Duree)
 		VueFilm->SetScalarParameterValue(TEXT("Alt"), float(Alt / 1000.)); VueFilm->SetScalarParameterValue(TEXT("Heure"), float(V.Heure)); VueFilm->SetScalarParameterValue(TEXT("Local"), V.Local);
 	}
 
+	// La mer autour de soi. Le vent de la meteo est celui d'une centaine de metres : il en reste 81 % a 10 m au-dessus de l'eau (profil logarithmique)
+	if (Alt < 2e4 && NuagesLeSol().C.L) NuagesLaMer().Avance(NuagesLeSol().C, N, NuagesAncre(), Duree, [&V](D3 P, double Avant, float* W) { const NuagesColonne::FColonne C = V.Air.Lis(P.x, P.y, P.z, V.Heure - Avant); W[0] = .81f * C.Est[0]; W[1] = .81f * C.Nord[0]; });
+
 	// Ce qu'on entend, ce qui tombe, ce qu'on lit
 	const float L = V.Local; const FVector4f Sonde(H.Sonde.X * L, H.Sonde.Y * L, H.Sonde.Z * L, H.Sonde.W * L); const FVector3f Tombe = H.Tombe * L; VentIci = H.Sonde.X * L; Regard.Froid = H.Mesure.X;
 	Goutte(Duree, FVector(V.D.X, -V.D.Y, Alt) * 100., Sonde, Tombe, H.Cap);
@@ -198,10 +203,13 @@ void ANuagesVisite::Tick(float Duree)
 	if (V.AttenteTexte > .25f)
 	{
 		const NuagesSol::Terrain& Sol = NuagesLeSol(); double Bas = 0.; if (Sol.C.L) { const NuagesSol::Point S = Sol.Lis(N, 30.f); Bas = FMath::Max(S.h, S.eau); }
-		const bool bIci = Alt - Bas < 2e4; const auto Colonne = V.Air.Lis(N.x, N.y, N.z, V.Heure); const NuagesColonne::FTemps C = NuagesColonne::Temps(Colonne, bIci ? Alt : Bas + 2.), Ras = NuagesColonne::Temps(Colonne, Bas + 2.); NuagesArrivee().Vent[0] = float(Ras.Est); NuagesArrivee().Vent[1] = float(Ras.Nord); double Est = C.Est, Nord = C.Nord, T = C.T - 273.15; const NuagesSol::FAxes B(N);      // de tres haut, le temps qu'il fait au sol sous soi
+		const bool bIci = Alt - Bas < 2e4; const NuagesColonne::FTemps C = NuagesColonne::Temps(V.Air.Lis(N.x, N.y, N.z, V.Heure), bIci ? Alt : Bas + 2.); double Est = C.Est, Nord = C.Nord, T = C.T - 273.15; const NuagesSol::FAxes B(N);      // de tres haut, le temps qu'il fait au sol sous soi
 		if (L > .5f && H.Cap.X * H.Cap.X + H.Cap.Y * H.Cap.Y > 0.f) { const D3 W = V.Ax * H.Cap.X - Ay * H.Cap.Y; Est = NuagesSol::Dot(W, B.Est); Nord = -NuagesSol::Dot(W, B.Sud); T = H.Mesure.X; }      // dans les nuages calcules, leur air a eux
 		FGlobeReleve R; R.Temperature = T; R.Vent = FMath::Sqrt(Est * Est + Nord * Nord) * 3.6; R.Cap = FMath::Atan2(float(-Est), float(-Nord)) * 180. / NuagesSol::Pi; R.Pression = C.P; const double Date = V.Air.Jour0 + V.Heure / 24. + std::atan2(N.y, N.x) / (2. * NuagesSol::Pi); R.Jour = FMath::FloorToInt32(Date); R.Heure = (Date - R.Jour) * 24.;
-		Texte = NuagesReleve(V.Images / V.AttenteTexte, R); V.Images = 0; V.AttenteTexte = 0.f;
+		Texte = NuagesReleve(V.Images / V.AttenteTexte, R); const NuagesSol::Mer& M = NuagesLaMer();
+		if (bIci && M.Hauteur() > .05) Texte += FString::Printf(TEXT("\nVagues %.1f m, %.0f s"), M.Hauteur(), M.Periode());
+		if (const double Kmh = std::hypot(M.Courant[0], M.Courant[1]) * 3.6; bIci && Kmh > .05) Texte += FString::Printf(TEXT("\nCourant %.1f km/h, cap %s"), Kmh, NuagesCap(std::atan2(M.Courant[0], M.Courant[1]) * 180. / NuagesSol::Pi));
+		V.Images = 0; V.AttenteTexte = 0.f;
 		V.Bas = Bas;
 	}
 	if (!V.bNe || !(bVite || bMontre || L > 0.f)) return;      // caches, les nuages attendent

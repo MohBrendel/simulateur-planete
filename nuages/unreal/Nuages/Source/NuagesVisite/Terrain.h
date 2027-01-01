@@ -5,7 +5,7 @@
 #include "GameFramework/Actor.h"
 #include "GameFramework/DefaultPawn.h"
 #include "GameFramework/GameModeBase.h"
-#include "../Nuages/Sol.h"
+#include "../Nuages/Mer.h"
 #include <map>
 #include <vector>
 #include "Terrain.generated.h"
@@ -18,7 +18,7 @@ struct FMinimalViewInfo;
 /** Un morceau de sol calcule en arriere-plan, en centimetres, pret pour Unreal. */
 struct FTerrainMorceau
 {
-	TArray<FVector> P, N, Pe, Ne; TArray<FVector2D> U[4], Ue; TArray<FColor> C; TArray<int32> T, Te;
+	TArray<FVector> P, N, Pe, Ne; TArray<FVector2D> U[4], Ue, Ve; TArray<FColor> C; TArray<int32> T, Te;
 	NuagesSol::D3 Centre; float Bas = 0.f, Hautm = 0.f;
 };
 
@@ -43,13 +43,15 @@ private:
 	struct FPose { UProceduralMeshComponent *Maille = nullptr, *Eau = nullptr; NuagesSol::D3 Centre; float Bas = 0.f, Hautm = 0.f; int64 Lu = 0, Vu = 0; bool bVisible = false; };
 	struct FChantier { NuagesSol::Cle Cle; TFuture<TSharedPtr<FTerrainMorceau, ESPMode::ThreadSafe>> Travail; };
 	void Pose(NuagesSol::Cle Cle, const FTerrainMorceau& M);
-	void Souffle();
+	void Souffle(float Duree);
 
 	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> Mer;
 
 	std::map<NuagesSol::Cle, FPose> Poses;
 	std::vector<FChantier> Chantiers;
 	NuagesSol::D3 Ancre;
+	FVector2D Cap;            // ou va le vent, est et sud
+	float Temps = 0.f;
 	int64 Image = 0;
 };
 

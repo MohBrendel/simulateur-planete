@@ -128,7 +128,7 @@ void ANuagesGeneration::Surveille()
 		if (Progres < 1.f) { Etat = Progres < 0.f ? FString::Printf(TEXT("Échec : %s"), *Etat) : FString(TEXT("Échec : le calcul s'est arrêté")); Progres = 0.f; }
 	}
 	FString Mienne, Faite; const bool bMienne = FFileHelper::LoadFileToString(Mienne, *FPaths::Combine(Dossier, TEXT("planete.txt"))), bFaite = FFileHelper::LoadFileToString(Faite, *FPaths::Combine(Dossier, TEXT("visite.txt")));      // la planete gardee, et celle dont la visite est prete
-	Visite = Travaille() && Tache == ETache::Visite ? ENuageVisite::EnCours : !bMienne ? ENuageVisite::Rien : bFaite && Mienne == Faite ? ENuageVisite::Prete : ENuageVisite::APreparer;
+	Visite = Travaille() && Tache == ETache::Visite ? ENuageVisite::EnCours : !bMienne ? ENuageVisite::Rien : bFaite && Mienne == Faite && FPaths::FileExists(FPaths::Combine(Dossier, TEXT("../courants.bin"))) ? ENuageVisite::Prete : ENuageVisite::APreparer;
 	for (int32 I = 0; I < Existe.Num(); ++I) Existe[I] = FPaths::FileExists(FPaths::Combine(Dossier, FString(Cartes()[I].Cle) + TEXT(".carte")));
 	int32 Voit = Carte; if (!Existe[Voit]) Voit = Existe[2] ? 2 : Existe[1] ? 1 : Voit;      // pas encore calculee : les plaques en attendant
 	const FString Fichier = FPaths::Combine(Dossier, FString(Cartes()[Voit].Cle) + TEXT(".carte")); const int64 Date = Existe[Voit] ? IFileManager::Get().GetTimeStamp(*Fichier).GetTicks() + Voit : 0;

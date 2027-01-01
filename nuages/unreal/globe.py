@@ -108,6 +108,13 @@ def colonnes(g, d, zone, chemin, n=90):
     with open(chemin, "wb") as f: [np.asarray(x, np.float32).tofile(f) for x in ([FILM, PAS, n, a.shape[-1], planete.DEPART + .5 + float(d["t0"]) / 86400 + 1, *d["soleil"], *zone[:6], 0, 0], bas, pas)]; np.rint((a - bas) / pas).astype(np.uint16).tofile(f)
 
 
+def courants(g, d, chemin, n=180):
+    """Le courant de surface de toute la planete, vers l'est puis le nord (m/s), pour la visite : Mer.h le lit."""
+    import numpy as np, affine
+    m = g.courants; m.vent[:] = d["tot_vent"]; m.poids = float(d["tot_poids"]); v = m.vitesse(); c = affine.Carte(g.r, n); la, lo = np.meshgrid((.5 - (np.arange(n) + .5) / n) * np.pi, ((np.arange(2 * n) + .5) / n - 1) * np.pi, indexing="ij"); x, y, z = (c.lit(q).reshape(n, 2 * n) for q in v)
+    with open(chemin, "wb") as f: [np.asarray(q, np.float32).tofile(f) for q in (n, y * np.cos(lo) - x * np.sin(lo), z * np.cos(la) - np.sin(la) * (x * np.cos(lo) + y * np.sin(lo)))]
+
+
 def ecrit(nom, a): import numpy as np; from PIL import Image; Image.fromarray((np.clip(a, 0, 1) * 255 + .5).astype(np.uint8)).save(f"{RENDU}/T_Globe{nom}.png", compress_level=1)
 
 
@@ -144,7 +151,7 @@ def images(neuf=False, ou=None, donnees=ICI + "/Nuages/Donnees"):
         y, x = np.gradient(np.maximum(m[0], 0)); sol("Z", m[0], m[1], m[2] / 3.156e7, m[3], m[4], m[15], x / 1000, -y / 1000); ancien = dict(nom=g.terrain.nom, debut=planete.DEPART, soleil=[float(v) for v in d["soleil"]], ou=ou, zone=zone(g, d, *ou)); json.dump(ancien, open(note, "w"))
     import affine; c = affine.Carte(g.r, 180); v = affine.HEURES // PAS; releves = np.array([au_sol(c, d["ps"][v + i], d["Q"][v + i]) for i in range(FILM)]); fin = np.load(RENDU + "/zone.npy"); os.makedirs(donnees, exist_ok=True)      # pour Globe.cpp
     with open(donnees + "/globe.bin", "wb") as f: [np.asarray(x, np.float32).tofile(f) for x in ([FILM, PAS, VITESSE, depart(ancien), planete.DEPART + .5 + float(d["t0"]) / 86400 + 1, *ancien["zone"], 180, 128], releves, fin)]
-    colonnes(g, d, ancien["zone"], donnees + "/colonnes.bin"); return ancien
+    colonnes(g, d, ancien["zone"], donnees + "/colonnes.bin"); courants(g, d, donnees + "/courants.bin"); return ancien
 
 
 def emballe(nom, chemin):

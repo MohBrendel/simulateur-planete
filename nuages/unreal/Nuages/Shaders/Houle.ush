@@ -1,4 +1,4 @@
-// La houle qui souleve l'eau. Le materiau de la mer et le C++ (ou l'on nage, Terrain.cpp) lisent ce meme fichier : rien que des flottants.
+// La houle qui souleve l'eau. Le materiau de la mer et le C++ (ou l'on nage, Terrain.cpp) lisent ce meme fichier ; Mer.h choisit les trains de vagues.
 #pragma once
 #ifdef __cplusplus
 #define HOULE inline
@@ -6,23 +6,23 @@
 #define HOULE
 #endif
 
-/** Ecart-type de la hauteur (m) d'une mer formee par ce vent (m/s) : Pierson et Moskowitz 1964, hauteur significative .21 v2/g. lac : 1 sur un lac, trop court pour de vraies vagues (a l'oeil). */
-HOULE float HouleForce(float vent, float lac) { return 0.00535f*vent*vent*(1.f - 0.75f*lac); }
+/** Ecart-type de la hauteur, au large (m). */
+HOULE float HouleForce(float4 T[12]) { float s = 1e-6; for (int i = 0; i < 12; i++) s += T[i].z*T[i].z; return sqrt(s); }
 
-/** Hauteur de l'eau (m) au-dessus de son niveau. x, y : place (m) ; capx, capy : ou va le vent ; fond : profondeur, negative a terre. */
-HOULE float Houle(float x, float y, float temps, float capx, float capy, float vent, float fond, float lac)
+/** Hauteur de l'eau (m) au-dessus de son niveau, et sa pente vers x et y. T : onde (rad/m), ecart-type (m), phase ; fond : profondeur, negative a terre ; px, py : sa pente ; grain : ecart (m) entre deux points que l'on dessine.
+    Quand le fond remonte, une vague ralentit : elle se resserre, tourne vers la plage (onde rapportee a 1/racine du fond), grandit (Green), puis deferle quand sa hauteur passe 0,78 fois le fond (McCowan 1894). */
+HOULE float3 Houle(float4 T[12], float x, float y, float fond, float px, float py, float grain)
 {
-	float force = HouleForce(vent, lac), haut = 0.f, creux = fond > 0.f ? fond : 0.f;
-	if (force > 0.195f*creux) force = 0.195f*creux;      // pres du bord, une vague deferle quand sa hauteur passe 0,78 fois le fond (McCowan 1894)
-	float qx = x - 1024.f*floor(x/1024.f), qy = y - 1024.f*floor(y/1024.f), longue = vent*vent*(1.f - 0.7f*lac);      // le motif se referme sur 1024 m, pour que la phase reste exacte loin de l'origine
-	longue = longue < 12.f ? 12.f : longue > 90.f ? 90.f : longue;
-	for (int i = 0; i < 5; i++)
+	// shortcut: les vagues se resserrent comme sur une plage a 5 % (le 20) ; la vraie pente du lieu les ferait sauter d'un point a l'autre
+	float d = fond > 0.05 ? fond : 0.05, large = HouleForce(T), pres = 0.0, h = 0.0, gx = 0.0, gy = 0.0, bord = fond > 1.0 ? 0.0 : fond < 0.2 ? 1.0 : (1.0 - fond)/0.8; int i;
+	for (i = 0; i < 12; i++) { float u = d*sqrt(T[i].x*T[i].x + T[i].y*T[i].y), m = u < 0.25 ? T[i].z*sqrt(sqrt(0.25/(u + 1e-6))) : T[i].z; pres += m*m; }
+	pres = sqrt(pres) + 1e-6; float creux = fond > 0.0 ? 0.195*fond : 0.0, limite = pres > creux ? creux/pres : 1.0;
+	for (i = 0; i < 12; i++)
 	{
-		float n = float(i), part = 1.f - 0.18f*n, biais = 0.42f*sin(2.4f*n + 0.5f), c = cos(biais), s = sin(biais), t = 6.28318f/1024.f;
-		float k = 1024.f/(longue*exp(-0.27f*n)), kx = t*floor(k*(capx*c - capy*s) + 0.5f), ky = t*floor(k*(capx*s + capy*c) + 0.5f);
-		haut += sqrt(part)*(exp(sin(kx*qx + ky*qy - sqrt(9.81f*sqrt(kx*kx + ky*ky))*temps + 1.9f*n) - 1.f) - 0.4658f);      // cretes pointues, creux larges
+		float k = sqrt(T[i].x*T[i].x + T[i].y*T[i].y) + 1e-6, l = 6.28318/k, voit = 2.0 - grain*16.0/l; if (voit <= 0.0) continue; if (voit > 1.0) voit = 1.0;
+		float u = k*d < 1.0 ? k*d : 1.0, r = sqrt(u), monte = 0.04*sqrt(l/large); if (monte > 0.45/large) monte = 0.45/large;      // sur le sable, l'eau monte comme la racine de hauteur fois longueur (Stockdon 2006), 90 cm au plus
+		float a = 3.305*voit*T[i].z*((u < 0.25 ? sqrt(sqrt(0.25/u)) : 1.0)*limite + bord*monte), w = T[i].x*x + T[i].y*y - T[i].w - 20.0*(2.0*r - u), e = exp(sin(w) - 1.0), s = fond > 0.05 ? 20.0*k*(1.0/r - 1.0) : 0.0, c = a*e*cos(w);      // cretes pointues, creux larges ; 3,305 rend a cette forme un ecart-type de 1
+		h += a*(e - 0.4658); gx += c*(T[i].x - s*px); gy += c*(T[i].y - s*py);
 	}
-	haut *= force*1.847f;      // 1,847 rend a la somme un ecart-type de 1
-	float bord = fond > 2.f ? 0.f : fond < 0.5f ? 1.f : (2.f - fond)/1.5f, w = 0.7f*temps + 2.5f*sin(0.021f*qx*0.8763f + 1.3f*sin(0.0123f*qy)) + 1.7f*sin(0.0307f*qy);      // le va-et-vient sur la plage : toutes les neuf secondes, jamais partout a la fois. A l'oeil
-	return haut + bord*(0.04f + 0.015f*vent*(1.f - 0.75f*lac))*sin(w + 0.5f*sin(w));
+	return float3(h, gx, gy);
 }
