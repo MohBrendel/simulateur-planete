@@ -6,6 +6,7 @@
 #include "GameFramework/DefaultPawn.h"
 #include "GameFramework/GameModeBase.h"
 #include "HAL/PlatformProcess.h"
+#include "Atlas.h"
 #include <memory>
 #include <vector>
 #include "Nuages.generated.h"
@@ -24,9 +25,11 @@ class UPointLightComponent;
 class USoundWaveProcedural;
 class UStaticMesh;
 class UStaticMeshComponent;
+class UTexture2D;
 class UTextureRenderTarget2D;
 class UTextureRenderTargetVolume;
 class SWidget;
+struct FSlateBrush;
 struct FNuageSimu;
 
 /** Vol libre au clavier francais : ZQSD ou fleches, E ou Espace pour monter, A ou Ctrl pour descendre, Maj pour aller vite. */
@@ -64,6 +67,10 @@ struct FGlobeMeteo
 
 FString NuagesDate(int32 Jour);
 
+/** Le coin en haut a droite : images par seconde, heure, date, temperature, vent, pression. Texte : relu a chaque image. */
+FString NuagesReleve(float Fps, const FGlobeReleve& R);
+TSharedRef<SWidget> NuagesCoin(TFunction<FString()> Texte);
+
 /** Vol autour du globe : memes touches que ANuagesJoueur, avec le haut a l'oppose du centre de la planete. */
 UCLASS()
 class NUAGES_API ANuagesGlobe : public ADefaultPawn
@@ -100,6 +107,74 @@ class NUAGES_API ANuagesJeuGlobe : public AGameModeBase
 public:
 	ANuagesJeuGlobe();
 };
+
+/** Un curseur du menu « Generer ma planete » : son nom pour ./planete, son nom a l'ecran, ce qui entoure sa valeur, ses bornes, son pas, et sa valeur sur la planete de depart. */
+struct FNuageReglage { const TCHAR *Cle, *Nom, *Avant, *Apres; float Bas, Haut, Pas, Depart; FString Ecrit(float V) const; };
+
+/** Une carte de ce menu : son fichier, son nom. */
+struct FNuageCarteMonde { const TCHAR *Cle, *Nom; };
+
+/** Le menu « Generer ma planete » : il lance genere.py, et montre ses cartes a mesure, a plat ou sur le globe. */
+UCLASS()
+class NUAGES_API ANuagesGeneration : public APawn
+{
+	GENERATED_BODY()
+
+public:
+	ANuagesGeneration();
+	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type Raison) override;
+	virtual void Tick(float Duree) override;
+
+	static const TArray<FNuageReglage>& Reglages();
+	static const TArray<FNuageCarteMonde>& Cartes();
+
+	void Genere();
+	void Annule();
+	void Garde();      // la planete calculee devient celle de la visite
+	void Hasard() { Tirage = FMath::RandRange(1, 999); }
+	void Terre() { for (int32 I = 0; I < Valeurs.Num(); ++I) Valeurs[I] = Reglages()[I].Depart; }
+	void Montre(int32 I) { Carte = I; DateVue = -1; }
+	void EnGlobe(bool bOui) { Regard.bGlobe = bOui; Regard.Cadre(); bRefaire = true; }
+	bool Travaille() const { return Travail.IsValid(); }
+	FString Demande() const;
+
+	TArray<float> Valeurs;
+	TArray<uint8> Existe;                                         // 1 : cette carte est calculee
+	NuagesAtlas::FVue Regard;
+	TSharedPtr<FSlateBrush> Brosse;
+	TSharedPtr<SWidget> Image;                                   // pour savoir ou est la carte a l'ecran
+	FString Etat, Lieu;                                          // ce qui se calcule ; ce qu'il y a sous la souris
+	float Progres = 0.f;
+	int32 Tirage = 8, Carte = 0;
+	bool bNeuve = false;                                         // une planete finie, pas encore gardee
+
+private:
+	void Lance(const FString& Quoi);
+	void Surveille();
+	void Dessine();
+
+	UPROPERTY() TObjectPtr<UTexture2D> Toile;
+	TSharedPtr<SWidget> Panneau;
+	NuagesAtlas::FCarte Monde;
+	FProcHandle Travail;
+	FString Dossier, Python, Programme;
+	FVector2D Souris = FVector2D(0., 0.);
+	int64 DateVue = -1;                                          // date du fichier montre
+	float Attente = 1.f;
+	bool bRefaire = true, bPris = false, bGarde = false;
+};
+
+UCLASS()
+class NUAGES_API ANuagesJeuGeneration : public AGameModeBase
+{
+	GENERATED_BODY()
+
+public:
+	ANuagesJeuGeneration();
+};
+
+TSharedRef<SWidget> NuagesMenuGeneration(ANuagesGeneration* Nuages);
 
 /** Un eclair en cours. */
 struct FNuageEclair
@@ -149,6 +224,7 @@ struct FNuageRegard
 	FVector3f Ici = FVector3f::ZeroVector;              // pluie, grele et neige qui tombent ici, mm/h
 	float Phase = 0.f, Froid = 15.f;
 	bool bNuage = true;                                 // dessiner le nuage et son ombre
+	bool bSuit = false;                                 // le repere suit l'oeil, et Derive est le chemin qu'il a fait (la visite)
 	bool bMarques = false;                              // montrer au sol ce qu'on a pose
 	FTextureResource* Vers = nullptr;
 	FTextureResource* VersLoin = nullptr;
@@ -334,7 +410,7 @@ public:
 	UPROPERTY(VisibleAnywhere, Category = "Nuages|Rendu")
 	TObjectPtr<UPointLightComponent> Lueur;
 
-private:
+protected:
 	UPROPERTY(Transient)
 	TObjectPtr<UMaterialInstanceDynamic> Vue;
 
@@ -381,6 +457,7 @@ private:
 	FProcHandle Travail;
 	double DernierRegard = -1.;
 	FVector Eclaire(const FVector& Oeil);
+	FVector Astre = FVector::ZeroVector;                // ou est le soleil, si la planete le dit ; sinon HautSoleil et CapSoleil
 	void Vise();
 	void Foudre(bool bVite);
 	void Frappe(const FVector& Oeil, FVector2D Foyer, int32 Genre = -1);
@@ -408,6 +485,36 @@ private:
 	FNuageRegard Regard;
 	bool bAccueil = false;    // le menu a deja ete montre
 	bool bPlace = false;      // le joueur doit etre pose devant la scene
+};
+
+/** La visite de la planete : les nuages y naissent de l'air qu'elle a la ou l'on est, voir Visite.cpp. */
+UCLASS()
+class NUAGES_API ANuagesVisite : public ANuages
+{
+	GENERATED_BODY()
+
+public:
+	ANuagesVisite();
+	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type Raison) override;
+	virtual void Tick(float Duree) override;
+
+	/** Les nuages de la meteo de la planete, vus de haut et jusqu'a l'horizon. */
+	UPROPERTY(EditAnywhere, Category = "Nuages|Rendu")
+	TObjectPtr<UMaterialInterface> MatiereFilm;
+
+	UPROPERTY(VisibleAnywhere, Category = "Nuages|Rendu")
+	TObjectPtr<UStaticMeshComponent> Film;
+
+private:
+	struct FVol;                                        // ou l'on est, et l'air qu'il y fait
+	TSharedPtr<FVol> Vol;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> VueFilm;
+
+	TSharedPtr<SWidget> Panneau;
+	FString Texte;
 };
 
 /** Le panneau du menu, dans Menu.cpp. */

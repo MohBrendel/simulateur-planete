@@ -6,3 +6,4 @@
 #include "../Nuages/Source/Nuages/Orage.cpp"
 #include "../Nuages/Source/Nuages/Menu.cpp"
 #include "../Nuages/Source/Nuages/Globe.cpp"
+#include "../Nuages/Source/Nuages/Generation.cpp"

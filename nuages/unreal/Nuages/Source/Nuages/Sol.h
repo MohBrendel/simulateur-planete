@@ -30,6 +30,9 @@ inline float Mele(float a, float b, float t) { return a + (b - a) * t; }
 inline uint32_t Melange(int32_t x, int32_t y, uint32_t s) { uint32_t h = uint32_t(x) * 0x27d4eb2du ^ uint32_t(y) * 0x165667b1u ^ s * 0x9e3779b9u; h ^= h >> 15; h *= 0x85ebca6bu; h ^= h >> 13; h *= 0xc2b2ae35u; return h ^ h >> 16; }
 inline float Sort(int32_t x, int32_t y, uint32_t s) { return float(Melange(x, y, s) >> 8) * (1.f / 16777216.f); }
 
+/** Les axes du monde d'Unreal poses en N : X est, Y sud, Z haut. */
+struct FAxes { D3 Est, Sud, Haut; explicit FAxes(D3 N) : Est(Unite(D3{ -N.y - 1e-12, N.x, 0. })), Sud(Croix(Est, N)), Haut(N) {} };
+
 struct Bruit3 { float v, x, y; };
 /** Bruit de gradient, de -1 a 1 environ, et ses deux pentes. */
 inline Bruit3 Bruit(double px, double py, uint32_t s)

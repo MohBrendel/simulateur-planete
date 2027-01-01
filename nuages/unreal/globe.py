@@ -90,6 +90,16 @@ def zone(g, d, lat, lon, face=64, zoom=7.):
     np.save(RENDU + "/zone.npy", releves); return [float(x) for x in k.zone[:9]]
 
 
+def colonnes(g, d, chemin, n=90):
+    """L'air de toute la planete, colonne par colonne, pour la visite : Colonne.h le lit, et les nuages naissent de la. Un point tous les 220 km."""
+    import numpy as np, planete, affine
+    # shortcut: la zone detaillee n'y est pas, sa meteo a 22 km ne sert qu'aux nuages vus de loin ; l'ajouter si les nuages proches n'y ressemblent pas assez a ceux vus de haut
+    c = affine.Carte(g.r, n); v = affine.HEURES // PAS; la, lo = (.5 - (np.arange(n) + .5) / n) * np.pi, ((np.arange(2 * n) + .5) / n - 1) * np.pi; la, lo = (x.ravel() for x in np.meshgrid(la, lo, indexing="ij")); nul = 0 * la; est, nord = np.stack([-np.sin(lo), np.cos(lo), nul]), np.stack([-np.sin(la) * np.cos(lo), -np.sin(la) * np.sin(lo), np.cos(la)])
+    def image(i): q = np.array([[c.lit(x) for x in y] for y in d["Q"][i]]); return np.stack([*q[0], *q[1], *np.einsum("dkp,dp->kp", q[2:], est), *np.einsum("dkp,dp->kp", q[2:], nord), *(c.lit(x) for x in (d["ps"][i], g.haut, d["Ts"][i], g.terre, *d["etages"][i]))], -1)
+    a = np.stack([image(v + i) for i in range(FILM)]); bas = a.min((0, 1)); pas = np.maximum(a.max((0, 1)) - bas, 1e-12) / 65535
+    with open(chemin, "wb") as f: [np.asarray(x, np.float32).tofile(f) for x in ([FILM, PAS, n, a.shape[-1], planete.DEPART + .5 + float(d["t0"]) / 86400 + 1, *d["soleil"], *[0] * 8], bas, pas)]; np.rint((a - bas) / pas).astype(np.uint16).tofile(f)
+
+
 def ecrit(nom, a): import numpy as np; from PIL import Image; Image.fromarray((np.clip(a, 0, 1) * 255 + .5).astype(np.uint8)).save(f"{RENDU}/T_Globe{nom}.png", compress_level=1)
 
 
@@ -126,7 +136,7 @@ def images(neuf=False, ou=None):
         y, x = np.gradient(np.maximum(m[0], 0)); sol("Z", m[0], m[1], m[2] / 3.156e7, m[3], m[4], m[15], x / 1000, -y / 1000); ancien = dict(nom=g.terrain.nom, debut=planete.DEPART, soleil=[float(v) for v in d["soleil"]], ou=ou, zone=zone(g, d, *ou)); json.dump(ancien, open(note, "w"))
     import affine; c = affine.Carte(g.r, 180); v = affine.HEURES // PAS; releves = np.array([au_sol(c, d["ps"][v + i], d["Q"][v + i]) for i in range(FILM)]); fin = np.load(RENDU + "/zone.npy"); donnees = ICI + "/Nuages/Donnees"; os.makedirs(donnees, exist_ok=True)      # pour Globe.cpp
     with open(donnees + "/globe.bin", "wb") as f: [np.asarray(x, np.float32).tofile(f) for x in ([FILM, PAS, VITESSE, depart(ancien), planete.DEPART + .5 + float(d["t0"]) / 86400 + 1, *ancien["zone"], 180, 128], releves, fin)]
-    return ancien
+    colonnes(g, d, donnees + "/colonnes.bin"); return ancien
 
 
 def fichiers(nom): return [f"T_Globe{nom}_{i:02}" for i in range(FILM * (3 if "Vent" in nom else 1))] if nom.endswith(("Nue", "Vent")) else ["T_Globe" + nom]
@@ -163,25 +173,34 @@ FGlobeFilm f; f.Temps = heure/PAS; f.Images = FILM; f.Duree = PAS*3600.; FGlobeZ
         f.stdin.close(); assert f.wait() == 0; print("nuages/rendu/globe.mp4")
 
 
-def cree_carte():
-    """Dans l'editeur : un grand cube autour de tout, dont le materiau trace le globe pour chaque pixel. Pas de facettes, et l'air deborde du bord."""
-    import json, unreal
-    if not hasattr(unreal, "NuagesJeuGlobe"): raise RuntimeError("plugin trop ancien : lance python3 nuages/unreal/installe.py")
-    note = json.load(open(RENDU + "/globe.json")); zone = note["zone"]; outils = {"unreal": unreal}; exec(open(ICI + "/scene.py", encoding="utf-8").read().rsplit("\n\ncree_carte(", 1)[0], outils); actif, regle, dessin, actifs, niveaux, acteurs, DOSSIER = (outils[k] for k in "actif regle dessin actifs niveaux acteurs DOSSIER".split())      # les memes outils que la carte Ciel, sans la refaire
-    textures = {}; regle_image = lambda t, format: (t.set_editor_property("srgb", False), t.set_editor_property("compression_settings", format), regle(t, address_x=unreal.TextureAddress.TA_WRAP, address_y=unreal.TextureAddress.TA_CLAMP, never_stream=True, flip_green_channel=False), actifs.save_loaded_asset(t))
+def film_et_zone(zone): return f"FGlobeFilm f; f.Temps = heure/{PAS}.; f.Images = {FILM}.; f.Duree = {PAS * 3600}.; FGlobeZone z; " + " ".join(f"z.{k} = float3({a}, {b}, {c});" for k, a, b, c in zip(("Centre", "Est", "Nord"), zone[::3], zone[1::3], zone[2::3]))      # ce que Globe.ush veut savoir du film
+
+
+def importe_images(unreal, outils, noms):
+    """Dans l'editeur : les images du globe deviennent des textures. outils : les fonctions de scene.py."""
+    actif, regle, actifs, DOSSIER = (outils[k] for k in "actif regle actifs DOSSIER".split()); textures = {}; regle_image = lambda t, format: (t.set_editor_property("srgb", False), t.set_editor_property("compression_settings", format), regle(t, address_x=unreal.TextureAddress.TA_WRAP, address_y=unreal.TextureAddress.TA_CLAMP, never_stream=True, flip_green_channel=False), actifs.save_loaded_asset(t))
     def importe(nom):
         a = unreal.AssetImportTask(); [a.set_editor_property(k, v) for k, v in dict(filename=f"{RENDU}/{nom}.png", destination_path=DOSSIER, destination_name=nom, replace_existing=True, automated=True, save=True).items()]
         unreal.AssetToolsHelpers.get_asset_tools().import_asset_tasks([a]); t = actifs.load_asset(f"{DOSSIER}/{nom}")
         if not t: raise RuntimeError(f"image {nom} non importee")
         regle_image(t, unreal.TextureCompressionSettings.TC_VECTOR_DISPLACEMENTMAP); return t
-    for nom in IMAGES:
+    for nom in noms:
         liste = [importe(f) for f in fichiers(nom)]; textures[nom] = t = liste[0]
         if len(liste) > 1:                                             # le film : toutes ses images dans une seule texture
             textures[nom] = t = actif("T_Globe" + nom, unreal.Texture2DArray, unreal.Texture2DArrayFactory()); t.set_editor_property("source_textures", liste); regle_image(t, unreal.TextureCompressionSettings.TC_BC7 if "Nue" in nom else unreal.TextureCompressionSettings.TC_VECTOR_DISPLACEMENTMAP)
+    return textures
+
+
+def cree_carte():
+    """Dans l'editeur : un grand cube autour de tout, dont le materiau trace le globe pour chaque pixel. Pas de facettes, et l'air deborde du bord."""
+    import json, unreal
+    if not hasattr(unreal, "NuagesJeuGlobe"): raise RuntimeError("plugin trop ancien : lance python3 nuages/unreal/installe.py")
+    note = json.load(open(RENDU + "/globe.json")); zone = note["zone"]; outils = {"unreal": unreal}; exec(open(ICI + "/scene.py", encoding="utf-8").read().rsplit("\n\ncree_carte(", 1)[0], outils); actif, regle, dessin, actifs, niveaux, acteurs, DOSSIER = (outils[k] for k in "actif regle dessin actifs niveaux acteurs DOSSIER".split())      # les memes outils que la carte Ciel, sans la refaire
+    textures = importe_images(unreal, outils, IMAGES)
     m = actif("M_Globe", unreal.Material, unreal.MaterialFactoryNew()); dessin.delete_all_material_expressions(m); m.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_UNLIT); m.set_editor_property("two_sided", True)
     noeud = lambda classe, y, x=-800: dessin.create_material_expression(m, classe, x, y); entrees = {"WP": noeud(unreal.MaterialExpressionWorldPosition, 0), "Oeil": noeud(unreal.MaterialExpressionCameraPositionWS, 80), "Soleil": outils["couleur"](noeud, "Soleil", 160, tuple(note["soleil"])), "Heure": outils["nombre"](noeud, "Heure", 345, depart(note) % 24), "Eclat": outils["nombre"](noeud, "Eclat", 360, ECLAT), **{k: outils["image"](noeud, t, 450 + 100 * i) for i, (k, t) in enumerate(textures.items())}}
     # 1 cm d'Unreal = 1 km. Unreal compte y vers la droite : on le retourne, sinon les continents sont vus dans un miroir
-    code = f"float3 y = float3(1., -1., 1.), d = normalize(WP - Oeil); float pixel = max(length(ddx(d)), length(ddy(d))), heure = Heure; FGlobeFilm f; f.Temps = heure/{PAS}.; f.Images = {FILM}.; f.Duree = {PAS * 3600}.; FGlobeZone z; " + " ".join(f"z.{k} = float3({a}, {b}, {c});" for k, a, b, c in zip(("Centre", "Est", "Nord"), zone[::3], zone[1::3], zone[2::3])) + "\n" \
+    code = f"float3 y = float3(1., -1., 1.), d = normalize(WP - Oeil); float pixel = max(length(ddx(d)), length(ddy(d))), heure = Heure; " + film_et_zone(zone) + "\n" \
            f"return Eclat*GlobeVue({', '.join(f'{k}, {k}Sampler' for k in IMAGES)}, f, z, Oeil*y, d*y, GlobeTourne(normalize(Soleil), heure), pixel).rgb;"
     c = outils["calcule"](noeud, code, unreal.CustomMaterialOutputType.CMOT_FLOAT3, 300, entrees, ["/Plugin/Nuages/Globe.ush"])
     if not dessin.connect_material_property(c, "", unreal.MaterialProperty.MP_EMISSIVE_COLOR): raise RuntimeError("globe non branche")

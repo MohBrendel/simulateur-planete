@@ -52,6 +52,9 @@ SIMULEES = {   # cle : (titre, phrase, preréglage de nuage.py, reglages, vue)
     "bac": ("Bac à sable", "Pose de la chaleur, de l'humidité, des dépressions, des montagnes et des lacs", None,      # terre : le sol a sa propre temperature, menee par le soleil. suivi 0 : le domaine ne bouge pas, le relief non plus
             dict(LARGEUR=20480, RESOLUTION=160, HAUTEUR=10240, RAYON_CHAUD=1e7, CHALEUR_SOL=60, EVAPORATION_SOL=40, TEMPERATURE_SOL=24, HUMIDITE_SOL=62, HUMIDITE_ALTITUDE=50, STABILITE=4.3, VENT=3, VENT_TOURNE=0, FREIN=.01),
             dict(formation=0, vapeur=.15, terre=1, suivi=0, vitesse=20, camera=(-9500, -7000, 2600), regard=(38, -6), soleil=(45, 130), bourgeons=.45)),
+    "visite": ("Visite", "Le domaine que visite.py promène sur la planète : l'air, le relief et la mer lui sont donnés en vol, voir Visite.cpp", None,      # hors du menu. Mêmes mailles que mer_chaude
+               dict(LARGEUR=48000, RESOLUTION=192, PLAT=1.5, ETIRE_Z=2, HAUTEUR=17000, RAYON_CHAUD=1e7, TEMPERATURE_SOL=15, VENT=0, FREIN=.01, SEUIL_PLUIE=1, RAYONNEMENT=(60, 20), RAPPEL=2 / 3),
+               dict(formation=30, vapeur=.15, terre=1, suivi=0, tuiles=4, vitesse=20, camera=(0, 0, 3000), bourgeons=.6)),
 }
 COUCHES = {
     "stratocumulus": ("Stratocumulus", "Le sommet rayonne, se refroidit et coule : la couche se brasse en galets", None, SC,

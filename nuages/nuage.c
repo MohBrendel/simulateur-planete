@@ -146,7 +146,7 @@ void surface(int nx,int ny,int nz,float dx,float dt,const int*sol,const float*u,
     long m=(long)j*nx+i; int k=sol[m]; long o=I(k,j,i); float eau=0; for(int a=k;a<nz;a++) eau+=ql[I(a,j,i)]*r[a];
     float tau=150*eau*dx, passe=1/(1+.11f*tau), couvert=1-expf(-.5f*tau);                    // gouttes de 10 microns
     float Ta=(th[o]+dth[o]+t00)*ex[k]+G/CP*.5f*dx, qa=q[o]-ql[o], T=Ts[m], a=.5f*(u[o]+u[o+X]), b=.5f*(v[o]+v[o+Y]);
-    float V=sqrtf(a*a+b*b+(T>Ta?2.2f:.6f)), C=T>Ta?.006f:.003f, qs=qsat(T,p[k]);           // l'air stable de la nuit se melange mal
+    float V=sqrtf(a*a+b*b+(T>Ta?2.2f:.6f)), C=T>Ta?(mouille[m]>=1?.0013f:.006f):.003f, qs=qsat(T,p[k]);           // l'air stable de la nuit se melange mal
     float H_=1.2f*CP*C*V*(T-Ta), E=1.2f*C*V*(qs-qa); if(E>0) E*=mouille[m]; else E=fmaxf(E,-.02f*qa*r[k]*dx/dt);   // E < 0 : rosee
     float net=(soleil[m]+diffus)*.8f*passe-80+65*couvert-4.5f*(T-Ta);
     Ts[m]=T+dt/capacite[m]*(net-H_-LV*E-6*(T-profond[m])); chaleur[m]=H_+4.5f*(T-Ta); vapeur[m]=E;                 // l'air du bas echange aussi de la chaleur par rayonnement avec le sol

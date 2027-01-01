@@ -26,7 +26,7 @@ static FLinearColor Traverse(float h, float z)
 FVector ANuages::Eclaire(const FVector& Oeil)
 {
 	const float h = HautSoleil, Nuit = 1.f - FMath::SmoothStep(-14.f, -5.f, h), Jour = FMath::SmoothStep(-9.f, 14.f, h);
-	const FVector Soleil = FRotator(h, CapSoleil, 0.).Vector(), Lune = bJournee ? Soleil * -1. : FRotator(38., CapSoleil + 150., 0.).Vector(); const bool bLune = h < -6.f;      // a -6 degres le soleil n'eclaire plus aucun nuage
+	const FVector Soleil = Astre.Size() > .5 ? Astre : FRotator(h, CapSoleil, 0.).Vector(), Lune = bJournee ? Soleil * -1. : FRotator(38., CapSoleil + 150., 0.).Vector(); const bool bLune = h < -6.f;      // a -6 degres le soleil n'eclaire plus aucun nuage
 	for (TActorIterator<ADirectionalLight> L(GetWorld()); L; ++L)
 	{
 		const bool bElle = L->ActorHasTag(TEXT("Lune"));
