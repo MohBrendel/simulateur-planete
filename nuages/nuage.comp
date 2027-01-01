@@ -17,7 +17,7 @@ layout(std430, binding=7) buffer B7 { float niv[]; };       // par niveau : r et
 layout(std430, binding=8) buffer B8 { float surf[]; };      // au sol : chaleur, vapeur, mouille, Ts, profond, capacite, soleil
 layout(std430, binding=9) buffer B9 { float compte[]; };    // par colonne : pluie tombee, charge, eau neuve, vapeur recue ; puis, par carre de 8 x 8 colonnes, la hauteur de la plus haute pluie ou glace
 layout(std430, binding=10) buffer B10 { uint vmax; };
-uniform int n, nz, faces, couleur, m, mz, o_ici, o_bas, o_prof, o_sol, M, MZ, quatre; uniform float dx, dt, a0, t00, eponge, h_, echelle, force, seuil, diffus, Tmer, corio; uniform vec2 repere, saute; uniform float creux, frein, rappel, chauffe; uniform vec2 rayon;
+uniform int n, nz, faces, couleur, m, mz, o_ici, o_bas, o_prof, o_sol, M, MZ, quatre; uniform float dx, dt, a0, t00, eponge, h_, echelle, force, seuil, diffus, Tmer, corio; uniform vec2 repere, saute; uniform float creux, frein, rappel, chauffe, taches; uniform vec2 rayon;
 const float G = 9.81; const float CP = 1005.; const float LV = 2.5e6; const float LF = 3.34e5;      // une declaration par constante : Unreal efface les autres
 
 float r(int k) { return prof[k+1]; }
@@ -184,8 +184,8 @@ void colonne(int i, int j) {
     float bas = rayon.x*exp(-tout) + rayon.y;
     for (int k = 0; k < nz; k++) { int o = k*n*n + l; sous += 85.*eau[o]*rd(k)*dx; float haut = rayon.x*exp(sous - tout) + rayon.y*exp(-sous); s[3*t+o] -= dt*(haut - bas)/(CP*ex(k)*rd(k)*dx); bas = haut; }
   }
-  // L'air des environs renouvelle lentement la couche : sans lui elle s'epuiserait. rappel : 1/s
-  if (rappel > 0.) { float a = min(dt*rappel, 1.), gagne = 0.; for (int k = 0; k < nz; k++) { int o = k*n*n + l; float d = a*(q0(k) - s[4*t+o]); s[3*t+o] += a*(th0(k) - s[3*t+o]); s[4*t+o] += d; gagne += d*rd(k)*dx; } compte[2*n*n + l] += gagne; }
+  // L'air des environs renouvelle lentement la couche : sans lui elle s'epuiserait. rappel : 1/s. taches : il est plus humide ici que la, etage par etage. avant : ecart d'eau de chaque couche, puis de chaque colonne (voir Colonne.h)
+  if (rappel > 0.) { float a = min(dt*rappel, 1.), gagne = 0.; for (int k = 0; k < nz; k++) { int o = k*n*n + l; float d = q0(k); if (taches > 0.) for (int e = 0; e < 3; e++) d += avant[e*nz + k]*avant[3*nz + e*n*n + l]; d = a*(max(d, 0.) - s[4*t+o]); s[3*t+o] += a*(th0(k) - s[3*t+o]); s[4*t+o] += d; gagne += d*rd(k)*dx; } compte[2*n*n + l] += gagne; }
   for (int k = 0; k < nz; k++) {
     int o = k*n*n + l; float qr = s[5*t+o], qg = s[6*t+o], R = max(qr, 0.), g0 = max(qg, 0.), g = g0, x = eau[o];
     if (x <= 0. && R < 1e-9 && g < 1e-9) { s[4*t+o] += qr + qg; s[5*t+o] = 0.; s[6*t+o] = 0.; s[3*t+o] -= dt*froid(k); continue; }
@@ -240,7 +240,7 @@ void main() {
 #else
   float x = 0.; for (int q = k; q < nz; q++) x += eau[q*N + l]*rd(q);
   float tau = 150.*x*dx, passe = 1./(1. + .11*tau), couvert = 1. - exp(-.5*tau), Ta = (s[3*t+o] + eau[t+o] + t00)*ex(k) + G/CP*.5*dx, qa = s[4*t+o] - eau[o], T_ = surf[3*N+l];
-  float V = sqrt(a*a + b*b + (T_ > Ta ? 2.2 : .6)), C = T_ > Ta ? .006 : .003, H = 1.2*CP*C*V*(T_-Ta), E = 1.2*C*V*(qsat(T_, pr(k)) - qa);
+  float V = sqrt(a*a + b*b + (T_ > Ta ? 2.2 : .6)), C = T_ > Ta ? surf[2*N+l] >= 1. ? .0013 : .006 : .003, H = 1.2*CP*C*V*(T_-Ta), E = 1.2*C*V*(qsat(T_, pr(k)) - qa);
   if (E > 0.) E *= surf[2*N+l]; else E = max(E, -.02*qa*rd(k)*dx/dt);
   float net = (surf[6*N+l] + diffus)*.8*passe - 80. + 65.*couvert - 4.5*(T_-Ta);
   surf[3*N+l] = T_ + dt/surf[5*N+l]*(net - H - LV*E - 6.*(T_ - surf[4*N+l])); surf[l] = H + 4.5*(T_-Ta); surf[N+l] = E;

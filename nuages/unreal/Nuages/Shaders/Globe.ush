@@ -93,5 +93,32 @@ float4 GlobeVue(Texture2D Sol, SamplerState SolS, Texture2D Pente, SamplerState 
   return float4(lumiere + reste*fond, 1.);
 }
 
+// Les memes nuages pour la visite, devant le sol et le ciel d'Unreal : de l'orbite, puis du sol jusqu'a l'horizon. n : au-dessus de quel point est l'oeil ; haut : son altitude (km) ; fond : distance de ce qu'il y a derriere (km)
+// local : part des nuages calcules autour de l'oeil, qui remplacent ceux-ci a moins de 95 km. Rend une lumiere deja multipliee par la part cachee, qui est dans a
+float4 GlobeCouches(Texture2DArray Nue, SamplerState NueS, Texture2DArray Vent, SamplerState VentS, Texture2DArray ZNue, SamplerState ZNueS, Texture2DArray ZVent, SamplerState ZVentS, Texture3D Br, SamplerState BrS, FGlobeFilm film, FGlobeZone ici,
+                    float3 n, float haut, float3 d, float3 s, float pixel, float fond, float local) {
+  float3 o = n*(GLOBE_R + haut); float b = dot(o, d), m = dot(d, s), deja = max(GlobeCoupe(o, d, GLOBE_AIR).x, 0.), g = .8, phaseR = 3./(16.*GLOBE_PI)*(1. + m*m), phaseM = 3./(8.*GLOBE_PI)*(1. - g*g)*(1. + m*m)/((2. + g*g)*pow(max(1. + g*g - 2.*g*m, 1e-4), 1.5));
+  float3 air = 0., reste = 1.; float4 r = 0.;
+  for (int k = 0; k < 6; k++) {                                                                // d'abord les etages au-dessous de l'oeil, du plus haut au plus bas ; puis, en remontant, du plus bas au plus haut : toujours du plus pres au plus loin
+    int e = k < 3 ? 2 - k : k - 3; float c = (haut - GLOBE_HAUT[e])*(2.*GLOBE_R + haut + GLOBE_HAUT[e]), h = b*b - c; if (h < 0.) continue; h = sqrt(h);      // ecrit ainsi, l'altitude reste juste a quelques metres pres, meme loin du centre de la planete
+    float t = k < 3 ? (c > 0. && b < 0. ? c/(h - b) : -1.) : (b < 0. ? h - b : c < 0. ? -c/(h + b) : -1.); if (t <= 0. || t > fond) continue;
+    float3 w = o + d*t, nw = normalize(w), vent = GlobeVent(Vent, VentS, ZVent, ZVentS, film, ici, nw, e); float vue = max(abs(dot(nw, d)), .02), km = t*pixel/sqrt(vue), mu = dot(nw, s);
+    float a = GlobeNuage(Nue, NueS, ZNue, ZNueS, film, ici, nw, vent, e, km); if (a < .01) continue;
+    // De plus pres que les mailles de la meteo, la part couverte devient des nuages separes, sur la meme part du ciel
+    float q = a*a, pres = 1. - smoothstep(.4, 3., km);
+    if (pres > 0.) { float2 x = float2(Texture3DSampleLevel(Br, BrS, frac(w/210.), 0).r, Texture3DSampleLevel(Br, BrS, frac(w/57. + .37), 0).r); float f = smoothstep(.25, .75, x.x > 0. ? .65*x.x + .35*x.y : .5); q = lerp(q, saturate((1.15*q - f)/.15), pres); }
+    float loin = length(w - n*dot(w, n)), cache = saturate(GLOBE_CACHE[e]*q*(1. + .35*(1. - vue)/max(vue, .25)))*(1. - local*smoothstep(96., 53., loin))*(1. - r.a); if (cache < .002) continue;
+    for (int i = 0; i < 6; i++) {                                                              // l'air jusqu'au nuage, a pas serres du cote du sol
+      float u = i/6., v = (i + 1)/6.; if (k < 3) { u = 1. - (1. - u)*(1. - u); v = 1. - (1. - v)*(1. - v); } else { u *= u; v *= v; }
+      float pas = (v - u)*(t - deja); float3 p = o + d*(deja + .5*(u + v)*(t - deja)); float y = max(length(p) - GLOBE_R, 0.), R = exp(-y/8.), B = exp(-y/1.2); float3 perte = GLOBE_RAYLEIGH*R + GLOBE_BRUME*1.11*B + GLOBE_OZONE*max(0., 1. - abs(y - 25.)/15.), passe = exp(-perte*pas);
+      air += reste*GlobeSoleil(p, s)*(GLOBE_RAYLEIGH*R*(phaseR + .04) + GLOBE_BRUME*B*phaseM)*(1. - passe)/max(perte, 1e-7); reste *= passe;
+    }
+    deja = t; float3 ciel = .08*float3(.55, .75, 1.)*smoothstep(-.10, .35, mu), cote = s - mu*nw; cote /= max(length(cote), 1e-3); float dessous = c < 0. ? 1. : 0.;
+    float relief = a - GlobeNuage(Nue, NueS, ZNue, ZNueS, film, ici, nw + cote*max(12., 2.*km)/GLOBE_R, vent, e, km), passe = lerp(1., e < 2 ? .5 - .25*a : .8, dessous);      // de dessous, un nuage epais est gris : reglage a l'oeil
+    float3 eclat = .78*GlobeSoleil(w, s)*(.12*smoothstep(-.12, .1, mu) + .88*max(mu, 0.))*clamp(1. + .9*relief, .55, 1.35)*passe + ciel; r += float4(eclat*reste + GLOBE_PI*air, 1.)*cache;
+  }
+  return float4(r.rgb*10./GLOBE_PI, r.a);                                                      // 10 : le soleil de scene.py
+}
+
 // Le soleil fait le tour en 24 h. L'oeil, lui, tourne avec la planete : sinon le sol fuirait a 500 m/s quand on s'en approche. heure : heures ecoulees
 float3 GlobeTourne(float3 v, float heure) { float c, s; sincos(heure*GLOBE_PI/12., s, c); return float3(c*v.x + s*v.y, c*v.y - s*v.x, v.z); }

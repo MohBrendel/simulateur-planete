@@ -64,6 +64,10 @@ struct FGlobeMeteo
 
 FString NuagesDate(int32 Jour);
 
+/** Le coin en haut a droite : images par seconde, heure, date, temperature, vent, pression. Texte : relu a chaque image. */
+FString NuagesReleve(float Fps, const FGlobeReleve& R);
+TSharedRef<SWidget> NuagesCoin(TFunction<FString()> Texte);
+
 /** Vol autour du globe : memes touches que ANuagesJoueur, avec le haut a l'oppose du centre de la planete. */
 UCLASS()
 class NUAGES_API ANuagesGlobe : public ADefaultPawn
@@ -149,6 +153,7 @@ struct FNuageRegard
 	FVector3f Ici = FVector3f::ZeroVector;              // pluie, grele et neige qui tombent ici, mm/h
 	float Phase = 0.f, Froid = 15.f;
 	bool bNuage = true;                                 // dessiner le nuage et son ombre
+	bool bSuit = false;                                 // le repere suit l'oeil, et Derive est le chemin qu'il a fait (la visite)
 	bool bMarques = false;                              // montrer au sol ce qu'on a pose
 	FTextureResource* Vers = nullptr;
 	FTextureResource* VersLoin = nullptr;
@@ -334,7 +339,7 @@ public:
 	UPROPERTY(VisibleAnywhere, Category = "Nuages|Rendu")
 	TObjectPtr<UPointLightComponent> Lueur;
 
-private:
+protected:
 	UPROPERTY(Transient)
 	TObjectPtr<UMaterialInstanceDynamic> Vue;
 
@@ -381,6 +386,7 @@ private:
 	FProcHandle Travail;
 	double DernierRegard = -1.;
 	FVector Eclaire(const FVector& Oeil);
+	FVector Astre = FVector::ZeroVector;                // ou est le soleil, si la planete le dit ; sinon HautSoleil et CapSoleil
 	void Vise();
 	void Foudre(bool bVite);
 	void Frappe(const FVector& Oeil, FVector2D Foyer, int32 Genre = -1);
@@ -408,6 +414,36 @@ private:
 	FNuageRegard Regard;
 	bool bAccueil = false;    // le menu a deja ete montre
 	bool bPlace = false;      // le joueur doit etre pose devant la scene
+};
+
+/** La visite de la planete : les nuages y naissent de l'air qu'elle a la ou l'on est, voir Visite.cpp. */
+UCLASS()
+class NUAGES_API ANuagesVisite : public ANuages
+{
+	GENERATED_BODY()
+
+public:
+	ANuagesVisite();
+	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type Raison) override;
+	virtual void Tick(float Duree) override;
+
+	/** Les nuages de la meteo de la planete, vus de haut et jusqu'a l'horizon. */
+	UPROPERTY(EditAnywhere, Category = "Nuages|Rendu")
+	TObjectPtr<UMaterialInterface> MatiereFilm;
+
+	UPROPERTY(VisibleAnywhere, Category = "Nuages|Rendu")
+	TObjectPtr<UStaticMeshComponent> Film;
+
+private:
+	struct FVol;                                        // ou l'on est, et l'air qu'il y fait
+	TSharedPtr<FVol> Vol;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> VueFilm;
+
+	TSharedPtr<SWidget> Panneau;
+	FString Texte;
 };
 
 /** Le panneau du menu, dans Menu.cpp. */

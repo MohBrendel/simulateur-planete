@@ -53,6 +53,18 @@ FGlobeReleve FGlobeMeteo::Lis(const FVector& N, double Heure) const
 	FGlobeReleve R; R.Temperature = G[0] - 273.15; R.Vent = FMath::Sqrt(E * E + No * No) * 3.6; R.Cap = FMath::Atan2(-E, -No) / DEGRES; R.Pression = G[4] / 100.; R.Jour = FMath::FloorToInt32(Date); R.Heure = (Date - R.Jour) * 24.; return R;      // Cap : d'ou vient le vent
 }
 
+TSharedRef<SWidget> NuagesCoin(TFunction<FString()> Texte)
+{
+	return SNew(SBox).HAlign(HAlign_Right).VAlign(VAlign_Top).Padding(FMargin(24.f)).Visibility(EVisibility::HitTestInvisible)
+		[ SNew(STextBlock).Text_Lambda([Texte] { return FText::FromString(Texte()); }).Font(FCoreStyle::GetDefaultFontStyle("Regular", 14)).Justification(ETextJustify::Right).ShadowOffset(FVector2D(1., 1.)).ShadowColorAndOpacity(FLinearColor(0.f, 0.f, 0.f, .8f)) ];
+}
+
+FString NuagesReleve(float Fps, const FGlobeReleve& R)
+{
+	static const TCHAR* Vents[8] = { TEXT("nord"), TEXT("nord-est"), TEXT("est"), TEXT("sud-est"), TEXT("sud"), TEXT("sud-ouest"), TEXT("ouest"), TEXT("nord-ouest") }; const int32 Minutes = FMath::Min(int32(R.Heure * 60.), 1439);
+	return FString::Printf(TEXT("%.0f FPS\n%02d h %02d\n%s\n%.0f °C\nVent %.0f km/h, %s\n%.0f hPa"), Fps, Minutes / 60, Minutes % 60, *NuagesDate(R.Jour), R.Temperature, R.Vent, Vents[(FMath::RoundToInt32(R.Cap / 45.) + 8) % 8], R.Pression);
+}
+
 ANuagesJeuGlobe::ANuagesJeuGlobe() { DefaultPawnClass = ANuagesGlobe::StaticClass(); }
 
 ANuagesGlobe::ANuagesGlobe() { PrimaryActorTick.bCanEverTick = true; bAddDefaultMovementBindings = false; }
@@ -66,8 +78,7 @@ void ANuagesGlobe::BeginPlay()
 	if (UGameViewportClient* Ecran = GetWorld()->GetGameViewport())
 	{
 		TWeakObjectPtr<ANuagesGlobe> Moi(this);
-		const TSharedRef<SWidget> Coin = SNew(SBox).HAlign(HAlign_Right).VAlign(VAlign_Top).Padding(FMargin(24.f)).Visibility(EVisibility::HitTestInvisible)
-			[ SNew(STextBlock).Text_Lambda([Moi] { return FText::FromString(Moi.IsValid() ? Moi->Texte : FString()); }).Font(FCoreStyle::GetDefaultFontStyle("Regular", 14)).Justification(ETextJustify::Right).ShadowOffset(FVector2D(1., 1.)).ShadowColorAndOpacity(FLinearColor(0.f, 0.f, 0.f, .8f)) ];
+		const TSharedRef<SWidget> Coin = NuagesCoin([Moi] { return Moi.IsValid() ? Moi->Texte : FString(); });
 		Panneau = Coin; Ecran->AddViewportWidgetContent(Coin, 5);
 	}
 }
@@ -101,9 +112,7 @@ void ANuagesGlobe::Tick(float Duree)
 	++Images; Attente += Duree; if (!bMeteo) return;
 	Heure = FMath::Fmod(Heure + Duree * Meteo.Vitesse, Meteo.Images * Meteo.Pas); if (Vue) Vue->SetScalarParameterValue(TEXT("Heure"), float(Heure));
 	if (Attente < .25f) return;                                 // quatre fois par seconde : lisible
-	static const TCHAR* Vents[8] = { TEXT("nord"), TEXT("nord-est"), TEXT("est"), TEXT("sud-est"), TEXT("sud"), TEXT("sud-ouest"), TEXT("ouest"), TEXT("nord-ouest") };
-	const FVector P = GetActorLocation().GetSafeNormal(); const FGlobeReleve R = Meteo.Lis(FVector(P.X, -P.Y, P.Z), Heure); const int32 Minutes = FMath::Min(int32(R.Heure * 60.), 1439);
-	Texte = FString::Printf(TEXT("%.0f FPS\n%02d h %02d\n%s\n%.0f °C\nVent %.0f km/h, %s\n%.0f hPa"), Images / Attente, Minutes / 60, Minutes % 60, *NuagesDate(R.Jour), R.Temperature, R.Vent, Vents[(FMath::RoundToInt32(R.Cap / 45.) + 8) % 8], R.Pression); Images = 0; Attente = 0.f;
+	const FVector P = GetActorLocation().GetSafeNormal(); Texte = NuagesReleve(Images / Attente, Meteo.Lis(FVector(P.X, -P.Y, P.Z), Heure)); Images = 0; Attente = 0.f;
 }
 
 void ANuagesGlobe::CalcCamera(float Duree, FMinimalViewInfo& Sortie) { Super::CalcCamera(Duree, Sortie); Sortie.Location = GetActorLocation(); Sortie.Rotation = Vers; }      // sans passer par le controleur, qui empeche de pencher la tete a plus de 90 degres du haut d'Unreal

@@ -184,7 +184,7 @@ def exporte_simulee(cle):
     """Avec une vraie carte graphique, le nuage est forme d'avance : la scene s'ouvre toute prete. Sinon Unreal le forme au lancement."""
     v = {**COMMUN, **SIMULEES[cle][4]}; ctx = carte.contexte(); vraie = ctx is not None and "llvmpipe" not in ctx.info["GL_RENDERER"]
     if ctx: ctx.release()
-    if not vraie: g, c, F = depart(cle)
+    if not vraie or cle == "visite": g, c, F = depart(cle)      # la visite ne garde que les mailles : son air vient de la planete
     else:
         g, c, F = mene(cle, 60 * v["formation"]); v = {**v, **poste(g)} if v["circulation"] else v; fige(g); v = {**v, "formation": -(v["formation"] > 0), "decale": 0}      # -1 : deja forme, le domaine le suit tout de suite
     pose(cle, cle, g, c, F, v)
@@ -218,10 +218,10 @@ def prudent(cle):
 def exporte_tout():
     """Toutes les scenes, le bruit et la liste du menu. Ne refait que ce qui a change."""
     sources = [os.path.join(d, f) for d in (ICI, os.path.dirname(ICI)) for f in ("exporte.py", "catalogue.py", "nuage.py", "nuage.c", "carte.py", "nuage.comp") if os.path.isfile(os.path.join(d, f))]; marque = os.path.join(DONNEES, "version.txt")
-    version = hashlib.sha1(b"".join(open(f, "rb").read() for f in sources)).hexdigest(); import atelier; miennes = atelier.lit(); cles = [*MENU, *miennes]; version += os.environ.get("FINESSE", "")
-    fini = lambda: (atelier.scenes(DONNEES, [k for k in miennes if os.path.isfile(os.path.join(DONNEES, k + ".bin"))]), atelier.decrit(DONNEES, [k for k in cles if os.path.isfile(os.path.join(DONNEES, k + ".bin"))]))
+    version = hashlib.sha1(b"".join(open(f, "rb").read() for f in sources)).hexdigest(); import atelier; miennes = atelier.lit(); cles = [*MENU, "visite", *miennes]; version += os.environ.get("FINESSE", "")
+    fini = lambda: (atelier.scenes(DONNEES, [k for k in miennes if os.path.isfile(os.path.join(DONNEES, k + ".bin"))]), atelier.decrit(DONNEES, [k for k in cles if k != "visite" and os.path.isfile(os.path.join(DONNEES, k + ".bin"))]))
     if os.path.isfile(marque) and open(marque).read() == version and all(os.path.isfile(os.path.join(DONNEES, k + ".bin")) for k in cles if k not in miennes): [prudent(k) for k in miennes if not os.path.isfile(os.path.join(DONNEES, k + ".bin"))]; fini(); return print("Scenes deja pretes.")
-    b = bruit3d().astype(np.float32) / 255; b[..., 3] = domes(); os.makedirs(DONNEES, exist_ok=True); [os.remove(f) for f in glob.glob(DONNEES + "/*.bin")]; np.pad(b, ((0, 1),) * 3 + ((0, 0),), mode="wrap").astype(np.float32).tofile(os.path.join(DONNEES, "bruit.raw"))
+    b = bruit3d().astype(np.float32) / 255; b[..., 3] = domes(); os.makedirs(DONNEES, exist_ok=True); [os.remove(f) for f in glob.glob(DONNEES + "/*.bin") if os.path.basename(f) not in ("globe.bin", "colonnes.bin", "sol.bin")]; np.pad(b, ((0, 1),) * 3 + ((0, 0),), mode="wrap").astype(np.float32).tofile(os.path.join(DONNEES, "bruit.raw"))
     [exporte_simulee(k) if k not in miennes else prudent(k) for k in cles]
     with open(os.path.join(DONNEES, "scenes.txt"), "w", encoding="utf-8-sig") as f: f.writelines(f"{k}|Scènes|{SIMULEES[k][0]}|{SIMULEES[k][1]}\n" for k in MENU)
     fini(); open(marque, "w").write(version)

@@ -27,7 +27,6 @@ namespace
 	constexpr int32 ENSEMBLE = 24;      // morceaux calcules a la fois
 	constexpr int64 GARDE = 300;        // images pendant lesquelles un morceau inutile reste en memoire
 
-	struct FAxes { D3 Est, Sud, Haut; explicit FAxes(D3 N) : Est(Unite(D3{ -N.y - 1e-12, N.x, 0. })), Sud(Croix(Est, N)), Haut(N) {} };
 	FVector Monde(const FAxes& A, D3 P) { const D3 D = P - A.Haut * R; return FVector(Dot(D, A.Est), Dot(D, A.Sud), Dot(D, A.Haut)) * 100.; }
 	D3 Planete(const FAxes& A, const FVector& V) { return A.Haut * R + A.Est * (V.X / 100.) + A.Sud * (V.Y / 100.) + A.Haut * (V.Z / 100.); }
 
