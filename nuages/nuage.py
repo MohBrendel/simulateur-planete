@@ -10,7 +10,7 @@
 
 Besoin de : gcc, et des modules Python numpy, scipy, matplotlib.
 """
-import ctypes, json, os, subprocess, sys, time
+import ctypes, json, os, subprocess, sys, threading, time
 from types import SimpleNamespace
 import numpy as np
 import carte
@@ -101,8 +101,8 @@ def options():
 def charge_c(nom="nuage"):
     src, so = os.path.join(ICI, nom + ".c"), os.path.join(ICI, f"lib{nom}.so")
     if os.path.exists(src) and (not os.path.exists(so) or os.path.getmtime(so) < max(os.path.getmtime(f) for f in (src, os.path.join(ICI, "simd.h")))):      # dans le jeu compile, les bibliotheques sont la sans leurs sources
-        subprocess.run(["gcc", "-O3", "-march=" + os.environ.get("MARCH", "native"), "-ffast-math", "-fopenmp", "-shared", "-fPIC",
-                        src, "-o", so, "-lm"], check=True)
+        neuf = f"{so}.{os.getpid()}.{threading.get_ident()}"; subprocess.run(["gcc", "-O3", "-march=" + os.environ.get("MARCH", "native"), "-ffast-math", "-fopenmp", "-shared", "-fPIC",
+                        src, "-o", neuf, "-lm"], check=True); os.replace(neuf, so)      # d'un coup : un autre fil peut etre en train de la charger
     return ctypes.CDLL(so)
 
 
