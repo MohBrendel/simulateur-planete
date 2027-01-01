@@ -96,3 +96,16 @@ void bc7(int l, int h, const unsigned char *image, unsigned char *sortie) {
     memcpy(sortie + ((by / 4) * (long)(l / 4) + bx / 4) * 16, b, 16);
   }
 }
+
+// Une paroi cassee qui se repete (sols.py) : les faces de Facette, Sol.h. u, v : place de chaque point, en cases ; n, m : cases par cote ; q : huit nombres au hasard par case. Ajoute la hauteur a h et le ton a ton.
+void cassure(int N, int n, int m, float fort, const float *u, const float *v, const float *q, float *h, float *ton) {
+#pragma omp parallel for schedule(static)
+  for (long k = 0; k < (long)N * N; k++) {
+    int i = (int)floorf(u[k]), j = (int)floorf(v[k]); float m1 = -9, m2 = -9, face = 0;
+    for (int b = -2; b < 3; b++) for (int a = -2; a < 3; a++) {
+      const float *p = q + 8 * ((long)((j + b + 2 * m) % m) * n + (i + a + 2 * n) % n); float x = u[k] - i - a - .15f - .7f * p[0], y = v[k] - j - b - .15f - .7f * p[1], t = 1.1f * (p[2] - .5f), X = x + y * t, Y = y - x * t;
+      float z = .55f * p[3] + .5f * ((p[4] - .5f) * X + (p[5] - .5f) * Y) - fmaxf(fabsf(X) * (.8f + .9f * p[6]), fabsf(Y) * (.75f + .8f * p[7])); if (z > m1) m2 = m1, m1 = z, face = p[3]; else m2 = fmaxf(m2, z);
+    }
+    float c = fmaxf(0, 1 - (m1 - m2) / .05f); h[k] += fort / n * (m1 - .09f - .06f * c); ton[k] += fort * (.30f * m1 - .20f * c + .22f * (face - .5f));
+  }
+}

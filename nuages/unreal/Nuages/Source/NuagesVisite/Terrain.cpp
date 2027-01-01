@@ -69,9 +69,9 @@ ANuagesTerrain::ANuagesTerrain() { PrimaryActorTick.bCanEverTick = true; Primary
 void ANuagesTerrain::BeginPlay()
 {
 	Super::BeginPlay(); Ancre = NuagesAncre();
-	if (UTexture2DArray* Ton = MatiereSol ? NuagesDeroule(TEXT("Ton"), true) : nullptr, *Pente = Ton ? NuagesDeroule(TEXT("Pente"), true) : nullptr; Pente)      // sans elles, le sol garde ses couleurs, sans grain
+	if (UTexture2DArray* Ton = MatiereSol ? NuagesDeroule(TEXT("Ton"), true) : nullptr, *Pente = Ton ? NuagesDeroule(TEXT("Pente"), true) : nullptr, *Teinte = Pente ? NuagesDeroule(TEXT("Teinte"), true) : nullptr; Teinte)      // sans elles, le sol garde ses couleurs, sans grain
 	{
-		UMaterialInstanceDynamic* M = UMaterialInstanceDynamic::Create(MatiereSol, this); M->SetTextureParameterValue(TEXT("Ton"), Ton); M->SetTextureParameterValue(TEXT("Pente"), Pente); M->SetScalarParameterValue(TEXT("Fin"), 1.f); MatiereSol = M;
+		UMaterialInstanceDynamic* M = UMaterialInstanceDynamic::Create(MatiereSol, this); M->SetTextureParameterValue(TEXT("Ton"), Ton); M->SetTextureParameterValue(TEXT("Pente"), Pente); M->SetTextureParameterValue(TEXT("Teinte"), Teinte); M->SetScalarParameterValue(TEXT("Fin"), 1.f); MatiereSol = M;
 	}
 	if (MatiereEau) { UMaterialInstanceDynamic* M = UMaterialInstanceDynamic::Create(MatiereEau, this); MatiereEau = M; Mer = M; }
 	if (!NuagesLeSol().C.L) NuagesArrivee().Sol = 1.f;
@@ -185,7 +185,7 @@ void ANuagesVisiteur::Place()
 
 void ANuagesVisiteur::Vole(double Duree, FVector Ordre, double Tourne, double Leve, double Fois)
 {
-	const Terrain& Sol = NuagesLeSol(); auto Plancher = [&](D3 N) { if (!Sol.C.L) return OEIL; const Point P = Sol.Lis(N, .15f); return std::max(P.h, P.eau) + OEIL; };
+	const Terrain& Sol = NuagesLeSol(); auto Plancher = [&](D3 N) { if (!Sol.C.L) return OEIL; D3 Ici = N; const Point P = Sol.Sous(Ici, .15f); return std::max(P.h, P.eau) + OEIL; };
 	Regarde(Tourne, Leve); D3 Haut = Unite(Ou); const D3 Regard = Cap * std::cos(Site * DEGRES) + Haut * std::sin(Site * DEGRES), Droite = Croix(Cap, Haut);
 	const D3 Voulu = (Regard * Ordre.X + Droite * Ordre.Y + Haut * Ordre.Z) * (std::max(Long(Ou) - R - Plancher(Haut), 3.) * Fois);      // en une seconde, on parcourt sa hauteur
 	Elan = Elan + (Voulu - Elan) * (1. - std::exp(-6. * Duree)); Ou = Ou + Elan * Duree; Haut = Unite(Ou); const double Bas = Plancher(Haut);
@@ -205,7 +205,7 @@ void ANuagesVisiteur::Marche(double Duree, FVector Ordre, double Tourne, double 
 	double Vitesse = bCourt ? COURSE : PAS;
 	if (Sol.C.L && Long(Vers_) > 0.)
 	{
-		const D3 Demi = Unite(Vers_) * (.5 / R); const Point A = Sol.Lis(Unite(Haut - Demi), .5f), B = Sol.Lis(Unite(Haut + Demi), .5f);
+		const D3 Demi = Unite(Vers_) * (.5 / R); D3 Derriere = Unite(Haut - Demi), Devant = Unite(Haut + Demi); const Point A = Sol.Sous(Derriere, .5f), B = Sol.Sous(Devant, .5f);
 		Vitesse *= std::exp(.175 - 3.5 * std::fabs(double(B.h - A.h) + .05)) * Mele(1.f, .4f, Borne((B.eau - B.h) / 1.2f, 0.f, 1.f));      // Tobler 1993 : 5 km/h a plat, la moitie sur une pente de 20 %, presque rien a 45 degres. L'eau freine : regle a l'oeil
 	}
 	Elan = Elan + (Vers_ * Vitesse - Elan) * (1. - std::exp(-(bAir ? 1. : 8.) * Duree));
