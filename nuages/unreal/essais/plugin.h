@@ -7,3 +7,6 @@
 #include "../Nuages/Source/Nuages/Menu.cpp"
 #include "../Nuages/Source/Nuages/Globe.cpp"
 #include "../Nuages/Source/Nuages/Generation.cpp"
+#ifndef SOL_A_PART
+#include "../Nuages/Source/Nuages/Sol.cpp"
+#endif

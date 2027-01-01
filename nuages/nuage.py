@@ -100,8 +100,8 @@ def options():
 
 def charge_c(nom="nuage"):
     src, so = os.path.join(ICI, nom + ".c"), os.path.join(ICI, f"lib{nom}.so")
-    if not os.path.exists(so) or os.path.getmtime(so) < max(os.path.getmtime(f) for f in (src, os.path.join(ICI, "simd.h"))):
-        subprocess.run(["gcc", "-O3", "-march=native", "-ffast-math", "-fopenmp", "-shared", "-fPIC",
+    if os.path.exists(src) and (not os.path.exists(so) or os.path.getmtime(so) < max(os.path.getmtime(f) for f in (src, os.path.join(ICI, "simd.h")))):      # dans le jeu compile, les bibliotheques sont la sans leurs sources
+        subprocess.run(["gcc", "-O3", "-march=" + os.environ.get("MARCH", "native"), "-ffast-math", "-fopenmp", "-shared", "-fPIC",
                         src, "-o", so, "-lm"], check=True)
     return ctypes.CDLL(so)
 

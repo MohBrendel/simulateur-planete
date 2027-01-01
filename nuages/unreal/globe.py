@@ -14,8 +14,15 @@ import math, os, sys
 ICI = os.environ.get("NUAGES_ICI") or os.path.dirname(os.path.abspath(__file__)); RACINE = os.path.dirname(os.path.dirname(ICI)); RENDU = os.path.join(RACINE, "nuages/rendu")
 IMAGES = ("Sol", "Pente", "Nue", "Vent", "ZSol", "ZPente", "ZNue", "ZVent"); ECLAT = 1.1
 FILM, PAS = 16, 3          # nombre d'images de la meteo, et heures entre deux. Des jours entiers : le film boucle sans que le soleil saute
+DIT = lambda part, texte: print(texte, flush=True)      # ou en est le calcul, de 0 a 1 : l'accueil du jeu le remplace par le sien
 VITESSE = .2               # heures de meteo par seconde
 RAYON = 6371.              # km
+
+
+def compile_(*noms):
+    """Les programmes de la racine, a jour. Dans le jeu compile, ils le sont deja."""
+    import subprocess
+    if os.path.exists(RACINE + "/compile.sh") and subprocess.run(["bash", "compile.sh", *noms], cwd=RACINE).returncode: raise RuntimeError("compilation impossible : lance bash compile.sh et envoie-moi ce qu'il dit")
 
 
 def meteo(neuf, large=32, fin=96):
@@ -26,16 +33,16 @@ def meteo(neuf, large=32, fin=96):
         d = np.load(chemin)
         if "tot_ps" in d and str(d["nom"]) == terrain.nom and int(d["film"]) == FILM: return monde(fin), {k: d[k] for k in d.files}
     p = monde(large); os.makedirs(RENDU, exist_ok=True)
-    for j in range(20): p.avance(86400.); print(f"meteo : jour {j + 1} sur 24", flush=True)
+    for j in range(20): p.avance(86400.); DIT(.05 * (j + 1) / 20, f"La météo de toute la planète : jour {j + 1} sur 24")
     f = monde(fin); resserre(p, f)
     for j in range(3):
-        f.avance(86400.); print(f"meteo : jour {j + 21} sur 24", flush=True)
+        f.avance(86400.); DIT(.05 + .05 * (j + 1), f"La météo de toute la planète : jour {j + 21} sur 24")
         if j == 0: tot = dict({"tot_" + k: getattr(f, k).astype(np.float32) for k in champs}, tot_t=f.t, tot_vent=f.courants.vent.copy(), tot_poids=f.courants.poids)      # la zone partira de la : il faut quatre jours a une tempete pour grandir dans ses mailles fines
     t0 = f.t; vent, poids = f.courants.vent.copy(), f.courants.poids; suite = []; c, veille = affine.Carte(f.r, 2048), affine.HEURES // PAS
     for i in range(-veille, FILM):
         suite.append({k: getattr(f, k).astype(np.float32) for k in champs})
         if i == 0: froid, debut = c.lit(f.Ts).reshape(2048, 4096), f.soleil()
-        if i >= 0: film("", i, affine.affine(f, [x["Q"][1:] for x in suite[-1 - veille:]], 2048, c)[0], f, affine.Carte(f.r, 256) if i == 0 else None); print(f"film du globe : image {i + 1} sur {FILM}", flush=True)
+        if i >= 0: film("", i, affine.affine(f, [x["Q"][1:] for x in suite[-1 - veille:]], 2048, c)[0], f, affine.Carte(f.r, 256) if i == 0 else None); DIT(.2 + .45 * (i + 1) / FILM, f"Les nuages vus de haut : image {i + 1} sur {FILM}")
         if i < FILM - 1: f.avance(PAS * 3600.)
     d = dict(tot, nom=terrain.nom, film=FILM, froid=froid, soleil=debut, t0=t0, vent=vent, poids=poids, **{k: np.array([x[k] for x in suite]) for k in champs}); np.savez(chemin, **d); return f, d
 
@@ -78,7 +85,8 @@ def zone(g, d, lat, lon, face=64, zoom=7.):
     a, b = np.radians([lat, lon]); centre = np.array([np.cos(a) * np.cos(b), np.cos(a) * np.sin(b), np.sin(a)]); f = planete.Planete(face, 6371e3, 24., g.terrain, centre, zoom); veille = affine.HEURES // PAS
     def pose(i): [getattr(g, k).__setitem__(..., d[k][i]) for k in "ps Q Ts sol fond etages eaux".split()]
     def poids(de, vers, larg): w, i = cKDTree(de.r).query(vers.r, k=21); w = np.exp(-1.1 * (w / larg)**2) * de.aire[i] + 1e-30; w /= w.sum(1, keepdims=True); return csr_matrix((w.ravel(), i.ravel(), np.arange(0, w.size + 1, 21)), (vers.C, de.C))
-    [getattr(g, k).__setitem__(..., d["tot_" + k]) for k in "ps Q Ts sol fond etages eaux".split()]; g.t = float(d["tot_t"]); g.courants.vent[:] = d["tot_vent"]; g.courants.poids = float(d["tot_poids"]); resserre(g, f); f.avance(float(d["t0"]) - g.t)
+    [getattr(g, k).__setitem__(..., d["tot_" + k]) for k in "ps Q Ts sol fond etages eaux".split()]; g.t = float(d["tot_t"]); g.courants.vent[:] = d["tot_vent"]; g.courants.poids = float(d["tot_poids"]); resserre(g, f); reste = float(d["t0"]) - g.t; h = max(round(reste / 10800), 1)
+    for i in range(h): f.avance(reste / h); DIT(.65 + .17 * (i + 1) / h, "La région détaillée : ses tempêtes grandissent")
     bord = .3 * np.clip(np.arccos(np.clip(f.r @ centre, -1, 1)) * RAYON / 1000 - 1, 0, 1)      # la zone est guidee de loin seulement : le globe, trop grossier, y eteindrait les tempetes qu'elle fait grandir
     monte, descend = poids(f, g, g.pas_h), poids(g, f, g.pas_h); passe = [f.Q[1:].astype(np.float32)]; ici = (centre, 1300 / RAYON); k = affine.Carte(f.r, 2048, ici, f.taille); petite = affine.Carte(f.r, 128, ici, f.taille); releves = []
     for i in range(1 - veille, FILM):
@@ -86,18 +94,18 @@ def zone(g, d, lat, lon, face=64, zoom=7.):
         for q in (0, 2, 3, 4):
             for c in range(3, planete.K): f.Q[q, c] += bord * (descend @ (g.Q[q, c] - monte @ f.Q[q, c]))      # au-dela de 96 km, la zone garde les memes depressions que le globe (von Storch 2000)
         f.Q[2:] -= np.einsum("ikc,ci->kc", f.Q[2:], f.r) * f.r.T[:, None]; passe.append(f.Q[1:].astype(np.float32))
-        if i >= 0: film("Z", i, affine.affine(f, passe[-4:], 2048, k)[0], f, affine.Carte(f.r, 256, ici, f.taille) if i == 0 else None); releves.append(au_sol(petite, f.ps, f.Q)); print(f"film de la zone : image {i + 1} sur {FILM}", flush=True)
+        if i >= 0: film("Z", i, affine.affine(f, passe[-4:], 2048, k)[0], f, affine.Carte(f.r, 256, ici, f.taille) if i == 0 else None); releves.append(au_sol(petite, f.ps, f.Q)); DIT(.82 + .18 * (i + 1) / FILM, f"La région détaillée : image {i + 1} sur {FILM}")
     np.save(RENDU + "/zone.npy", releves); return [float(x) for x in k.zone[:9]]
 
 
-def colonnes(g, d, chemin, n=90):
+def colonnes(g, d, zone, chemin, n=90):
     """L'air de toute la planete, colonne par colonne, pour la visite : Colonne.h le lit, et les nuages naissent de la. Un point tous les 220 km."""
     import numpy as np, planete, affine
     # shortcut: la zone detaillee n'y est pas, sa meteo a 22 km ne sert qu'aux nuages vus de loin ; l'ajouter si les nuages proches n'y ressemblent pas assez a ceux vus de haut
     c = affine.Carte(g.r, n); v = affine.HEURES // PAS; la, lo = (.5 - (np.arange(n) + .5) / n) * np.pi, ((np.arange(2 * n) + .5) / n - 1) * np.pi; la, lo = (x.ravel() for x in np.meshgrid(la, lo, indexing="ij")); nul = 0 * la; est, nord = np.stack([-np.sin(lo), np.cos(lo), nul]), np.stack([-np.sin(la) * np.cos(lo), -np.sin(la) * np.sin(lo), np.cos(la)])
     def image(i): q = np.array([[c.lit(x) for x in y] for y in d["Q"][i]]); return np.stack([*q[0], *q[1], *np.einsum("dkp,dp->kp", q[2:], est), *np.einsum("dkp,dp->kp", q[2:], nord), *(c.lit(x) for x in (d["ps"][i], g.haut, d["Ts"][i], g.terre, *d["etages"][i]))], -1)
     a = np.stack([image(v + i) for i in range(FILM)]); bas = a.min((0, 1)); pas = np.maximum(a.max((0, 1)) - bas, 1e-12) / 65535
-    with open(chemin, "wb") as f: [np.asarray(x, np.float32).tofile(f) for x in ([FILM, PAS, n, a.shape[-1], planete.DEPART + .5 + float(d["t0"]) / 86400 + 1, *d["soleil"], *[0] * 8], bas, pas)]; np.rint((a - bas) / pas).astype(np.uint16).tofile(f)
+    with open(chemin, "wb") as f: [np.asarray(x, np.float32).tofile(f) for x in ([FILM, PAS, n, a.shape[-1], planete.DEPART + .5 + float(d["t0"]) / 86400 + 1, *d["soleil"], *zone[:6], 0, 0], bas, pas)]; np.rint((a - bas) / pas).astype(np.uint16).tofile(f)
 
 
 def ecrit(nom, a): import numpy as np; from PIL import Image; Image.fromarray((np.clip(a, 0, 1) * 255 + .5).astype(np.uint8)).save(f"{RENDU}/T_Globe{nom}.png", compress_level=1)
@@ -122,7 +130,7 @@ def sol(quoi, h, lac, q, pl, ro, tp, est, nord, froid=None):
     code = lambda a: np.sign(a) * np.sqrt(np.clip(abs(a) * 2, 0, 1)) / 2 + .5; ecrit(quoi + "Sol", np.dstack([np.sqrt(np.clip(c, 0, 1)), np.maximum(mer, 1 / 255)])); ecrit(quoi + "Pente", np.dstack([code(est), code(nord), 0 * h, 0 * h + 1]))
 
 
-def images(neuf=False, ou=None):
+def images(neuf=False, ou=None, donnees=ICI + "/Nuages/Donnees"):
     """Toutes les images du globe (4096 x 2048) et de la zone. ou : latitude et longitude de la zone. Ce qui est deja calcule est garde. Rend la direction du soleil et le repere de la zone."""
     import json, subprocess, numpy as np
     from PIL import Image
@@ -132,11 +140,28 @@ def images(neuf=False, ou=None):
     sol("", h, taille(t.lac, proche), taille(t.q, proche), taille(t.pl), taille(t.ro, proche), taille(t.tp), (np.roll(x, -1, 1) - np.roll(x, 1, 1)) / 2 / 9772 / np.maximum(np.sin((np.arange(2048) + .5) / 2048 * np.pi), .1)[:, None], -np.gradient(x, axis=0) / 9772, d["froid"])
     ou = list(ou or ancien.get("ou") or tempete(g, d) or choisit(t.h)); print("zone detaillee : latitude %g, longitude %g" % tuple(ou), flush=True)
     if ou != ancien.get("ou") or not os.path.exists(RENDU + "/zone.npy"):
-        subprocess.run(["bash", "compile.sh", "meso"], check=True); subprocess.run(["./meso", "zone", *map(str, ou)], check=True); m = np.fromfile("out/meso_zone.bin", np.float32); n = int(m[0]); m = m[4:].reshape(16, n, n)[:, 276:276 + 2048, 276:276 + 2048]      # 2048 km au milieu, a 1 km
+        compile_("meso"); subprocess.run(["./meso", "zone", *map(str, ou)], check=True); m = np.fromfile("out/meso_zone.bin", np.float32); n = int(m[0]); m = m[4:].reshape(16, n, n)[:, 276:276 + 2048, 276:276 + 2048]      # 2048 km au milieu, a 1 km
         y, x = np.gradient(np.maximum(m[0], 0)); sol("Z", m[0], m[1], m[2] / 3.156e7, m[3], m[4], m[15], x / 1000, -y / 1000); ancien = dict(nom=g.terrain.nom, debut=planete.DEPART, soleil=[float(v) for v in d["soleil"]], ou=ou, zone=zone(g, d, *ou)); json.dump(ancien, open(note, "w"))
-    import affine; c = affine.Carte(g.r, 180); v = affine.HEURES // PAS; releves = np.array([au_sol(c, d["ps"][v + i], d["Q"][v + i]) for i in range(FILM)]); fin = np.load(RENDU + "/zone.npy"); donnees = ICI + "/Nuages/Donnees"; os.makedirs(donnees, exist_ok=True)      # pour Globe.cpp
+    import affine; c = affine.Carte(g.r, 180); v = affine.HEURES // PAS; releves = np.array([au_sol(c, d["ps"][v + i], d["Q"][v + i]) for i in range(FILM)]); fin = np.load(RENDU + "/zone.npy"); os.makedirs(donnees, exist_ok=True)      # pour Globe.cpp
     with open(donnees + "/globe.bin", "wb") as f: [np.asarray(x, np.float32).tofile(f) for x in ([FILM, PAS, VITESSE, depart(ancien), planete.DEPART + .5 + float(d["t0"]) / 86400 + 1, *ancien["zone"], 180, 128], releves, fin)]
-    colonnes(g, d, donnees + "/colonnes.bin"); return ancien
+    colonnes(g, d, ancien["zone"], donnees + "/colonnes.bin"); return ancien
+
+
+def emballe(nom, chemin):
+    """Les images d'un film, et leurs versions reduites, dans un seul fichier que le jeu lit tel quel (Visite.cpp) : 64 octets de texte, puis chaque taille, toutes les images a la suite. Les nuages en blocs BC7, quatre fois plus legers ; les vents, sans perte."""
+    import numpy as np
+    from PIL import Image
+    from nuage import charge_c
+    a = [Image.open(f"{RENDU}/{f}.png").convert("RGBA") for f in fichiers(nom)]; l, h = a[0].size; serre = nom.endswith("Nue"); n = int(math.log2(min(l, h))) - 1 if serre else 1; c = charge_c("affine")
+    with open(chemin + ".tmp", "wb") as f:
+        f.write(f"{l}|{h}|{len(a)}|{n}|{'bc7' if serre else 'bgra'}".encode().ljust(64))
+        for k in range(n):
+            for i, x in enumerate(a):
+                if k: a[i] = x = x.resize((l >> k, h >> k), Image.Resampling.BOX)
+                x = np.ascontiguousarray(np.asarray(x)); y = np.empty((l >> k) * (h >> k), np.uint8) if serre else x[..., [2, 1, 0, 3]]
+                if serre: c.bc7(l >> k, h >> k, x.ctypes, y.ctypes)
+                f.write(y.tobytes())
+    os.replace(chemin + ".tmp", chemin)
 
 
 def fichiers(nom): return [f"T_Globe{nom}_{i:02}" for i in range(FILM * (3 if "Vent" in nom else 1))] if nom.endswith(("Nue", "Vent")) else ["T_Globe" + nom]
@@ -173,21 +198,27 @@ FGlobeFilm f; f.Temps = heure/PAS; f.Images = FILM; f.Duree = PAS*3600.; FGlobeZ
         f.stdin.close(); assert f.wait() == 0; print("nuages/rendu/globe.mp4")
 
 
-def film_et_zone(zone): return f"FGlobeFilm f; f.Temps = heure/{PAS}.; f.Images = {FILM}.; f.Duree = {PAS * 3600}.; FGlobeZone z; " + " ".join(f"z.{k} = float3({a}, {b}, {c});" for k, a, b, c in zip(("Centre", "Est", "Nord"), zone[::3], zone[1::3], zone[2::3]))      # ce que Globe.ush veut savoir du film
+def film_hlsl(): return f"FGlobeFilm f; f.Temps = heure/{PAS}.; f.Images = {FILM}.; f.Duree = {PAS * 3600}.; FGlobeZone z; "
 
 
-def importe_images(unreal, outils, noms):
+def film_et_zone(zone): return film_hlsl() + " ".join(f"z.{k} = float3({a}, {b}, {c});" for k, a, b, c in zip(("Centre", "Est", "Nord"), zone[::3], zone[1::3], zone[2::3]))      # ce que Globe.ush veut savoir du film
+
+
+def importe_film(unreal, outils, nom, images, dossier): return importe_images(unreal, outils, (nom,), lambda _: images, dossier, "")[nom]
+
+
+def importe_images(unreal, outils, noms, fichiers=fichiers, dossier=RENDU, debut="T_Globe"):
     """Dans l'editeur : les images du globe deviennent des textures. outils : les fonctions de scene.py."""
     actif, regle, actifs, DOSSIER = (outils[k] for k in "actif regle actifs DOSSIER".split()); textures = {}; regle_image = lambda t, format: (t.set_editor_property("srgb", False), t.set_editor_property("compression_settings", format), regle(t, address_x=unreal.TextureAddress.TA_WRAP, address_y=unreal.TextureAddress.TA_CLAMP, never_stream=True, flip_green_channel=False), actifs.save_loaded_asset(t))
     def importe(nom):
-        a = unreal.AssetImportTask(); [a.set_editor_property(k, v) for k, v in dict(filename=f"{RENDU}/{nom}.png", destination_path=DOSSIER, destination_name=nom, replace_existing=True, automated=True, save=True).items()]
+        a = unreal.AssetImportTask(); [a.set_editor_property(k, v) for k, v in dict(filename=f"{dossier}/{nom}.png", destination_path=DOSSIER, destination_name=nom, replace_existing=True, automated=True, save=True).items()]
         unreal.AssetToolsHelpers.get_asset_tools().import_asset_tasks([a]); t = actifs.load_asset(f"{DOSSIER}/{nom}")
         if not t: raise RuntimeError(f"image {nom} non importee")
         regle_image(t, unreal.TextureCompressionSettings.TC_VECTOR_DISPLACEMENTMAP); return t
     for nom in noms:
         liste = [importe(f) for f in fichiers(nom)]; textures[nom] = t = liste[0]
         if len(liste) > 1:                                             # le film : toutes ses images dans une seule texture
-            textures[nom] = t = actif("T_Globe" + nom, unreal.Texture2DArray, unreal.Texture2DArrayFactory()); t.set_editor_property("source_textures", liste); regle_image(t, unreal.TextureCompressionSettings.TC_BC7 if "Nue" in nom else unreal.TextureCompressionSettings.TC_VECTOR_DISPLACEMENTMAP)
+            textures[nom] = t = actif(debut + nom, unreal.Texture2DArray, unreal.Texture2DArrayFactory()); t.set_editor_property("source_textures", liste); regle_image(t, unreal.TextureCompressionSettings.TC_BC7 if nom.endswith("Nue") else unreal.TextureCompressionSettings.TC_VECTOR_DISPLACEMENTMAP)
     return textures
 
 

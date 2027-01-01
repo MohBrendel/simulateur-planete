@@ -1,10 +1,9 @@
 #!/usr/bin/env python3
-"""Le menu « Generer ma planete » : cree puis ouvre la carte /Game/Nuages/Generation.
+"""Les calculs que lance le jeu (Generation.cpp) ; il lit les cartes et l'avancement (etat.txt) a mesure.
 
-  python3 nuages/unreal/genere.py [chemin/Nuage.uproject]      a la racine, apres installe.py, Unreal ferme
-Le menu (Generation.cpp) lance ensuite lui-meme ce fichier, et lit les cartes a mesure :
   python3 genere.py --calcule dossier 8 plaques=12 mer=30      plaques, relief, climat, puis vingt jours de meteo en mailles de 290 km, sans toucher a la planete actuelle
-  python3 genere.py --garde dossier                            la planete calculee remplace l'actuelle, dans out/"""
+  python3 genere.py --garde dossier                            la planete calculee remplace l'actuelle, dans out/
+  python3 genere.py --visite dossier                           glaces, relief a 5 km, meteo fine : tout ce que lit la visite (voir visite.py)"""
 import os, shutil, subprocess, sys
 ICI = os.path.dirname(os.path.abspath(__file__)); RACINE = os.path.dirname(os.path.dirname(ICI)); DOSSIER, ESSAI = ICI + "/Nuages/Donnees/Generation", RACINE + "/out_essai"
 W, H, JOURS = 2048, 1024, 20
@@ -142,9 +141,9 @@ def meteo(dossier, planete_, h, suit=lambda jour: None):
 
 def calcule(dossier, tirage):
     """Une planete neuve, dans out_essai : l'actuelle ne bouge pas."""
-    import time, numpy as np
+    import globe, time, numpy as np
     os.makedirs(ESSAI + "/out", exist_ok=True); os.makedirs(dossier, exist_ok=True); [os.remove(f"{dossier}/{f}") for f in os.listdir(dossier) if f.endswith(".carte")]; dit(dossier, 0, "Préparation")
-    if subprocess.run(["bash", "compile.sh", "planete", "terre"], cwd=RACINE).returncode: raise RuntimeError("compilation impossible, lance bash compile.sh")
+    globe.compile_("planete", "terre")
     etape = ESSAI + "/out/etape.bin"; vu = 0; [os.remove(f) for f in [etape] if os.path.exists(f)]; t = subprocess.Popen([RACINE + "/planete", *tirage], cwd=ESSAI)
     while t.poll() is None:
         time.sleep(.5)
@@ -164,36 +163,28 @@ def garde(dossier):
     if os.path.exists(RACINE + note): os.remove(RACINE + note)
     for f in [*(s + ".bin" for s in SORTIES), "journal.csv", "reglages.txt"]:
         if os.path.exists(f"{ESSAI}/out/{f}"): os.replace(f"{ESSAI}/out/{f}", f"{RACINE}/out/{f}")
-    dit(dossier, 1, "Gardée. Pour la visiter : ferme Unreal, puis python3 nuages/unreal/visite.py")
+    os.utime(RACINE + "/out/terre.bin"); ecrit(dossier + "/planete.txt", empreinte()); dit(dossier, 1, "Gardée. Prépare sa visite à l'accueil")      # la date : les glaces et le relief de l'ancienne planete deviennent vieux, meme calcules apres celle-ci
 
 
-def cree_carte():
-    """Dans l'editeur : une carte vide, dont le jeu ouvre le menu."""
-    import unreal
-    if not hasattr(unreal, "NuagesGeneration"): raise RuntimeError("plugin trop ancien : lance python3 nuages/unreal/installe.py")
-    niveaux, carte = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem), "/Game/Nuages/Generation"
-    if not (niveaux.load_level(carte) if unreal.EditorAssetLibrary.does_asset_exist(carte) else niveaux.new_level(carte)): raise RuntimeError("carte non creee")
-    unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_editor_world().get_world_settings().set_editor_property("default_game_mode", unreal.NuagesJeuGeneration)
-    if not niveaux.save_current_level(): raise RuntimeError("carte non enregistree")
-    unreal.log("GENERATION prete")
+def empreinte(): s = os.stat(RACINE + "/out/terre.bin"); return f"{s.st_size}-{int(s.st_mtime)}".encode()      # le jeu compare celle de la planete gardee et celle de la visite prete
 
 
-def main():
-    sys.path.insert(0, ICI); import installe
-    projet, ue = installe.projet_et_moteur([a for a in sys.argv[1:] if not a.startswith("--")]); editeur = f"{ue}/Engine/Binaries/Linux/UnrealEditor"
-    if ICI not in open(projet, encoding="utf-8-sig").read(): sys.exit("Lance d'abord : python3 nuages/unreal/installe.py")
+def visite(dossier, neuf=False):
+    """Prepare la visite de la planete gardee, dans le dossier des donnees du jeu."""
+    sys.path.insert(0, ICI); import visite as v
+    os.nice(10); os.makedirs(dossier, exist_ok=True); [os.remove(f) for f in [dossier + "/visite.txt"] if os.path.exists(f)]; v.prepare(os.path.dirname(dossier), lambda part, texte: dit(dossier, min(part, .999), texte), neuf)      # les nuages restent jouables pendant ce temps
+    ecrit(dossier + "/planete.txt", empreinte()); ecrit(dossier + "/visite.txt", empreinte()); dit(dossier, 1, "La visite est prête")
+
+
+def accueil():
+    """Pour installe.py : dit au jeu comment lancer ces calculs, et dessine la planete actuelle si elle ne l'est pas encore."""
     os.makedirs(DOSSIER, exist_ok=True); ecrit(DOSSIER + "/lance.txt", f"{sys.executable}|{os.path.abspath(__file__)}".encode("utf-8"))
-    if not os.path.exists(DOSSIER + "/satellite.carte") and all(os.path.exists(f"{RACINE}/out/{f}.bin") for f in SORTIES): print("\n== Cartes de la planete actuelle (une minute)", flush=True); meteo(DOSSIER, RACINE, terrain(DOSSIER, RACINE), lambda j: print(f"jour {j} sur {JOURS}", flush=True)); dit(DOSSIER, 1, "Ta planète actuelle")
-    carte = os.path.join(os.path.dirname(projet), "Content/Nuages/Generation.umap"); avant = os.path.getmtime(carte) if os.path.exists(carte) else 0
-    os.environ["NUAGES_GENERATION"] = "1"; installe.lance("Creation de la carte Generation (Unreal s'ouvre puis se referme)", editeur, projet, f"-ExecutePythonScript={ICI}/genere.py", "-stdout", "-FullStdOutLogOutput", "-nosplash")
-    if not os.path.exists(carte) or os.path.getmtime(carte) == avant: sys.exit("La carte n'a pas ete creee. Envoie-moi les lignes contenant « Python » ci-dessus.")
-    print("\n== Ouverture d'Unreal : appuie sur Play (Alt+P). Le menu s'ouvre tout seul.", flush=True); del os.environ["NUAGES_GENERATION"]
-    subprocess.Popen([editeur, projet, "/Game/Nuages/Generation"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    if not all(os.path.exists(f"{RACINE}/out/{f}.bin") for f in SORTIES): return
+    ecrit(DOSSIER + "/planete.txt", empreinte())
+    if not os.path.exists(DOSSIER + "/satellite.carte"): print("\n== Cartes de la planete actuelle (une minute)", flush=True); meteo(DOSSIER, RACINE, terrain(DOSSIER, RACINE), lambda j: print(f"jour {j} sur {JOURS}", flush=True)); dit(DOSSIER, 1, "Ta planète actuelle")
 
 
-if __name__ == "__main__" or "NUAGES_GENERATION" in os.environ:
-    if "NUAGES_GENERATION" in os.environ: cree_carte()      # nous sommes dans Unreal
-    elif sys.argv[1:2] in (["--calcule"], ["--garde"]):
-        try: calcule(sys.argv[2], sys.argv[3:]) if sys.argv[1] == "--calcule" else garde(sys.argv[2])
-        except Exception as e: dit(sys.argv[2], -1, str(e) or type(e).__name__); raise
-    else: main()
+if __name__ == "__main__":
+    if sys.argv[1:2] not in (["--calcule"], ["--garde"], ["--visite"]): sys.exit("C'est le jeu qui lance ce fichier. Pour l'ouvrir : python3 nuages/unreal/installe.py")
+    try: {"--calcule": calcule, "--garde": lambda d, _: garde(d), "--visite": lambda d, _: visite(d)}[sys.argv[1]](sys.argv[2], sys.argv[3:])
+    except Exception as e: dit(sys.argv[2], -1, str(e) or type(e).__name__); raise

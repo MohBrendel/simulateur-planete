@@ -2,6 +2,11 @@
 #include "Nuages.h"
 
 #include "Brushes/SlateColorBrush.h"
+#include "Engine/GameViewportClient.h"
+#include "Engine/World.h"
+#include "GameFramework/PlayerController.h"
+#include "Kismet/KismetSystemLibrary.h"
+#include "Misc/PackageName.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "Brushes/SlateRoundedBoxBrush.h"
 #include "Styling/CoreStyle.h"
@@ -442,7 +447,12 @@ TSharedRef<SWidget> NuagesMenu(ANuages* Nuages)
 					[
 						SNew(SHorizontalBox)
 						+ SHorizontalBox::Slot().FillWidth(1.f)[ Mot(TEXT("Tab : fermer et voler librement\nClic maintenu sur le ciel : regarder\nZQSD, E, A : voler   Maj : plus vite\nMolette : vitesse de vol   V : vue scientifique"), 9, Moyen) ]
-						+ SHorizontalBox::Slot().AutoWidth()[ SNew(SButton).ButtonStyle(&Bouton()).IsFocusable(false).OnClicked_Lambda([A] { if (A.IsValid()) A->Quitte(); return FReply::Handled(); })[ Mot(TEXT("Quitter"), 10, Clair) ] ]
+						+ SHorizontalBox::Slot().AutoWidth()
+						[
+							SNew(SVerticalBox)
+							+ SVerticalBox::Slot().AutoHeight()[ Commande(TEXT("Accueil"), [] { return FPackageName::DoesPackageExist(TEXT("/Game/Nuages/Generation")); }, [A] { if (A.IsValid()) NuagesOuvre(A.Get(), TEXT("Generation")); }) ]
+							+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 4.f, 0.f, 0.f)[ Commande(TEXT("Quitter"), [] { return true; }, [A] { if (A.IsValid()) A->Quitte(); }) ]
+						]
 					]
 				]
 			]
@@ -465,6 +475,26 @@ TSharedRef<SWidget> NuagesMenu(ANuages* Nuages)
 	];
 }
 
+bool NuagesPause(APlayerController* C, bool bBascule)
+{
+	static TSharedPtr<SWidget> Ouvert; if (!bBascule) return Ouvert.IsValid();
+	UGameViewportClient* Ecran = C ? C->GetWorld()->GetGameViewport() : nullptr; if (!Ecran) return Ouvert.IsValid();
+	if (Ouvert) { Ecran->RemoveViewportWidgetContent(Ouvert.ToSharedRef()); Ouvert.Reset(); C->SetShowMouseCursor(false); C->SetInputMode(FInputModeGameOnly()); return false; }
+	static const FSlateRoundedBoxBrush Fond(FLinearColor(.012f, .0125f, .0135f, .94f), 8.f); TWeakObjectPtr<APlayerController> J = C; auto Oui = [] { return true; }; auto Ferme = [J] { if (J.IsValid()) NuagesPause(J.Get(), true); };
+	const TSharedRef<SWidget> Neuf = SNew(SBox).HAlign(HAlign_Center).VAlign(VAlign_Center)
+	[
+		SNew(SBorder).BorderImage(&Fond).Padding(FMargin(24.f))
+		[
+			SNew(SVerticalBox)
+			+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 0.f, 0.f, 16.f)[ Mot(TEXT("Visite de la planète"), 14, Clair) ]
+			+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 0.f, 0.f, 8.f)[ Commande(TEXT("Reprendre"), Oui, Ferme) ]
+			+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 0.f, 0.f, 8.f)[ Commande(TEXT("Accueil"), Oui, [J, Ferme] { Ferme(); if (J.IsValid()) NuagesOuvre(J.Get(), TEXT("Generation")); }) ]
+			+ SVerticalBox::Slot().AutoHeight()[ Commande(TEXT("Quitter"), Oui, [J, Ferme] { Ferme(); if (J.IsValid()) UKismetSystemLibrary::QuitGame(J.Get(), J.Get(), EQuitPreference::Quit, false); }) ]
+		]
+	];
+	Ouvert = Neuf; Ecran->AddViewportWidgetContent(Neuf, 20); C->SetShowMouseCursor(true); C->SetInputMode(FInputModeGameAndUI()); return true;
+}
+
 TSharedRef<SWidget> NuagesMenuGeneration(ANuagesGeneration* Nuages)
 {
 	static const FSlateColorBrush Fond(FLinearColor(.012f, .0125f, .0135f)); static const FSlateRoundedBoxBrush Plein(Accent, 6.f), Calme(FLinearColor(.055f, .056f, .060f), 6.f);
@@ -483,7 +513,10 @@ TSharedRef<SWidget> NuagesMenuGeneration(ANuagesGeneration* Nuages)
 	}
 	TArray<FString> Noms; for (const FNuageCarteMonde& C : ANuagesGeneration::Cartes()) Noms.Add(C.Nom);
 	const TSharedRef<SImage> Carte = SNew(SImage).Image(Nuages->Brosse.Get()).Visibility(EVisibility::HitTestInvisible); Nuages->Image = Carte;
-	auto Libre = [A] { return A.IsValid() && !A->Travaille(); }; auto Garde = [](const FGeometry&, const FPointerEvent&) { return FReply::Handled(); };
+	auto Est = [A](bool bChez) { return [A, bChez] { return A.IsValid() && A->bAccueil == bChez ? EVisibility::SelfHitTestInvisible : EVisibility::Collapsed; }; };      // a l'accueil, ou dans les reglages
+	auto Visite = [A](ENuageVisite V) { return [A, V] { return A.IsValid() && A->Visite == V; }; }; auto Vers = [A](const TCHAR* Ou) { return [A, Ou] { if (A.IsValid()) A->Part(Ou); }; }; auto Chez = [A](bool bChez) { return [A, bChez] { if (!A.IsValid()) return; A->bAccueil = bChez; if (bChez) A->EnGlobe(true); }; };
+	auto Note = [](const FString& Texte, TFunction<bool()> Voit) { return SNew(SBox).Padding(FMargin(0.f, 4.f, 0.f, 0.f)).Visibility_Lambda([Voit] { return Voit() ? EVisibility::HitTestInvisible : EVisibility::Collapsed; })[ Mot(Texte, 10, Moyen) ]; };
+	const FLinearColor Sombre(.02f, .012f, .004f); auto Toujours = [] { return true; }; auto Libre = [A] { return A.IsValid() && !A->Travaille(); }; auto Garde = [](const FGeometry&, const FPointerEvent&) { return FReply::Handled(); };
 	return SNew(SHorizontalBox)
 	+ SHorizontalBox::Slot().AutoWidth()
 	[
@@ -492,19 +525,40 @@ TSharedRef<SWidget> NuagesMenuGeneration(ANuagesGeneration* Nuages)
 			SNew(SBorder).BorderImage(&Fond).Padding(FMargin(16.f, 24.f)).OnMouseButtonDown_Lambda(Garde)
 			[
 				SNew(SVerticalBox)
-				+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 0.f, 0.f, 8.f)[ Mot(TEXT("Ma planète"), 18, Clair) ]
-				+ SVerticalBox::Slot().FillHeight(1.f)[ Liste ]
-				+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 12.f, 0.f, 0.f)
+				+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 0.f, 0.f, 8.f)[ SNew(STextBlock).Text_Lambda([A] { return FText::FromString(A.IsValid() && A->bAccueil ? TEXT("Simulateur") : TEXT("Ma planète")); }).Font(FCoreStyle::GetDefaultFontStyle("Regular", 18)).ColorAndOpacity(FSlateColor(Clair)) ]
+				+ SVerticalBox::Slot().FillHeight(1.f)
 				[
-					SNew(SHorizontalBox)
-					+ SHorizontalBox::Slot().AutoWidth()[ Presse(TEXT("Au hasard"), &Calme, Clair, Libre, [A] { if (A.IsValid()) A->Hasard(); }) ]
-					+ SHorizontalBox::Slot().AutoWidth().Padding(8.f, 0.f, 0.f, 0.f)[ Presse(TEXT("Réglages de départ"), &Calme, Clair, Libre, [A] { if (A.IsValid()) A->Terre(); }) ]
+					SNew(SOverlay)
+					+ SOverlay::Slot()
+					[
+						SNew(SVerticalBox).Visibility_Lambda(Est(true))
+						+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 24.f, 0.f, 0.f)[ Presse(TEXT("Visiter la planète"), &Plein, Sombre, Visite(ENuageVisite::Prete), Vers(TEXT("Visite"))) ]
+						+ SVerticalBox::Slot().AutoHeight()[ Presse(TEXT("Préparer la visite"), &Plein, Sombre, [A] { return A.IsValid() && A->Visite == ENuageVisite::APreparer && !A->Travaille(); }, [A] { if (A.IsValid()) A->Prepare(); }) ]
+						+ SVerticalBox::Slot().AutoHeight()[ Note(TEXT("Le relief fin et la météo de cette planète : environ 50 minutes, une seule fois. Tu peux aller voir les nuages pendant ce temps."), Visite(ENuageVisite::APreparer)) ]
+						+ SVerticalBox::Slot().AutoHeight()[ Note(TEXT("La visite se prépare. Tu peux aller voir les nuages pendant ce temps."), Visite(ENuageVisite::EnCours)) ]
+						+ SVerticalBox::Slot().AutoHeight()[ Note(TEXT("Pour visiter une planète, génère-la d'abord, puis garde-la."), Visite(ENuageVisite::Rien)) ]
+						+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 16.f, 0.f, 0.f)[ Presse(TEXT("Générer ma planète"), &Calme, Clair, Toujours, Chez(false)) ]
+						+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 8.f, 0.f, 0.f)[ Presse(TEXT("Simulateur de nuages"), &Calme, Clair, Toujours, Vers(TEXT("Ciel"))) ]
+						+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 8.f, 0.f, 0.f)[ Presse(TEXT("Quitter"), &Calme, Clair, Toujours, [A] { if (A.IsValid()) A->Quitte(); }) ]
+					]
+					+ SOverlay::Slot()[ SNew(SBox).Visibility_Lambda(Est(false))[ Liste ] ]
 				]
-				+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 8.f, 0.f, 0.f)[ Presse(TEXT("Générer ma planète"), &Plein, FLinearColor(.02f, .012f, .004f), Libre, [A] { if (A.IsValid()) A->Genere(); }) ]
+				+ SVerticalBox::Slot().AutoHeight()
+				[
+					SNew(SVerticalBox).Visibility_Lambda(Est(false))
+					+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 12.f, 0.f, 0.f)
+					[
+						SNew(SHorizontalBox)
+						+ SHorizontalBox::Slot().AutoWidth()[ Presse(TEXT("Au hasard"), &Calme, Clair, Libre, [A] { if (A.IsValid()) A->Hasard(); }) ]
+						+ SHorizontalBox::Slot().AutoWidth().Padding(8.f, 0.f, 0.f, 0.f)[ Presse(TEXT("Réglages de départ"), &Calme, Clair, Libre, [A] { if (A.IsValid()) A->Terre(); }) ]
+					]
+					+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 8.f, 0.f, 0.f)[ Presse(TEXT("Générer ma planète"), &Plein, Sombre, Libre, [A] { if (A.IsValid()) A->Genere(); }) ]
+					+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 8.f, 0.f, 0.f)[ Presse(TEXT("Garder cette planète"), &Calme, Clair, [A] { return A.IsValid() && A->bNeuve && !A->Travaille(); }, [A] { if (A.IsValid()) A->Garde(); }) ]
+					+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 8.f, 0.f, 0.f)[ Presse(TEXT("Accueil"), &Calme, Clair, Toujours, Chez(true)) ]
+				]
 				+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 8.f, 0.f, 0.f)[ Presse(TEXT("Annuler"), &Calme, Clair, [A] { return A.IsValid() && A->Travaille(); }, [A] { if (A.IsValid()) A->Annule(); }) ]
-				+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 8.f, 0.f, 0.f)[ Presse(TEXT("Garder cette planète"), &Calme, Clair, [A] { return A.IsValid() && A->bNeuve && !A->Travaille(); }, [A] { if (A.IsValid()) A->Garde(); }) ]
-				+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 12.f, 0.f, 4.f)[ SNew(SProgressBar).FillColorAndOpacity(FSlateColor(Accent)).Percent_Lambda([A] { return TOptional<float>(A.IsValid() ? A->Progres : 0.f); }) ]
-				+ SVerticalBox::Slot().AutoHeight()[ SNew(STextBlock).Text_Lambda([A] { return FText::FromString(A.IsValid() ? A->Etat : FString()); }).Font(FCoreStyle::GetDefaultFontStyle("Regular", 10)).ColorAndOpacity(FSlateColor(Clair)).AutoWrapText(true) ]
+				+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 12.f, 0.f, 4.f)[ SNew(SProgressBar).FillColorAndOpacity(FSlateColor(Accent)).Visibility_Lambda([A] { return A.IsValid() && A->Travaille() ? EVisibility::Visible : EVisibility::Collapsed; }).Percent_Lambda([A] { return TOptional<float>(A.IsValid() ? A->Progres : 0.f); }) ]
+				+ SVerticalBox::Slot().AutoHeight()[ SNew(STextBlock).Text_Lambda([A] { return FText::FromString(!A.IsValid() ? FString() : A->Vers ? FString(TEXT("Chargement")) : A->Etat); }).Font(FCoreStyle::GetDefaultFontStyle("Regular", 10)).ColorAndOpacity(FSlateColor(Clair)).AutoWrapText(true) ]
 			]
 		]
 	]
@@ -514,7 +568,7 @@ TSharedRef<SWidget> NuagesMenuGeneration(ANuagesGeneration* Nuages)
 		+ SOverlay::Slot()[ Carte ]
 		+ SOverlay::Slot().HAlign(HAlign_Left).VAlign(VAlign_Top).Padding(24.f, 8.f, 24.f, 0.f)
 		[
-			SNew(SHorizontalBox)
+			SNew(SHorizontalBox).Visibility_Lambda(Est(false))
 			+ SHorizontalBox::Slot().AutoWidth().Padding(0.f, 0.f, 24.f, 0.f)[ Boutons(TEXT("Vue"), { TEXT("Globe"), TEXT("Carte") }, [A](int32 I) { return A.IsValid() && A->Regard.bGlobe == (I == 0); }, [A](int32 I) { if (A.IsValid()) A->EnGlobe(I == 0); }) ]
 			+ SHorizontalBox::Slot().AutoWidth()[ Boutons(TEXT("Ce qu'elle montre"), Noms, [A](int32 I) { return A.IsValid() && A->Carte == I; }, [A](int32 I) { if (A.IsValid()) A->Montre(I); }, [A](int32 I) { return A.IsValid() && A->Existe[I]; }) ]
 		]

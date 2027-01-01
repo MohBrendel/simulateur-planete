@@ -73,21 +73,22 @@ python3 unreal/installe.py --jeu                   # compile un vrai jeu, sans l
 python3 unreal/installe.py "chemin/Nuage.uproject" # si le projet n'est pas trouvé tout seul
 ```
 
-Le script inscrit le plugin dans ton projet C++, le compile, prépare les scènes, crée la carte `Nuages/Ciel` et ouvre l'éditeur. Appuie sur Play.
+Le script inscrit le plugin dans ton projet C++, le compile, prépare les scènes, crée les trois cartes (accueil, nuages, visite) et ouvre l'éditeur sur l'accueil. Appuie sur Play.
+
+**L'accueil.** Ta planète tourne à droite ; à gauche, « Visiter la planète », « Générer ma planète », « Simulateur de nuages » et « Quitter ». De partout, Tab, M ou Échap ouvre un menu qui ramène à l'accueil (dans l'éditeur, Échap arrête le jeu). Un calcul lancé continue quand on change de partie, et s'arrête quand on quitte.
+
+**Le jeu compilé** (`--jeu`) emporte ses calculs dans `Content/NuagesDonnees/Calcul` : leur Python et leurs bibliothèques (PyInstaller, 240 Mo) et les programmes déjà compilés (`calculs.py`). Rien à installer, et il peut aller sur un autre PC Linux au processeur d'après 2013 et au système aussi récent que le tien. Ta planète part avec lui si sa visite est prête. Seul l'atelier du simulateur de nuages a encore besoin de ce dépôt. Windows : pas encore.
+
+**Dans les nuages.**
 ZQSD et souris pour voler, Maj pour aller 6 fois plus vite, E ou Espace pour monter, A ou Ctrl pour descendre, molette pour régler la vitesse. Menu ouvert, garde un bouton de la souris appuyé sur le ciel pour regarder autour. **Tab** (ou M) ouvre le menu. À gauche : la scène, la vitesse du temps et le son. À droite, quatre onglets : ciel, vue scientifique, atelier, bac à sable.
 
 ### Générer ma planète
 
-```bash
-python3 nuages/unreal/installe.py     # Unreal fermé, compile le plugin
-python3 nuages/unreal/genere.py       # crée et ouvre la carte Nuages/Generation ; appuie sur Play
-```
-
-À gauche, le tirage et dix réglages : plaques, continents, surface des continents, durée de l'histoire, vitesse des plaques, érosion, niveau de la mer, soleil, durée d'un tour, inclinaison. « Générer ma planète » lance `genere.py`, qui montre les plaques en mouvement, puis le relief, puis la météo. Glisse pour tourner le globe, molette pour approcher ; le lieu et la valeur sous la souris s'affichent en bas à droite.
+À l'accueil, « Générer ma planète ». À gauche, le tirage et dix réglages : plaques, continents, surface des continents, durée de l'histoire, vitesse des plaques, érosion, niveau de la mer, soleil, durée d'un tour, inclinaison. « Générer ma planète » lance `genere.py`, qui montre les plaques en mouvement, puis le relief, puis la météo. Glisse pour tourner le globe, molette pour approcher ; le lieu et la valeur sous la souris s'affichent en bas à droite.
 Neuf vues, sur le globe ou à plat : satellite, relief, plaques, type de sol, pluie, température, pression, vent, humidité. Le vent est à une centaine de mètres du sol ; la pression est ramenée au niveau de la mer, une ligne tous les 4 hPa ; l'humidité est relative.
 
 Chaque réglage agit par sa cause : `./planete` et `./terre` les lisent (`out/reglages.txt`, écrit par `./planete 8 mer=40 tour=12`), et la météo aussi. Un pour cent de soleil vaut 1,8 °C (GIEC AR6). Un tour plus court serre les ceintures de vent et de pluie (Held 2000) et renforce Coriolis dans la météo. L'inclinaison change les saisons et l'écart entre équateur et pôles (North 1975).
-Le calcul se fait dans `out_essai/` : ta planète actuelle ne bouge pas. « Garder cette planète » la remplace dans `out/` ; ferme ensuite Unreal et lance `visite.py`, qui calcule les glaces, le relief à 5 km et la météo fine.
+Le calcul se fait dans `out_essai/` : ta planète actuelle ne bouge pas. « Garder cette planète » la remplace dans `out/` ; « Préparer la visite », à l'accueil, calcule ensuite les glaces, le relief à 5 km et la météo fine (`visite.py`).
 
 Une météo calculée avant le 1er janvier 2027 a des vents d'est partout près du sol : `globe.py --neuf` la refait (environ 40 minutes). Une planète nouvelle a la bonne d'office.
 
@@ -95,11 +96,7 @@ Limites : la météo du menu a des mailles de 290 km, elle montre les vents et l
 
 ### Visiter la planète, jusqu'au sol
 
-```bash
-bash compile.sh && ./planete 8 && ./terre && ./poles     # depuis la racine, une fois
-python3 nuages/unreal/installe.py                        # compile le plugin
-python3 nuages/unreal/visite.py                          # calcule ce qui manque (relief à 5 km, météo), crée et ouvre la carte Nuages/Visite
-```
+À l'accueil, « Préparer la visite » (environ 50 minutes, une seule fois par planète ; on peut jouer avec les nuages pendant ce temps), puis « Visiter la planète ». `python3 nuages/unreal/visite.py` prépare la même chose sans ouvrir Unreal. Les nuages lointains sont des fichiers (`Nue.film`, `Vent.film`, et `Z` pour la région détaillée : 410 Mo) que le jeu lit en arrivant : une planète nouvelle ne demande plus de passer par l'éditeur.
 
 L'échelle est réelle : un centimètre d'Unreal vaut un centimètre. ZQSD ou flèches et souris pour voler, E et A pour monter et descendre, Maj pour aller quatre fois plus vite. La vitesse suit la hauteur ; au sol, on marche.
 `sol.py` réunit toutes les plaques de `./meso` dans `out/sol.bin` (270 Mo, maille de 5 km). Tout ce qui est plus fin est calculé pendant le vol par `Sol.h`, en chaque point et toujours de la même façon : collines, arêtes, ravins, dunes selon le vent et le sable, lacs, plages, jusqu'à 60 cm. Le sol est découpé en carrés de 64 × 64 mailles, fins près de l'œil et larges au loin (`Terrain.cpp`, réglage `Finesse`). Sans Unreal, `essais/sol.cpp` dessine la même chose et mesure le temps : 2 à 3 ms par carré et par cœur, 600 à 900 carrés au sol.

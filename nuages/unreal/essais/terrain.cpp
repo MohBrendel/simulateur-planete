@@ -1,5 +1,6 @@
 // Le sol pose dans Unreal, avec un faux moteur : repere, sens des triangles, chargement en vol, marche. Sur une petite planete inventee : sol.bin n'est pas dans le depot.
 #include "Faux.h"
+bool NuagesPause(APlayerController*, bool) { return false; }
 #include <chrono>
 #include <future>
 // Ce que Faux.h a de trop simple pour ce fichier : de vraies matrices, des composants qui retiennent leurs points, un acteur qui sait ou il est

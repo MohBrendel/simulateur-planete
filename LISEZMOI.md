@@ -44,7 +44,7 @@ Couleur : sRGB. Normale : format DirectX. ORH : rouge = ombre des creux, vert = 
 Taille réelle : Calcaire et Grain 6,4 m ; Marne 4 m ; Éboulis 3,2 m. Grain est un gris neutre, à teinter.
 
 ### Visiter toute la planète
-`python3 nuages/unreal/visite.py`, après `nuages/unreal/installe.py` : de l'espace jusqu'au sol, partout. Voir `nuages/README.md`.
+`python3 nuages/unreal/installe.py`, puis « Visiter la planète » à l'accueil : de l'espace jusqu'au sol, partout. Voir `nuages/README.md`.
 
 ## 4. Le calcul
 `Calcul/` : programmes C++ sans dépendance.

@@ -51,11 +51,11 @@ inline FTemps Temps(const FColonne& C, double Z)
 /** Les colonnes de toute la planete, heure par heure, ecrites par globe.py : 16 nombres, le plus petit et le pas de chacune des NOMBRES grandeurs, puis tout en entiers de 16 bits. */
 struct FColonnes
 {
-	std::vector<uint16_t> V; float Bas[NOMBRES] = {}, Pas[NOMBRES] = {}; int Images = 0, H = 0; double Heures = 3., Jour0 = 0., Soleil[3] = { 1., 0., 0. };      // H lignes, 2 H colonnes ; Heures entre deux images ; Jour0 : jour de l'annee a la longitude 0
+	std::vector<uint16_t> V; float Bas[NOMBRES] = {}, Pas[NOMBRES] = {}; int Images = 0, H = 0; double Heures = 3., Jour0 = 0., Soleil[3] = { 1., 0., 0. }, Zone[6] = {};      // H lignes, 2 H colonnes ; Heures entre deux images ; Jour0 : jour de l'annee a la longitude 0 ; Zone : le centre de la zone detaillee du film, et son est
 	bool Charge(const uint8_t* O, size_t Taille)
 	{
 		float E[16]; const size_t D = sizeof(E) + sizeof(Bas) + sizeof(Pas); if (Taille < D) return false;
-		std::memcpy(E, O, sizeof(E)); std::memcpy(Bas, O + sizeof(E), sizeof(Bas)); std::memcpy(Pas, O + sizeof(E) + sizeof(Bas), sizeof(Pas)); Images = int(E[0]); Heures = E[1]; H = int(E[2]); Jour0 = E[4]; for (int i = 0; i < 3; ++i) Soleil[i] = E[5 + i];
+		std::memcpy(E, O, sizeof(E)); std::memcpy(Bas, O + sizeof(E), sizeof(Bas)); std::memcpy(Pas, O + sizeof(E) + sizeof(Bas), sizeof(Pas)); Images = int(E[0]); Heures = E[1]; H = int(E[2]); Jour0 = E[4]; for (int i = 0; i < 3; ++i) Soleil[i] = E[5 + i]; for (int i = 0; i < 6; ++i) Zone[i] = E[8 + i];
 		if (int(E[3]) != NOMBRES || Images < 1 || H < 2 || Heures <= 0. || Taille != D + size_t(Images) * H * 2 * H * NOMBRES * 2) { Images = 0; return false; }
 		V.resize((Taille - D) / 2); std::memcpy(V.data(), O + D, Taille - D); return true;
 	}
