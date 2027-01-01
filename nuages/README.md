@@ -89,6 +89,8 @@ Neuf vues, sur le globe ou à plat : satellite, relief, plaques, type de sol, pl
 Chaque réglage agit par sa cause : `./planete` et `./terre` les lisent (`out/reglages.txt`, écrit par `./planete 8 mer=40 tour=12`), et la météo aussi. Un pour cent de soleil vaut 1,8 °C (GIEC AR6). Un tour plus court serre les ceintures de vent et de pluie (Held 2000) et renforce Coriolis dans la météo. L'inclinaison change les saisons et l'écart entre équateur et pôles (North 1975).
 Le calcul se fait dans `out_essai/` : ta planète actuelle ne bouge pas. « Garder cette planète » la remplace dans `out/` ; ferme ensuite Unreal et lance `visite.py`, qui calcule les glaces, le relief à 5 km et la météo fine.
 
+Une météo calculée avant le 1er janvier 2027 a des vents d'est partout près du sol : `globe.py --neuf` la refait (environ 40 minutes). Une planète nouvelle a la bonne d'office.
+
 Limites : la météo du menu a des mailles de 290 km, elle montre les vents et les dépressions, pas les cyclones. Le jour et la nuit gardent 24 h quel que soit le tour. Les calottes des pôles n'apparaissent qu'à la visite.
 
 ### Visiter la planète, jusqu'au sol
