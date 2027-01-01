@@ -21,21 +21,21 @@ const NuagesSol::Terrain& NuagesLeSol();
 NuagesSol::D3& NuagesAncre();
 NuagesSol::Arrivee& NuagesArrivee();
 
+/** Un film de globe.py (emballe) ou de sols.py : toutes ses images et leurs versions reduites, mises telles quelles dans une texture. bCarreau : elle se repete aussi de haut en bas. Rien si le fichier manque ou ne tient pas debout. */
+NUAGES_API UTexture2DArray* NuagesDeroule(const TCHAR* Nom, bool bCarreau)
+{
+	TArray64<uint8> O; if (!FFileHelper::LoadFileToArray(O, *FPaths::Combine(NuagesDonnees(), FString(Nom) + TEXT(".film"))) || O.Num() < 64) return nullptr;
+	char Tete[65] = {}, Sorte[8] = {}; FMemory::Memcpy(Tete, O.GetData(), 64); int L = 0, H = 0, N = 0, Tailles = 0; if (std::sscanf(Tete, "%d|%d|%d|%d|%7s", &L, &H, &N, &Tailles, Sorte) != 5 || L < 4 || H < 4 || L > 16384 || H > 16384 || N < 1 || N > 256 || Tailles < 1 || (FMath::Min(L, H) >> (Tailles - 1)) < 4) return nullptr;
+	const bool bSerre = Sorte[0] == 'b' && Sorte[1] == 'c'; auto Poids = [&](int32 K) { return int64(L >> K) * (H >> K) * N * (bSerre ? 1 : 4); }; int64 Ou = 64; for (int32 K = 0; K < Tailles; ++K) Ou += Poids(K); if (O.Num() != Ou) return nullptr;
+	UTexture2DArray* T = NewObject<UTexture2DArray>(GetTransientPackage(), NAME_None, RF_Transient); FTexturePlatformData* P = new FTexturePlatformData(); P->SizeX = L; P->SizeY = H; P->SetNumSlices(N); P->PixelFormat = bSerre ? (Sorte[2] == '5' ? PF_BC5 : PF_BC7) : PF_B8G8R8A8; T->SetPlatformData(P); Ou = 64;
+	for (int32 K = 0; K < Tailles; ++K) { FTexture2DMipMap* M = new FTexture2DMipMap(L >> K, H >> K, N); P->Mips.Add(M); M->BulkData.Lock(LOCK_READ_WRITE); FMemory::Memcpy(M->BulkData.Realloc(Poids(K)), O.GetData() + Ou, Poids(K)); M->BulkData.Unlock(); Ou += Poids(K); }
+	T->SRGB = false; T->NeverStream = true; T->AddressX = TA_Wrap; T->AddressY = bCarreau ? TA_Wrap : TA_Clamp; T->UpdateResource(); return T;      // le tour du monde se referme, les poles non
+}
+
 namespace
 {
 	constexpr double PRES = 4e5, VOIT = 6e4, NET = 3e4;      // altitudes (m) ou les nuages commencent a se former, a se montrer, et ou ils sont entiers
 	constexpr double LOIN = 3e5, VIEUX = 3.;            // chemin (m) ou heures au-dela desquels des nuages caches ne valent plus : d'autres naissent
-	/** Un film de globe.py (emballe) : toutes ses images et leurs versions reduites, mises telles quelles dans une texture. Rien si le fichier manque ou ne tient pas debout. */
-	UTexture2DArray* Deroule(const TCHAR* Nom)
-	{
-		TArray64<uint8> O; if (!FFileHelper::LoadFileToArray(O, *FPaths::Combine(NuagesDonnees(), FString(Nom) + TEXT(".film"))) || O.Num() < 64) return nullptr;
-		char Tete[65] = {}, Sorte[8] = {}; FMemory::Memcpy(Tete, O.GetData(), 64); int L = 0, H = 0, N = 0, Tailles = 0; if (std::sscanf(Tete, "%d|%d|%d|%d|%7s", &L, &H, &N, &Tailles, Sorte) != 5 || L < 4 || H < 4 || L > 16384 || H > 16384 || N < 1 || N > 256 || Tailles < 1 || (FMath::Min(L, H) >> (Tailles - 1)) < 4) return nullptr;
-		const bool bSerre = Sorte[0] == 'b' && Sorte[1] == 'c'; auto Poids = [&](int32 K) { return int64(L >> K) * (H >> K) * N * (bSerre ? 1 : 4); }; int64 Ou = 64; for (int32 K = 0; K < Tailles; ++K) Ou += Poids(K); if (O.Num() != Ou) return nullptr;
-		UTexture2DArray* T = NewObject<UTexture2DArray>(GetTransientPackage(), NAME_None, RF_Transient); FTexturePlatformData* P = new FTexturePlatformData(); P->SizeX = L; P->SizeY = H; P->SetNumSlices(N); P->PixelFormat = bSerre ? PF_BC7 : PF_B8G8R8A8; T->SetPlatformData(P); Ou = 64;
-		for (int32 K = 0; K < Tailles; ++K) { FTexture2DMipMap* M = new FTexture2DMipMap(L >> K, H >> K, N); P->Mips.Add(M); M->BulkData.Lock(LOCK_READ_WRITE); FMemory::Memcpy(M->BulkData.Realloc(Poids(K)), O.GetData() + Ou, Poids(K)); M->BulkData.Unlock(); Ou += Poids(K); }
-		T->SRGB = false; T->NeverStream = true; T->AddressX = TA_Wrap; T->AddressY = TA_Clamp; T->UpdateResource(); return T;      // le tour du monde se referme, les poles non
-	}
-
 	using FAir = TSharedPtr<FNuageAir, ESPMode::ThreadSafe>; using FModele = TSharedPtr<FNuageModele, ESPMode::ThreadSafe>; using FCalcul = TSharedPtr<FNuageSimu, ESPMode::ThreadSafe>;
 	double Horizon(double X, double Cote) { return X - Cote * std::round(X / Cote); }      // le domaine se repete : la copie la plus proche
 
@@ -96,7 +96,7 @@ void ANuagesVisite::BeginPlay()
 	TArray<uint8> Octets; if (!FFileHelper::LoadFileToArray(Octets, *FPaths::Combine(NuagesDonnees(), TEXT("colonnes.bin"))) || !Vol->Air.Charge(Octets.GetData(), Octets.Num())) { Manque(TEXT("Météo introuvable : à l'accueil, prépare la visite")); return; }
 	if (MatiereNuit) { VueNuit = UMaterialInstanceDynamic::Create(MatiereNuit, this); Voute->SetStaticMesh(Sphere); Voute->SetMaterial(0, VueNuit); Voute->SetWorldScale3D(FVector(2e8)); }      // 100 000 km de rayon : derriere la planete, meme vue de loin
 	if (MatiereFilm) { VueFilm = UMaterialInstanceDynamic::Create(MatiereFilm, this); Film->SetStaticMesh(Cube); Film->SetMaterial(0, VueFilm); Film->SetWorldScale3D(FVector(1000.));
-		for (const TCHAR* Nom : { TEXT("Nue"), TEXT("Vent"), TEXT("ZNue"), TEXT("ZVent") }) { UTexture2DArray* T = Deroule(Nom); if (T) VueFilm->SetTextureParameterValue(Nom, T); else Manque(TEXT("Nuages lointains introuvables : à l'accueil, prépare la visite")); }
+		for (const TCHAR* Nom : { TEXT("Nue"), TEXT("Vent"), TEXT("ZNue"), TEXT("ZVent") }) { UTexture2DArray* T = NuagesDeroule(Nom, false); if (T) VueFilm->SetTextureParameterValue(Nom, T); else Manque(TEXT("Nuages lointains introuvables : à l'accueil, prépare la visite")); }
 		const double* Z = Vol->Air.Zone; VueFilm->SetVectorParameterValue(TEXT("ZCentre"), FLinearColor(float(Z[0]), float(Z[1]), float(Z[2]))); VueFilm->SetVectorParameterValue(TEXT("ZEst"), FLinearColor(float(Z[3]), float(Z[4]), float(Z[5])));
 	}
 	FCalcul S = MakeShared<FNuageSimu, ESPMode::ThreadSafe>(); if (!Image || !Glisse || !Bruit || !Nue || !NueLoin || !Reflet || !Matiere || !S->Charge(NuagesDonnees(), Depart)) { Manque(TEXT("Nuages introuvables : relance python3 nuages/unreal/installe.py")); return; }

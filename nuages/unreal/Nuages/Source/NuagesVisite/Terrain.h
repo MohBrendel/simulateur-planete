@@ -17,7 +17,7 @@ struct FMinimalViewInfo;
 /** Un morceau de sol calcule en arriere-plan, en centimetres, pret pour Unreal. */
 struct FTerrainMorceau
 {
-	TArray<FVector> P, N, Pe, Ne; TArray<FVector2D> U, Ue; TArray<FColor> C, Ce; TArray<int32> T, Te;
+	TArray<FVector> P, N, Pe, Ne; TArray<FVector2D> U[4]; TArray<FColor> C, Ce; TArray<int32> T, Te;
 	NuagesSol::D3 Centre; float Bas = 0.f, Hautm = 0.f;
 };
 

@@ -15,7 +15,8 @@ template<class F> auto AsyncV(EAsyncExecution, F f) { using T = decltype(f()); r
 struct UProceduralMeshComponent : USceneComponent
 {
 	static inline int nb = 0; FTransformV t{ FMatrixV({}, {}, {}, {}) }; TArrayV<FVector> P; UProceduralMeshComponent() { ++nb; } void SetCollisionEnabled(ECollisionEnabled::Type) {} void SetCastShadow(bool) {} void SetVisibility(bool) {} void SetRelativeTransform(FTransformV x) { t = x; }
-	void CreateMeshSection(int32 s, const TArrayV<FVector>& p, const TArrayV<int32>&, const TArrayV<FVector>& n, const TArrayV<FVector2D>& u, const TArrayV<FColorV>& c, const TArrayV<FProcMeshTangent>&, bool) { assert(p.Num() == n.Num() && p.Num() == u.Num() && p.Num() == c.Num()); if (!s) P = p; }
+	using V2 = TArrayV<FVector2D>; void CreateMeshSection(int32 s, const TArrayV<FVector>& p, const TArrayV<int32>&, const TArrayV<FVector>& n, const V2&, const TArrayV<FColorV>& c, const TArrayV<FProcMeshTangent>&, bool) { assert(s == 1 && p.Num() == n.Num() && p.Num() == c.Num()); }
+	void CreateMeshSection(int32 s, const TArrayV<FVector>& p, const TArrayV<int32>&, const TArrayV<FVector>& n, const V2& a, const V2& b, const V2& d, const V2& e, const TArrayV<FColorV>& c, const TArrayV<FProcMeshTangent>&, bool) { assert(!s && p.Num() == n.Num() && p.Num() == c.Num()); for (const V2* u : { &a, &b, &d, &e }) assert(u->Num() == p.Num()); for (int32 i = 0; i < p.Num(); ++i) assert(a[i].X >= 0. && a[i].X < 7. && a[i].Y >= 0. && a[i].Y <= 1. && b[i].X >= 0. && b[i].X <= 1. && b[i].Y >= 0. && b[i].Y <= 1. && d[i].X >= 0. && d[i].X <= 1.); P = p; }
 	void SetMaterial(int32, UMaterialInterface*) {} void RegisterComponent() {} void DestroyComponent() { --nb; delete this; }
 };
 struct APlayerCameraManagerV { FVector ou; FVector GetCameraLocation() const { return ou; } }; static APlayerCameraManagerV Cam; struct UGameplayStaticsV { static APlayerCameraManagerV* GetPlayerCameraManager(void*, int) { return &Cam; } };
@@ -38,6 +39,7 @@ struct ADefaultPawnV : ADefaultPawn { FVector ou; void SetActorLocation(FVector 
 #undef private
 #include "../Nuages/Source/Nuages/Sol.cpp"
 FString NuagesDonnees() { return DOSSIER; }
+UTexture2DArray* NuagesDeroule(const TCHAR*, bool bCarreau) { assert(bCarreau); return new UTexture2DArray; }
 
 static void Planete_()      // 1000 m d'altitude partout au nord de l'equateur, 100 m de fond au sud
 {
@@ -54,7 +56,7 @@ int main()
 	// Unreal voit de face un triangle dont (P1 - P2) ^ (P0 - P2) sort du sol
 	{ const auto M = Prepare({ 2, 9, 100, 300 }); int faux = 0; for (int32 i = 0; i < 64 * 64 * 6; i += 3) { const FVector a = M->P[M->T[i]], b = M->P[M->T[i + 1]], c = M->P[M->T[i + 2]]; faux += FVector::DotProduct(FVector::CrossProduct(b - c, a - c), M->N[M->T[i]]) <= 0.; } assert(!faux); }
 	// Le vol : on descend tout droit, on se pose, puis on court ; les morceaux suivent et ne s'accumulent pas
-	ANuagesVisiteur J; ANuagesTerrain S; S.BeginPlay(); J.Vole(0., FVector(0., 0., 0.), 0., 0., 1.);
+	ANuagesVisiteur J; ANuagesTerrain S; UMaterialInterface Matiere; S.MatiereSol = &Matiere; S.BeginPlay(); { auto* M = static_cast<UMaterialInstanceDynamic*>(static_cast<UMaterialInterface*>(S.MatiereSol)); assert(S.MatiereSol != &Matiere && M->images.count("Ton") && M->images.count("Pente")); } J.Vole(0., FVector(0., 0., 0.), 0., 0., 1.);
 	for (int i = 0; i < 2600; ++i)
 	{
 		if (!J.bPied) J.Vole(1 / 60., FVector(0., 0., -1.), 0., 0., 1.); else J.Marche(1 / 60., FVector(1., 0., 0.), .2, 0., true); Cam.ou = J.GetActorLocation(); if (i % 4 == 0) S.Tick(1 / 60.f); assert(Cam.ou.Size() < 1e10);

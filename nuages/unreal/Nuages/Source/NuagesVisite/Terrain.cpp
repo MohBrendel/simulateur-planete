@@ -6,12 +6,13 @@
 #include "Camera/PlayerCameraManager.h"
 #include "Components/SceneComponent.h"
 #include "Engine/Engine.h"
+#include "Engine/Texture2DArray.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
 #include "HAL/PlatformTime.h"
 #include "InputCoreTypes.h"
 #include "Kismet/GameplayStatics.h"
-#include "Materials/MaterialInterface.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Modules/ModuleManager.h"
 #include "ProceduralMeshComponent.h"
 
@@ -20,6 +21,7 @@ IMPLEMENT_MODULE(FDefaultModuleImpl, NuagesVisite)
 using namespace NuagesSol;
 NUAGES_API const NuagesSol::Terrain& NuagesLeSol();
 NUAGES_API NuagesSol::D3& NuagesAncre();
+NUAGES_API UTexture2DArray* NuagesDeroule(const TCHAR* Nom, bool bCarreau);
 NUAGES_API NuagesSol::Arrivee& NuagesArrivee();
 NUAGES_API bool NuagesPause(APlayerController* C, bool bBascule);
 NUAGES_API void NuagesAttend(APlayerController* C, bool bOuvre);
@@ -40,13 +42,13 @@ namespace
 	TSharedPtr<FTerrainMorceau, ESPMode::ThreadSafe> Prepare(Cle K)
 	{
 		const Morceau M = Batit(NuagesLeSol(), K); TSharedPtr<FTerrainMorceau, ESPMode::ThreadSafe> S = MakeShared<FTerrainMorceau, ESPMode::ThreadSafe>(); S->Centre = M.Centre; S->Bas = M.Bas; S->Hautm = M.Hautm;
-		auto Octet = [](float X) { return uint8(Borne(X, 0.f, 1.f) * 255.f + .5f); }; const int32 V = int32(M.P.size() / 3), E = int32(M.E.size() / 4); S->P.Reserve(V); S->N.Reserve(V); S->U.Reserve(V); S->C.Reserve(V);
-		for (int32 I = 0; I < V; ++I) { S->P.Add(FVector(M.P[I * 3], -M.P[I * 3 + 1], M.P[I * 3 + 2]) * 100.); S->N.Add(FVector(M.N[I * 3], -M.N[I * 3 + 1], M.N[I * 3 + 2])); S->U.Add(FVector2D(M.U[I * 2], M.U[I * 2 + 1])); S->C.Add(FColor(Octet(M.C[I * 4]), Octet(M.C[I * 4 + 1]), Octet(M.C[I * 4 + 2]), Octet(M.C[I * 4 + 3]))); }
+		auto Octet = [](float X) { return uint8(Borne(X, 0.f, 1.f) * 255.f + .5f); }; const int32 V = int32(M.P.size() / 3), E = int32(M.E.size() / 4); S->P.Reserve(V); S->N.Reserve(V); S->C.Reserve(V); for (TArray<FVector2D>& U : S->U) U.Reserve(V);
+		for (int32 I = 0; I < V; ++I) { S->P.Add(FVector(M.P[I * 3], -M.P[I * 3 + 1], M.P[I * 3 + 2]) * 100.); S->N.Add(FVector(M.N[I * 3], -M.N[I * 3 + 1], M.N[I * 3 + 2])); const float* U = &M.U[I * 7]; S->U[0].Add(FVector2D(U[0], U[1])); S->U[1].Add(FVector2D(U[2], U[3])); S->U[2].Add(FVector2D(U[4], M.C[I * 4 + 3])); S->U[3].Add(FVector2D(U[5], U[6])); S->C.Add(FColor(Octet(M.C[I * 4]), Octet(M.C[I * 4 + 1]), Octet(M.C[I * 4 + 2]), Octet(M.C[I * 4 + 3]))); }
 		S->T.Append(M.T.data(), int32(M.T.size())); S->Te.Append(M.Te.data(), int32(M.Te.size())); if (M.Te.empty()) return S;
 		for (int32 I = 0; I < E; ++I)      // l'eau : verte pres du bord, bleu nuit au large
 		{
 			const float* X = &M.E[I * 4]; const D3 N = Unite(M.Centre + D3{ X[0], X[1], X[2] }); const float F = Lisse(0.f, 40.f, X[3]);
-			S->Pe.Add(FVector(X[0], -X[1], X[2]) * 100.); S->Ne.Add(FVector(N.x, -N.y, N.z)); S->Ue.Add(S->U[I]); S->Ce.Add(FColor(Octet(Mele(.30f, .10f, F)), Octet(Mele(.52f, .22f, F)), Octet(Mele(.52f, .36f, F)), 255));
+			S->Pe.Add(FVector(X[0], -X[1], X[2]) * 100.); S->Ne.Add(FVector(N.x, -N.y, N.z)); S->Ce.Add(FColor(Octet(Mele(.30f, .10f, F)), Octet(Mele(.52f, .22f, F)), Octet(Mele(.52f, .36f, F)), 255));
 		}
 		return S;
 	}
@@ -57,6 +59,10 @@ ANuagesTerrain::ANuagesTerrain() { PrimaryActorTick.bCanEverTick = true; Primary
 void ANuagesTerrain::BeginPlay()
 {
 	Super::BeginPlay(); Ancre = NuagesAncre();
+	if (UTexture2DArray* Ton = MatiereSol ? NuagesDeroule(TEXT("Ton"), true) : nullptr, *Pente = Ton ? NuagesDeroule(TEXT("Pente"), true) : nullptr; Pente)      // sans elles, le sol garde ses couleurs, sans grain
+	{
+		UMaterialInstanceDynamic* M = UMaterialInstanceDynamic::Create(MatiereSol, this); M->SetTextureParameterValue(TEXT("Ton"), Ton); M->SetTextureParameterValue(TEXT("Pente"), Pente); M->SetScalarParameterValue(TEXT("Fin"), 1.f); MatiereSol = M;
+	}
 	if (!NuagesLeSol().C.L) NuagesArrivee().Sol = 1.f;
 	if (!NuagesLeSol().C.L && GEngine) GEngine->AddOnScreenDebugMessage(70, 60.f, FColor::Red, TEXT("Sol introuvable : à l'accueil, prépare la visite"));
 }
@@ -67,8 +73,8 @@ void ANuagesTerrain::Pose(Cle K, const FTerrainMorceau& M)
 {
 	// shortcut: ProceduralMeshComponent garde aussi les points en memoire vive (environ 0,7 Mo par morceau) ; un dessin a nous le jour ou la memoire manque
 	UProceduralMeshComponent* C = NewObject<UProceduralMeshComponent>(this); C->SetupAttachment(RootComponent); C->SetCollisionEnabled(ECollisionEnabled::NoCollision); C->SetCastShadow(K.n >= 11); C->SetVisibility(false); C->SetRelativeTransform(Place(FAxes(Ancre), M.Centre));
-	const TArray<FProcMeshTangent> Aucune; C->CreateMeshSection(0, M.P, M.T, M.N, M.U, M.C, Aucune, false); C->SetMaterial(0, MatiereSol);
-	if (M.Te.Num() > 0) { C->CreateMeshSection(1, M.Pe, M.Te, M.Ne, M.Ue, M.Ce, Aucune, false); C->SetMaterial(1, MatiereEau); }
+	const TArray<FProcMeshTangent> Aucune; const TArray<FVector2D> Rien; C->CreateMeshSection(0, M.P, M.T, M.N, M.U[0], M.U[1], M.U[2], M.U[3], M.C, Aucune, false); C->SetMaterial(0, MatiereSol);
+	if (M.Te.Num() > 0) { C->CreateMeshSection(1, M.Pe, M.Te, M.Ne, Rien, M.Ce, Aucune, false); C->SetMaterial(1, MatiereEau); }
 	C->RegisterComponent(); FPose P; P.Maille = C; P.Centre = M.Centre; P.Bas = M.Bas; P.Hautm = M.Hautm; P.Lu = Image; Poses[K] = P;
 }
 

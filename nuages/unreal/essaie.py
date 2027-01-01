@@ -24,4 +24,4 @@ def moteur():
 
 if __name__ == "__main__":
     python = lambda f: lance(f, sys.executable, f, "--test"); lourds = [] if "rapide" in sys.argv else ["unreal/exporte.py", "unreal/atelier.py", "carte.py"]
-    bons = [moteur(), lance("les cartes et leurs materiaux", sys.executable, ESSAIS + "/materiaux.py"), *(python(f) for f in ["unreal/traduit.py", "unreal/apercu.py", "unreal/ecoute.py", *lourds])]; sys.exit(0 if all(bons) else "Des essais ont rate.")
+    bons = [moteur(), lance("les cartes et leurs materiaux", sys.executable, ESSAIS + "/materiaux.py"), *(python(f) for f in ["unreal/traduit.py", "unreal/apercu.py", "unreal/ecoute.py", "unreal/sols.py", *lourds])]; sys.exit(0 if all(bons) else "Des essais ont rate.")
