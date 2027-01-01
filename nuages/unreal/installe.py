@@ -114,7 +114,7 @@ def main():
         if not os.path.isfile(marque): sys.exit("Les cartes n'ont pas ete creees. Envoie-moi les lignes contenant « Python » ou « Nuages » ci-dessus.")
         [os.environ.pop(k) for k in ("NUAGES_ICI", "NUAGES_MARQUE", "NUAGES_VERSION")]
     if "--jeu" in sys.argv: return jeu(projet, ue)
-    print("\n== Ouverture d'Unreal : appuie sur Play (Alt+P), l'accueil s'affiche. ZQSD et souris pour voler, Maj pour aller vite, E et A pour monter et descendre, Tab pour le menu, Echap pour quitter.", flush=True)
+    print("\n== Ouverture d'Unreal : appuie sur Play (Alt+P), l'accueil s'affiche. ZQSD et souris pour voler ou marcher, Maj pour aller vite, E et A pour monter et descendre, Tab pour le menu, Echap pour quitter.", flush=True)
     subprocess.Popen([editeur, projet, "/Game/Nuages/Generation"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
 
 

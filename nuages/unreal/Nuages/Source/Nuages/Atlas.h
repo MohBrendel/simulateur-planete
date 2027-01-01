@@ -60,6 +60,13 @@ namespace NuagesAtlas
 			La = std::asin(std::clamp(Y * C + Z * S, -1., 1.)); Lo = Lon + std::atan2(X, Z * C - Y * S); Lo -= 2. * Pi * std::floor(Lo / (2. * Pi) + .5); return true;
 		}
 
+		/** L'inverse : ou ce lieu tombe a l'ecran. Faux s'il est derriere. */
+		bool Ecran(double La, double Lo, double& X, double& Y) const
+		{
+			const double D = std::remainder(Lo - Lon, 2. * Pi); if (!bGlobe) { const double C = Carte() / (2. * Pi); X = .5 * L + D * C; Y = .5 * H - (La - Lat) * C; return true; }
+			const double R = Rayon(); X = .5 * L + R * std::cos(La) * std::sin(D); Y = .5 * H - R * (std::sin(La) * std::cos(Lat) - std::cos(La) * std::cos(D) * std::sin(Lat)); return std::sin(La) * std::sin(Lat) + std::cos(La) * std::cos(D) * std::cos(Lat) > 0.;
+		}
+
 		/** La souris tire la planete : le lieu saisi reste sous elle, pres du milieu. */
 		void Tire(double Dx, double Dy) { const double P = bGlobe ? 1. / Rayon() : 2. * Pi / Carte(); Lon -= Dx * P / (bGlobe ? std::max(std::cos(Lat), .2) : 1.); Lon -= 2. * Pi * std::floor(Lon / (2. * Pi) + .5); Lat = std::clamp(Lat + Dy * P, -1.55, 1.55); Cadre(); }
 		void Grossit(double Fois) { Zoom = std::clamp(Zoom * Fois, 1., 12.); Cadre(); }

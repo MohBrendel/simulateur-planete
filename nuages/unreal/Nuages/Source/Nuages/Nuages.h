@@ -118,6 +118,8 @@ struct FNuageCarteMonde { const TCHAR *Cle, *Nom; };
 NUAGES_API void NuagesOuvre(const UObject* Ici, const TCHAR* Carte);
 /** Ouvre ou ferme le petit menu de la visite : reprendre, accueil, quitter. Rend vrai s'il est ouvert ; sans bascule, le dit seulement. */
 NUAGES_API bool NuagesPause(APlayerController* C, bool bBascule);
+/** Montre ou retire l'ecran de chargement de l'arrivee a pied. */
+NUAGES_API void NuagesAttend(APlayerController* C, bool bOuvre);
 
 /** Ou en est la visite : pas de planete, a preparer, en preparation, prete. */
 enum class ENuageVisite : uint8 { Rien, APreparer, EnCours, Prete };
@@ -141,6 +143,7 @@ public:
 	void Annule();
 	void Garde();      // la planete calculee devient celle de la visite
 	void Prepare();    // ce qu'il faut pour la visiter : glaces, relief a 5 km, meteo fine
+	void Visiter(bool bPied);                                    // de l'espace, ou a pied au lieu choisi sur le globe
 	void Part(const TCHAR* Ou) { Vers = Ou; Images = 0; }      // vers une autre partie, une fois « Chargement » affiche
 	void Quitte();
 	static void Coupe(EEndPlayReason::Type Raison);             // on quitte le programme : le calcul s'arrete. On change seulement de partie : il continue
@@ -167,6 +170,7 @@ public:
 	TSharedPtr<SWidget> Image;                                   // pour savoir ou est la carte a l'ecran
 	FString Lieu;                                                // ce qu'il y a sous la souris
 	int32 Carte = 0;
+	FString Choix;                                               // le lieu ou arriver a pied ; vide : aucun, ou la mer
 
 private:
 	void Lance(const FString& Quoi);
@@ -180,7 +184,8 @@ private:
 	static FProcHandle Travail;
 	static ETache Tache;
 	FString Dossier, Python, Programme;
-	FVector2D Souris = FVector2D(0., 0.);
+	FVector2D Souris = FVector2D(0., 0.), Appui = FVector2D(-1e6, 0.);      // Appui : ou le bouton a ete enfonce
+	double ChoixLat = 0., ChoixLon = 0.;
 	int64 DateVue = -1;                                          // date du fichier montre
 	float Attente = 1.f, Tourne = 0.f;
 	int32 Images = 0;

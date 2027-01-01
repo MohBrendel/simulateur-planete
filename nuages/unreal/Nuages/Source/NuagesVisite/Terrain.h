@@ -49,7 +49,7 @@ private:
 	int64 Image = 0;
 };
 
-/** Visite : meme clavier que le reste. On vole a la vitesse de sa hauteur ; au sol, on marche. */
+/** Visite : meme clavier que le reste. On vole a la vitesse de sa hauteur ; une fois pose, on marche et on court. */
 UCLASS()
 class NUAGESVISITE_API ANuagesVisiteur : public ADefaultPawn
 {
@@ -60,14 +60,22 @@ public:
 	virtual void Tick(float Duree) override;
 	virtual void EndPlay(const EEndPlayReason::Type Raison) override;
 	virtual void CalcCamera(float Duree, FMinimalViewInfo& Sortie) override;
+	virtual void BeginPlay() override;
 	/** Avant, Cote, Monte : de -1 a 1. Tourne, Leve : degres. */
 	void Vole(double Duree, FVector Ordre, double Tourne, double Leve, double Fois);
+	void Marche(double Duree, FVector Ordre, double Tourne, double Leve, bool bCourt);
+	void SePose();      // du vol a la marche, la ou l'on est
 
 	NuagesSol::D3 Ou, Cap = { 0., 0., 1. }, Elan;      // depuis le centre de la planete, metres
 	double Site = -80., Hauteur = 0.;                 // Hauteur : au-dessus du sol ou de l'eau
+	double Pieds = 0., Chute = 0.;                    // altitude des pieds (m), et vitesse vers le haut quand on ne touche plus le sol (m/s)
+	bool bPied = false, bAir = false, bDescend = false, bAttend = false;      // bDescend : se poser tout seul ; bAttend : l'ecran de chargement est la
 	FRotator Vers;
 
 private:
+	void Regarde(double Tourne, double Leve);
+	void Place();
+
 	float Attente = 0.f;
 	int32 Images = 0;
 	bool bPris = false;

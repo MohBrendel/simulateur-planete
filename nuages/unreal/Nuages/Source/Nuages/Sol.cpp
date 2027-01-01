@@ -23,3 +23,5 @@ void NuagesOublieSol() { FNuagesGardeSol& G = NuagesGardeSol(); FScopeLock Verro
 
 /** Direction, depuis le centre de la planete, du point au niveau de la mer qui sert d'origine au monde : X est, Y sud, Z haut, 1 unite = 1 cm. Celui qui vole la change, avant que le sol soit place. */
 NUAGES_API NuagesSol::D3& NuagesAncre() { static NuagesSol::D3 N{ 1., 0., 0. }; return N; }
+
+NUAGES_API NuagesSol::Arrivee& NuagesArrivee() { static NuagesSol::Arrivee A; return A; }

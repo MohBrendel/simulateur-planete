@@ -1,6 +1,7 @@
 // Le sol pose dans Unreal, avec un faux moteur : repere, sens des triangles, chargement en vol, marche. Sur une petite planete inventee : sol.bin n'est pas dans le depot.
 #include "Faux.h"
 bool NuagesPause(APlayerController*, bool) { return false; }
+void NuagesAttend(APlayerController*, bool) {}
 #include <chrono>
 #include <future>
 // Ce que Faux.h a de trop simple pour ce fichier : de vraies matrices, des composants qui retiennent leurs points, un acteur qui sait ou il est
@@ -52,17 +53,31 @@ int main()
 	const D3 Ce = Unite(A + D3{ .0005, 0., 0. }) * R, D = P - Ce; const FVector W = Place(Ax, Ce).Applique(FVector(D.x, -D.y, D.z) * 100.); assert((W - V).Size() < 1e-3); const FTransform T = Place(Ax, Ce); assert(FVector::DotProduct(FVector::CrossProduct(T.M.L[0], T.M.L[1]), T.M.L[2]) > .999);      // rotation, pas un miroir
 	// Unreal voit de face un triangle dont (P1 - P2) ^ (P0 - P2) sort du sol
 	{ const auto M = Prepare({ 2, 9, 100, 300 }); int faux = 0; for (int32 i = 0; i < 64 * 64 * 6; i += 3) { const FVector a = M->P[M->T[i]], b = M->P[M->T[i + 1]], c = M->P[M->T[i + 2]]; faux += FVector::DotProduct(FVector::CrossProduct(b - c, a - c), M->N[M->T[i]]) <= 0.; } assert(!faux); }
-	// Le vol : on descend tout droit, puis on marche au sol ; les morceaux suivent et ne s'accumulent pas
+	// Le vol : on descend tout droit, on se pose, puis on court ; les morceaux suivent et ne s'accumulent pas
 	ANuagesVisiteur J; ANuagesTerrain S; S.BeginPlay(); J.Vole(0., FVector(0., 0., 0.), 0., 0., 1.);
 	for (int i = 0; i < 2600; ++i)
 	{
-		J.Vole(1 / 60., i < 2000 ? FVector(0., 0., -1.) : FVector(1., 0., 0.), i < 2000 ? 0. : .2, 0., i < 2000 ? 1. : 4.); Cam.ou = J.GetActorLocation(); if (i % 4 == 0) S.Tick(1 / 60.f); assert(Cam.ou.Size() < 1e10);
-		if (i > 2100) assert(std::fabs(J.Hauteur) < .01);
+		if (!J.bPied) J.Vole(1 / 60., FVector(0., 0., -1.), 0., 0., 1.); else J.Marche(1 / 60., FVector(1., 0., 0.), .2, 0., true); Cam.ou = J.GetActorLocation(); if (i % 4 == 0) S.Tick(1 / 60.f); assert(Cam.ou.Size() < 1e10);
+		if (i > 2100) assert(J.bPied && J.Hauteur > -.5 && J.Hauteur < 4.);      // on tombe parfois d'un rocher
 	}
 	do { S.Tick(1 / 60.f); for (auto& c : S.Chantiers) c.Travail.Wait(); } while (!S.Chantiers.empty());      // le temps que tout arrive
 	int vus = 0, fond = 0; double sol = 0., mieux = 1e30; for (auto& p : S.Poses) if (p.second.bVisible) { ++vus; fond = std::max(fond, p.first.n); const auto* C = p.second.Maille; if (p.first.n > 15) for (int32 k = 0; k < 65 * 65; ++k) { const FVector q = C->t.Applique(C->P[k]); const double d = std::hypot(q.X - Cam.ou.X, q.Y - Cam.ou.Y); if (d < mieux) { mieux = d; sol = q.Z; } } }
-	printf("au sol : %d morceaux montres, etage %d ; pied a %.2f m du sol\n", vus, fond, (Cam.ou.Z - sol) / 100. - OEIL); fflush(stdout); assert(vus > 150 && vus < 1500 && fond >= 17 && std::fabs((Cam.ou.Z - sol) / 100. - OEIL) < .5);
-	const int32 avant = UProceduralMeshComponent::nb; J.Ou = Unite(J.Ou) * (R + 3e6); J.Vole(0., FVector(0., 0., 0.), 0., 0., 1.); Cam.ou = J.GetActorLocation(); for (int i = 0; i < 700; ++i) { S.Tick(1 / 60.f); for (auto& c : S.Chantiers) c.Travail.Wait(); }
+	printf("au sol : %d morceaux montres, etage %d ; pied a %.2f m du sol\n", vus, fond, (Cam.ou.Z - sol) / 100. - OEIL); fflush(stdout); assert(vus > 150 && vus < 1500 && fond == FIN && std::fabs((Cam.ou.Z - sol) / 100. - OEIL) < .5);
+	const int32 avant = UProceduralMeshComponent::nb;
+	// A pied : 1,4 m/s a plat ; on saute et on retombe ; on arrive au lieu choisi, et l'ecran de chargement attend le sol
+	{
+		ANuagesVisiteur M; NuagesArrivee() = { true, 0.f, 0.f }; M.BeginPlay(); assert(M.bPied && M.bAttend && Long(Unite(M.Ou) - NuagesAncre()) * R < .01 && M.Site == 0.); const D3 O = M.Ou; for (int i = 0; i < 660; ++i) M.Marche(1 / 60., FVector(1., 0., 0.), 0., 0., false);
+		const double fait = Long(M.Ou - O); printf("a pied : %.1f m en 11 s\n", fait); assert(fait > 11. && fait < 16.5); const double Z = M.Pieds; double haut = 0.; for (int i = 0; i < 120; ++i) { M.Marche(1 / 60., FVector(0., 0., i == 0), 0., 0., false); haut = std::max(haut, M.Pieds - Z); } assert(haut > .35 && haut < .6 && !M.bAir);
+		ANuagesTerrain Q; Q.BeginPlay(); Cam.ou = M.GetActorLocation(); Q.Tick(.02f); assert(NuagesArrivee().Sol < 1.f); for (int i = 0; i < 4000 && NuagesArrivee().Sol < 1.f; ++i) { for (auto& c : Q.Chantiers) c.Travail.Wait(); Q.Tick(.02f); } printf("arrivee : %zu morceaux\n", Q.Poses.size()); assert(NuagesArrivee().Sol == 1.f); Q.EndPlay(EEndPlayReason::Quit);
+	}
+	// Les pierres : sur une face, le monde retrouve la meme, on ne traverse pas les grosses et on monte sur les petites
+	{
+		int n = 0, arret = 0, monte = 0; for (int i = 0; i < 400000 && (arret < 4 || monte < 4); ++i) { const int e = 21 + i % 4; Pierre r, r2; const Cle c{ 4, e, (1 << (e - 1)) + i * 7, (1 << (e - 1)) + i * 3 }; if (!Tombe(Sol, c, r)) continue; ++n; assert(Tombe(Sol, c, r2) && r.D == r2.D && r.D <= 2.f * JOINT[r.sol.roche]);
+			const float dessus = Pied(Sol, r.n) - r.sol.h; assert(dessus > .8f * r.haut); ANuagesVisiteur M; const FAxes B(r.n); M.Ou = Unite(r.n - B.Est * (3. / R)) * (R + Sol.Altitude(r.n) + OEIL + .3); M.Cap = B.Est; M.bPied = true; M.SePose(); M.Pieds = Pied(Sol, Unite(M.Ou)); double pres = 9.; for (int k = 0; k < 300; ++k) { M.Marche(1 / 60., FVector(1., 0., 0.), 0., 0., false); pres = std::min(pres, Long(Unite(M.Ou) - r.n) * R); assert(!std::isnan(M.Ou.x)); }
+			if (dessus > .8f && pres > .2) ++arret; else if (dessus < .3f && pres < .2) ++monte; }
+		printf("pierres : %d essayees, %d arretent, %d s'enjambent\n", n, arret, monte); fflush(stdout); assert(arret > 3 && monte > 3);
+	}
+	UProceduralMeshComponent::nb = avant; J.Ou = Unite(J.Ou) * (R + 3e6); J.Vole(0., FVector(0., 0., 0.), 0., 0., 1.); Cam.ou = J.GetActorLocation(); for (int i = 0; i < 700; ++i) { S.Tick(1 / 60.f); for (auto& c : S.Chantiers) c.Travail.Wait(); }
 	printf("en memoire : %d au sol, %d apres etre remonte\n", avant, UProceduralMeshComponent::nb); assert(avant < 2500 && UProceduralMeshComponent::nb < 300);      // ce qui ne sert plus est rendu
 	const double T0 = J.Site; J.Vole(1 / 60., FVector(), 90., 200., 1.); assert(J.Site == 89. && T0 < 89.); S.EndPlay(EEndPlayReason::Quit); remove(DOSSIER "/sol.bin"); puts("Tout est bon.");
 }
