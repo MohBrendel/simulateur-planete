@@ -86,7 +86,8 @@ void ANuagesTerrain::Souffle(float Duree)
 	if (!(Cap.X * Cap.X + Cap.Y * Cap.Y > 0.)) Cap = FVector2D(V > 0. ? M.Vent[0] / V : 0., V > 0. ? -M.Vent[1] / V : 0.);      // le sens des petites vagues ne change qu'avec l'ancrage, sinon leur dessin tournerait d'un bloc
 	for (int32 I = 0; I < NuagesSol::Mer::TRAINS; ++I) { const float* T = M.Train[I]; Mer->SetVectorParameterValue(*FString::Printf(TEXT("T%d"), I), FLinearColor(T[0], T[1], T[2])); }
 	for (int32 I = 0; I < 4; ++I) Mer->SetVectorParameterValue(*FString::Printf(TEXT("F%d"), I), FLinearColor(M.Train[3 * I][3], M.Train[3 * I + 1][3], M.Train[3 * I + 2][3]));      // a part : l'alpha d'un parametre ne sort pas avec sa couleur
-	Mer->SetVectorParameterValue(TEXT("Vent"), FLinearColor(Cap.X, Cap.Y, V)); Mer->SetVectorParameterValue(TEXT("Glisse"), FLinearColor(M.Glisse[0], M.Glisse[1], 0.)); Mer->SetScalarParameterValue(TEXT("Temps"), Temps);
+	for (int32 I = 0; I < 4; ++I) Mer->SetVectorParameterValue(*FString::Printf(TEXT("C%d"), I), FLinearColor(M.Courte[3 * I], M.Courte[3 * I + 1], M.Courte[3 * I + 2]));
+	Mer->SetVectorParameterValue(TEXT("Vent"), FLinearColor(Cap.X, Cap.Y, V)); Mer->SetVectorParameterValue(TEXT("Glisse"), FLinearColor(M.Glisse[0], M.Glisse[1], M.Raide)); Mer->SetVectorParameterValue(TEXT("Risee"), FLinearColor(M.Risee[0], M.Risee[1], M.Mouton)); Mer->SetScalarParameterValue(TEXT("Temps"), Temps);
 }
 
 void ANuagesTerrain::Pose(Cle K, const FTerrainMorceau& M)
