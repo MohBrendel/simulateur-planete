@@ -103,6 +103,13 @@ Limites : la météo du menu a des mailles de 290 km, elle montre les vents et l
 
 L'échelle est réelle : un centimètre d'Unreal vaut un centimètre. ZQSD ou flèches et souris pour voler, E et A pour monter et descendre, Maj pour aller quatre fois plus vite. La vitesse suit la hauteur. F descend se poser tout seul.
 
+**Les lieux marquants** sortent de la roche et du climat, pas d'une liste.
+- **Granite.** Il est coupé en compartiments, massifs ou broyés (Twidale 1982). L'eau emporte les seconds, les premiers restent en dômes lisses qui s'écaillent en dalles courbes. Entre les dômes, la roche fracturée laisse ses noyaux en chaos de boules, sauf là où les anciens glaciers ont balayé.
+- **Grès, calcaire.** Là où les couches sont restées à plat, les rivières y taillent des canyons : un banc dur fait falaise, un banc tendre fait talus. Les bancs du calcaire sont plus épais. Dans les chaînes, les couches sont plissées et les crêtes reprennent.
+- **Volcans.** Un sommet de lave de la carte devient un cône avec son cratère. Autour, des cônes de scories : hauteur 0,18 et cratère 0,4 fois la largeur (Porter 1972, Wood 1980).
+
+Limites : la taille des compartiments, l'épaisseur des bancs et la place des cônes sont réglées à l'œil ; aucune coulée de lave récente ; un cratère ne garde pas d'eau.
+
 **L'eau douce** (`Arrose`, dans `Erosion.h`). La pluie moins l'évaporation (Turc 1954) s'écoule d'un point à l'autre : elle remplit les cuvettes, qui font des lacs, et donne à chaque cours d'eau son débit. Largeur et profondeur suivent le débit (Leopold et Maddock 1953), la vitesse suit la pente (Manning) et l'écume la vitesse. Un grand fleuve garde le débit de la carte.
 
 **À pied.** Un écran de chargement attend que le sol et les nuages du lieu soient là (Espace : entrer sans attendre les nuages). Puis ZQSD pour marcher (1,4 m/s), Maj pour courir (5 m/s), Espace pour sauter, E pour s'envoler. La pente ralentit comme de vrais marcheurs (Tobler 1993) : moitié moins vite à 20 %, presque arrêté à 45 degrés. On enjambe ce qui fait moins de 50 cm, on contourne le reste, on nage dans l'eau profonde. Les vitesses et l'œil à 1,75 m sont en haut de `Terrain.cpp`.

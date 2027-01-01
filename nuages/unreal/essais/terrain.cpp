@@ -43,8 +43,9 @@ UTexture2DArray* NuagesDeroule(const TCHAR*, bool bCarreau) { assert(bCarreau); 
 
 static void Planete_()      // 1000 m d'altitude partout au nord de l'equateur, 100 m de fond au sud
 {
-	FILE* f = fopen(DOSSIER "/sol.bin", "wb"); const int32 t[4] = { 8192, 4096, 2048, 1024 }; fwrite("SOL2", 1, 4, f); fwrite(t, 4, 4, f); const size_t N = 8192u * 4096u, n = N / 16; std::vector<int16_t> h(N, 2000); std::fill(h.begin() + N / 2, h.end(), int16_t(-200)); fwrite(h.data(), 2, N, f);
-	std::vector<uint8_t> z(N, 0); for (int k = 0; k < 5; ++k) fwrite(z.data(), 1, N, f); std::vector<uint8_t> c(n, 15); fwrite(c.data(), 1, n, f); c.assign(n, 100); fwrite(c.data(), 1, n, f); c.assign(n, 5); fwrite(c.data(), 1, n, f); z.assign(N / 4 * 3, 128); fwrite(z.data(), 1, z.size(), f); std::vector<float> v(360 * 720 * 4, .5f); fwrite(v.data(), 4, v.size(), f); fclose(f);
+	FILE* f = fopen(DOSSIER "/sol.bin", "wb"); const int32 t[4] = { 8192, 4096, 2048, 1024 }; fwrite("SOL2", 1, 4, f); fwrite(t, 4, 4, f); const size_t N = 8192u * 4096u, n = N / 16; std::vector<int16_t> h(N, 2000); std::fill(h.begin() + N / 2, h.end(), int16_t(-200)); h[1500u * 8192u + 6000u] = 3600; fwrite(h.data(), 2, N, f);
+	std::vector<uint8_t> z(N, 0); for (int k = 0; k < 5; ++k) { const size_t v = 1500u * 8192u + 6000u; for (size_t a : { v - 8193, v - 8192, v - 8191, v - 1, v, v + 1, v + 8191, v + 8192, v + 8193 }) z[a] = k == 1 ? 5 : 0; fwrite(z.data(), 1, N, f); }      // un volcan de lave, 800 m au-dessus du reste
+	std::vector<uint8_t> c(n, 15); fwrite(c.data(), 1, n, f); c.assign(n, 100); fwrite(c.data(), 1, n, f); c.assign(n, 5); fwrite(c.data(), 1, n, f); z.assign(N / 4 * 3, 128); fwrite(z.data(), 1, z.size(), f); std::vector<float> v(360 * 720 * 4, .5f); fwrite(v.data(), 4, v.size(), f); fclose(f);
 }
 
 int main()
@@ -75,6 +76,12 @@ int main()
 		Terrain T; T.C = Sol.C; auto c = std::make_shared<Carreau>(); constexpr int N = Carreau::N + 400; std::vector<float> h(N * N), rien(N * N, 0.f); for (int k = 0; k < N * N; ++k) h[k] = 9000.f - .9f * float(Carreau::PAS) * std::abs(k % N - N / 2); c->Pose(h, rien, rien, N); c->lac.assign(Carreau::M * Carreau::M, -1e9f); c->Range(); T.Fins.Pose(4, 256, 256, c);      // un toit : son arete est au milieu du carreau
 		int pris = 0, n = 0; for (int i = 0; i < 20000; ++i) { const int e = 21, t = 1 << (e - 9); Pierre r; if (Tombe(T, Cle{ 4, e, 256 * t + t / 2 + i % 11 - 5, 256 * t + t / 4 + i / 11 }, r)) { ++n; pris += r.pris; } }
 		printf("eau douce : %zu bouts de riviere, %zu points de lac ; %d blocs d'arete sur %d pierres\n", biefs, lacs, pris, n); assert(biefs > 50 && pris > 50);
+	}
+	{	// Un volcan : son bord domine le fond du cratere et le pied. Un dome de granite sort de l'erosion, un plateau a des bancs
+		assert(Sol.C.Volcans.size() == 1); const D3 n = Sol.C.Volcans[0].n; Terrain T; T.C = Sol.C; for (const Ici& q : Manquent(T, n, 1.)) T.Fins.Pose(q.f, q.i, q.j, Taille_(T.C, q.f, q.i, q.j));
+		auto Autour = [&](double d) { float m = -1e9f; const D3 e = Unite(D3{ -n.y, n.x, 0. }), o = Croix(n, e); for (int k = 0; k < 24; ++k) m = std::max(m, T.Lis(Unite(n + (e * std::cos(k * Pi / 12.) + o * std::sin(k * Pi / 12.)) * (d / R)), 33.f).h); return m; }; float bord = -1e9f; for (double d = 100.; d < 500.; d += 50.) bord = std::max(bord, Autour(d));
+		const float fond_ = T.Lis(n, 33.f).h, pied = Autour(3500.); printf("volcan : bord a %.0f m, fond du cratere %.0f m plus bas, pied %.0f m plus bas\n", bord, bord - fond_, bord - pied); assert(bord > fond_ + 40.f && bord > pied + 200.f);
+		int massif = 0, tous = 0; Lieu g; g.roche = GRANITE; for (int k = 0; k < 4000; ++k) { const float m = Massif(k * 731., k * 377., 7, g); tous += m > .5f; massif += m > 0.f && m < 1.f; } assert(tous > 400 && tous < 3000 && massif > 100); g.roche = 23; g.rude = 200.f; assert(Plateau(g) == 1.f); g.rude = 900.f; assert(Plateau(g) == 0.f);
 	}
 	for (int i = 0; i < 90; ++i) J.Marche(1 / 60., FVector(0., 0., 0.), 0., 0., false); Cam.ou = J.GetActorLocation();
 	int vus = 0, fond = 0; double sol = 0., mieux = 1e30; for (auto& p : S.Poses) if (p.second.bVisible) { ++vus; fond = std::max(fond, p.first.n); const auto* C = p.second.Maille; if (p.first.n > 15) for (int32 k = 0; k < 65 * 65; ++k) { const FVector q = C->t.Applique(C->P[k]); const double d = std::hypot(q.X - Cam.ou.X, q.Y - Cam.ou.Y); if (d < mieux) { mieux = d; sol = q.Z; } } }
