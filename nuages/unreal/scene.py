@@ -139,9 +139,9 @@ def lumieres(pose, **soleil):
         regle(a.get_component_by_class(unreal.DirectionalLightComponent), mobility=unreal.ComponentMobility.MOVABLE, intensity=eclat, light_color=unreal.Color(teinte[2], teinte[1], teinte[0], 255), atmosphere_sun_light=True, atmosphere_sun_light_index=rang, light_function_fade_distance=4e8, disabled_brightness=1., **{"cast_shadows": False, **({"atmosphere_sun_disk_color_scale": unreal.LinearColor(0, 0, 0, 1)} if rang else soleil)})      # le disque de la lune est dans Ciel.ush
 
 
-def regle_vue(pose):
+def regle_vue(pose, **plus):
     p = pose(unreal.PostProcessVolume); regle(p, unbound=True); image_ = p.get_editor_property("settings")
-    for k, v in dict(auto_exposure_min_brightness=0., auto_exposure_low_percent=60., auto_exposure_high_percent=97., auto_exposure_bias=1.6, local_exposure_highlight_contrast_scale=.8, local_exposure_shadow_contrast_scale=.85, bloom_intensity=.5, vignette_intensity=.25, dynamic_global_illumination_method=lambda: unreal.DynamicGlobalIlluminationMethod.NONE, reflection_method=lambda: unreal.ReflectionMethod.NONE).items(): regle(image_, **{"override_" + k: True, k: v})      # mesuree sur les hautes lumieres ; Nuages.cpp fixe le minimum selon le soleil. La nuit reste la nuit : l'oeil ne l'eclaircit pas jusqu'au gris. Lumen coute cher et n'eclaire ici qu'un sol nu
+    for k, v in (dict(auto_exposure_min_brightness=0., auto_exposure_low_percent=60., auto_exposure_high_percent=97., auto_exposure_bias=1.6, local_exposure_highlight_contrast_scale=.8, local_exposure_shadow_contrast_scale=.85, bloom_intensity=.5, vignette_intensity=.25, dynamic_global_illumination_method=lambda: unreal.DynamicGlobalIlluminationMethod.NONE, reflection_method=lambda: unreal.ReflectionMethod.NONE) | plus).items(): regle(image_, **{"override_" + k: True, k: v})      # mesuree sur les hautes lumieres ; Nuages.cpp fixe le minimum selon le soleil. La nuit reste la nuit : l'oeil ne l'eclaircit pas jusqu'au gris. Lumen coute cher et n'eclaire ici qu'un sol nu
     regle(p, settings=image_)
 
 
