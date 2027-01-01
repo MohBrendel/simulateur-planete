@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Tous les essais, sans Unreal : python3 unreal/essaie.py [rapide]. Le plugin est aussi compile et execute avec un faux moteur (essais/Faux.h). Besoin de g++, zlib, glslang-tools et spirv-cross ; « rapide » saute les simulations."""
-import os, re, subprocess, sys, tempfile, time
+import os, re, shutil, subprocess, sys, tempfile, time
 ICI = os.path.dirname(os.path.abspath(__file__)); RACINE = os.path.dirname(ICI); ESSAIS = ICI + "/essais"
 
 
@@ -16,8 +16,8 @@ def moteur():
     for f in [f"{m}/{f}" for m in ("Nuages", "NuagesVisite") for f in os.listdir(f"{ICI}/Nuages/Source/{m}")]:       # un fichier par « include » d'Unreal, qui renvoie au faux moteur
         for i in re.findall(r'#include "([\w/.]+)"', open(f"{ICI}/Nuages/Source/{f}", encoding="utf-8").read()):
             if not os.path.isfile(os.path.join(ICI, "Nuages/Source", os.path.dirname(f), i)): os.makedirs(os.path.dirname(f"{d}/{i}"), exist_ok=True); open(f"{d}/{i}", "w").write('#include "Faux.h"\n')
-    options = ["-std=c++20", "-O1", "-Wall", "-Wextra", "-Wshadow", "-Wno-unused-parameter", f"-I{d}", f"-I{ESSAIS}", f'-DRACINE="{ICI}"', f'-DDOSSIER="{d}"', "-lz"]
-    for nom, editeur in (("essai", 1), ("essai", 0), ("bac", 1), ("foudre", 1), ("suite", 1), ("globe", 1), ("generation", 1), ("terrain", 1), ("visite", 1)): bon &= lance(f"compile {nom}{'' if editeur else ' (jeu)'}", "g++", f"{ESSAIS}/{nom}.cpp", "-o", f"{d}/{nom}{editeur}", f"-DWITH_EDITOR={editeur}", *options)
+    options = ["-std=c++20", "-O1", "-Wall", "-Wextra", "-Wshadow", "-Wno-unused-parameter", "-Wno-mismatched-tags", f"-I{d}", f"-I{ESSAIS}", f'-DRACINE="{ICI}"', f'-DDOSSIER="{d}"', "-lz"]
+    for nom, editeur in (("essai", 1), ("essai", 0), ("bac", 1), ("foudre", 1), ("suite", 1), ("globe", 1), ("generation", 1), ("terrain", 1), ("visite", 1)): bon &= lance(f"compile {nom}{'' if editeur else ' (jeu)'}", shutil.which("clang++") or "g++", f"{ESSAIS}/{nom}.cpp", "-o", f"{d}/{nom}{editeur}", f"-DWITH_EDITOR={editeur}", *options)
     if not bon: return False
     return all([lance("memes calculs que carte.py", sys.executable, ESSAIS + "/compare.py", ESSAI=d + "/essai1")] + [lance(n, f"{d}/{n}1", d + "/bac.bin") for n in ("terrain", "visite", "generation", "globe", "suite", "bac", "foudre")])      # la comparaison d'abord : les autres modifient le bac a sable enregistre
 

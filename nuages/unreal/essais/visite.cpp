@@ -1,6 +1,7 @@
 // La visite : de l'orbite au sol, les nuages naissent de l'air du lieu, restent au-dessus du meme sol quand on avance, et s'effacent quand on remonte. Sur une meteo inventee : colonnes.bin n'est pas dans le depot.
 #define private public
 #define protected public
+#define SOL_A_PART
 #include "plugin.h"
 #include <unistd.h>
 FString Ailleurs();
@@ -18,14 +19,18 @@ static void Meteo()      // partout le meme air des tropiques, humide en bas ; v
 {
 	FColonne C{}; C.Ps = 101325.f; C.Haut = 0.f; C.Ts = 302.f; C.Terre = 0.f; C.Couvert[0] = .3f; C.Couvert[2] = .2f;
 	for (int k = 0; k < NuagesColonne::K; ++k) { const double s = .5 * (NuagesColonne::SIGMA[k] + NuagesColonne::SIGMA[k + 1]), T = std::max(300. * std::pow(s, .19), 200.), p = s * C.Ps; C.Th[k] = float(T * std::pow(1e5 / p, .2856)); C.Q[k] = float((k < 2 ? .8 : .55) * NuagesColonne::Sature(T, p)); C.Est[k] = -8.f; C.Nord[k] = 0.f; }
-	FILE* f = fopen(DOSSIER "/colonnes.bin", "wb"); const int I = 8, H = 9; const float E[16] = { I, 3.f, H, NuagesColonne::NOMBRES, 180.f, 1.f, 0.f, 0.f }; float P[NuagesColonne::NOMBRES]; std::fill(P, P + NuagesColonne::NOMBRES, 1e-6f);
+	FILE* f = fopen(DOSSIER "/colonnes.bin", "wb"); const int I = 8, H = 9; const float E[16] = { I, 3.f, H, NuagesColonne::NOMBRES, 180.f, 1.f, 0.f, 0.f, 1.f, 0.f, 0.f, 0.f, 1.f, 0.f }; float P[NuagesColonne::NOMBRES]; std::fill(P, P + NuagesColonne::NOMBRES, 1e-6f);
 	fwrite(E, 4, 16, f); fwrite(&C, sizeof(C), 1, f); fwrite(P, sizeof(P), 1, f); const std::vector<uint16_t> Z(I * H * 2 * H * NuagesColonne::NOMBRES, 0); fwrite(Z.data(), 2, Z.size(), f); fclose(f);
 }
 
 int main()
 {
 	Meteo(); for (const std::string n : { "visite.bin", "bruit.raw" }) { remove((DOSSIER "/" + n).c_str()); const int r = symlink((RACINE "/Nuages/Donnees/" + n).c_str(), (DOSSIER "/" + n).c_str()); assert(!r); (void)r; }
-	ANuagesVisite a; UTextureRenderTargetVolume x, y, z; UMaterialInterface m; UTextureRenderTarget2D n1, n2, n3; a.Image = &x; a.Glisse = &y; a.Bruit = &z; a.Matiere = a.MatiereOmbre = a.MatiereNuit = a.MatiereFilm = &m; a.Nue = &n1; a.NueLoin = &n2; a.Reflet = &n3; a.BeginPlay(); assert(a.Simu && a.Vol->Air.Images == 8);
+	// Les films : deux images de 16 x 8 et leurs versions reduites ; un fichier coupe ou faux est refuse
+	auto Film = [](const char* n, const char* Tete, size_t Poids) { FILE* f = fopen((std::string(DOSSIER "/") + n + ".film").c_str(), "wb"); char t[64] = {}; strcpy(t, Tete); fwrite(t, 1, 64, f); for (size_t i = 0; i < Poids; ++i) fputc(int(i % 251), f); fclose(f); };
+	Film("Nue", "16|8|2|2|bc7", 2 * (128 + 32)); Film("ZNue", "16|8|2|2|bc7", 2 * (128 + 32)); Film("Vent", "16|8|2|1|bgra", 2 * 512); Film("ZVent", "16|8|2|1|bgra", 2 * 512 - 1);
+	{ UTexture2DArray* T = Deroule("Nue"); assert(T && T->P->Mips.Num() == 2 && T->P->N == 2 && T->P->PixelFormat == PF_BC7 && T->P->Mips[1]->L == 8 && T->P->Mips[1]->BulkData.o.size() == 64 && T->P->Mips[1]->BulkData.o[1] == 257 % 251); assert(Deroule("Vent")->P->PixelFormat == PF_B8G8R8A8 && !Deroule("ZVent") && !Deroule("Rien")); Film("ZVent", "16|8|2|9|bgra", 9999); assert(!Deroule("ZVent")); Film("ZVent", "16|8|2|1|bgra", 2 * 512); }
+	ANuagesVisite a; UTextureRenderTargetVolume x, y, z; UMaterialInterface m; UTextureRenderTarget2D n1, n2, n3; a.Image = &x; a.Glisse = &y; a.Bruit = &z; a.Matiere = a.MatiereOmbre = a.MatiereNuit = a.MatiereFilm = &m; a.Nue = &n1; a.NueLoin = &n2; a.Reflet = &n3; a.BeginPlay(); assert(a.Simu && a.Vol->Air.Images == 8 && a.VueFilm->images.size() == 4 && a.Vol->Air.Zone[4] == 1.);
 	D3 N = Unite(D3{ .8, .55, .2 }); double Alt = 9e6; auto Vole = [&](int n) { for (int i = 0; i < n; ++i) { const FAxes A(NuagesAncre()); const D3 P = N * (R + Alt); Cam.ou = FVector(Dot(P, A.Est), Dot(P, A.Sud), Dot(P, A.Haut) - R) * 100.; a.Tick(.04f); gMonde->t += .04; } };
 	auto& V = *a.Vol; NuagesAncre() = N;
 

@@ -114,7 +114,15 @@ struct FNuageReglage { const TCHAR *Cle, *Nom, *Avant, *Apres; float Bas, Haut, 
 /** Une carte de ce menu : son fichier, son nom. */
 struct FNuageCarteMonde { const TCHAR *Cle, *Nom; };
 
-/** Le menu « Generer ma planete » : il lance genere.py, et montre ses cartes a mesure, a plat ou sur le globe. */
+/** Passe a une autre partie du programme : « Generation » (l'accueil), « Visite » ou « Ciel ». */
+NUAGES_API void NuagesOuvre(const UObject* Ici, const TCHAR* Carte);
+/** Ouvre ou ferme le petit menu de la visite : reprendre, accueil, quitter. Rend vrai s'il est ouvert ; sans bascule, le dit seulement. */
+NUAGES_API bool NuagesPause(APlayerController* C, bool bBascule);
+
+/** Ou en est la visite : pas de planete, a preparer, en preparation, prete. */
+enum class ENuageVisite : uint8 { Rien, APreparer, EnCours, Prete };
+
+/** L'accueil du programme, et le menu « Generer ma planete » : il lance genere.py, et montre ses cartes a mesure, a plat ou sur le globe. */
 UCLASS()
 class NUAGES_API ANuagesGeneration : public APawn
 {
@@ -132,6 +140,10 @@ public:
 	void Genere();
 	void Annule();
 	void Garde();      // la planete calculee devient celle de la visite
+	void Prepare();    // ce qu'il faut pour la visiter : glaces, relief a 5 km, meteo fine
+	void Part(const TCHAR* Ou) { Vers = Ou; Images = 0; }      // vers une autre partie, une fois « Chargement » affiche
+	void Quitte();
+	static void Coupe(EEndPlayReason::Type Raison);             // on quitte le programme : le calcul s'arrete. On change seulement de partie : il continue
 	void Hasard() { Tirage = FMath::RandRange(1, 999); }
 	void Terre() { for (int32 I = 0; I < Valeurs.Num(); ++I) Valeurs[I] = Reglages()[I].Depart; }
 	void Montre(int32 I) { Carte = I; DateVue = -1; }
@@ -139,15 +151,22 @@ public:
 	bool Travaille() const { return Travail.IsValid(); }
 	FString Demande() const;
 
-	TArray<float> Valeurs;
+	// Gardes d'une partie a l'autre : on peut aller voir les nuages pendant qu'une planete se calcule
+	static TArray<float> Valeurs;
+	static FString Etat;                                         // ce qui se calcule
+	static float Progres;
+	static int32 Tirage;
+	static bool bNeuve;                                          // une planete finie, pas encore gardee
+
+	ENuageVisite Visite = ENuageVisite::Rien;
+	const TCHAR* Vers = nullptr;
+	bool bAccueil = true;
 	TArray<uint8> Existe;                                         // 1 : cette carte est calculee
 	NuagesAtlas::FVue Regard;
 	TSharedPtr<FSlateBrush> Brosse;
 	TSharedPtr<SWidget> Image;                                   // pour savoir ou est la carte a l'ecran
-	FString Etat, Lieu;                                          // ce qui se calcule ; ce qu'il y a sous la souris
-	float Progres = 0.f;
-	int32 Tirage = 8, Carte = 0;
-	bool bNeuve = false;                                         // une planete finie, pas encore gardee
+	FString Lieu;                                                // ce qu'il y a sous la souris
+	int32 Carte = 0;
 
 private:
 	void Lance(const FString& Quoi);
@@ -157,12 +176,15 @@ private:
 	UPROPERTY() TObjectPtr<UTexture2D> Toile;
 	TSharedPtr<SWidget> Panneau;
 	NuagesAtlas::FCarte Monde;
-	FProcHandle Travail;
+	enum class ETache : uint8 { Aucune, Calcule, Garde, Visite };
+	static FProcHandle Travail;
+	static ETache Tache;
 	FString Dossier, Python, Programme;
 	FVector2D Souris = FVector2D(0., 0.);
 	int64 DateVue = -1;                                          // date du fichier montre
-	float Attente = 1.f;
-	bool bRefaire = true, bPris = false, bGarde = false;
+	float Attente = 1.f, Tourne = 0.f;
+	int32 Images = 0;
+	bool bRefaire = true, bPris = false;
 };
 
 UCLASS()

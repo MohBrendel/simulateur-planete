@@ -1,27 +1,29 @@
 #!/usr/bin/env python3
-"""Visiter la planete, de l'espace jusqu'au sol, a l'echelle reelle. Cree puis ouvre la carte /Game/Nuages/Visite.
+"""La visite de la planete, de l'espace jusqu'au sol, a l'echelle reelle : ce qu'elle lit, et sa carte Unreal (installe.py la cree).
 
-  python3 nuages/unreal/visite.py [chemin/Nuage.uproject]      a la racine, apres ./planete 8, ./terre, ./poles et installe.py
-  python3 nuages/unreal/visite.py --neuf                       recalcule le relief a 5 km (quelques minutes)
+  python3 nuages/unreal/visite.py            prepare la planete de out/ : glaces, relief, meteo. Le bouton « Preparer la visite » fait la meme chose
+  python3 nuages/unreal/visite.py --neuf     refait le relief a 5 km
 La meteo, elle, vient de globe.py : python3 nuages/unreal/globe.py --neuf la refait"""
 import os, shutil, sys
-ICI = os.path.dirname(os.path.abspath(__file__)); RACINE = os.path.dirname(os.path.dirname(ICI)); SOL = ICI + "/Nuages/Donnees/sol.bin"
+ICI = os.path.dirname(os.path.abspath(__file__)); RACINE = os.path.dirname(os.path.dirname(ICI)); FILMS = ("Nue", "Vent", "ZNue", "ZVent")
 
 
-FILM = """float3 v = WP - Oeil; float l = length(v); v /= l; float3 d = v.x*Est + v.y*Sud + v.z*Dessus; float pixel = max(length(ddx(d)), length(ddy(d))), heure = Heure; ZONE
+FILM = """float3 v = WP - Oeil; float l = length(v); v /= l; float3 d = v.x*Est + v.y*Sud + v.z*Dessus; float pixel = max(length(ddx(d)), length(ddy(d))), heure = Heure; ZONE z.Centre = ZCentre; z.Est = ZEst; z.Nord = cross(ZCentre, ZEst);
 return GlobeCouches(Nue, NueSampler, Vent, VentSampler, ZNue, ZNueSampler, ZVent, ZVentSampler, Br, BrSampler, f, z, normalize(Ou), Alt, d, GlobeTourne(normalize(Soleil), 0.), pixel, Fond/Prof*l/1e5, Local);"""      # Fond : ce qu'il y a derriere ; les longueurs de Globe.ush sont en km
 
 
 def cree_film(outils, bruit):
-    """Dans l'editeur : les nuages de la meteo, vus de haut et jusqu'a l'horizon."""
-    import json, globe, unreal
-    dessin, nombre = outils["dessin"], outils["nombre"]; zone = json.load(open(globe.RENDU + "/globe.json"))["zone"]; textures = globe.importe_images(unreal, outils, ("Nue", "Vent", "ZNue", "ZVent"))
+    """Dans l'editeur : les nuages de la meteo, vus de haut et jusqu'a l'horizon. Les images viennent de la planete visitee : Visite.cpp les lit au depart, a la place de deux images vides."""
+    import globe, struct, tempfile, unreal, zlib
+    dessin, nombre = outils["dessin"], outils["nombre"]; morceau = lambda n, d: struct.pack(">I", len(d)) + n + d + struct.pack(">I", zlib.crc32(n + d)); png = b"\x89PNG\r\n\x1a\n" + morceau(b"IHDR", struct.pack(">2I5B", 4, 4, 8, 6, 0, 0, 0)) + morceau(b"IDAT", zlib.compress((b"\0" + b"\0\0\0\xff" * 4) * 4)) + morceau(b"IEND", b"")      # noir, 4 x 4 : le Python de l'editeur n'a pas PIL
+    with tempfile.TemporaryDirectory() as d: [open(f"{d}/T_Vide_{i}.png", "wb").write(png) for i in (0, 1)]; vide = globe.importe_film(unreal, outils, "T_Vide", ["T_Vide_0", "T_Vide_1"], d)
+    def image(noeud, nom, y): e = noeud(unreal.MaterialExpressionTextureObjectParameter, y); [e.set_editor_property(k, v) for k, v in dict(parameter_name=nom, texture=vide, sampler_type=unreal.MaterialSamplerType.SAMPLERTYPE_LINEAR_COLOR).items()]; return e
     m = outils["actif"]("M_Film", unreal.Material, unreal.MaterialFactoryNew()); dessin.delete_all_material_expressions(m); noeud = lambda classe, y, x=-800: dessin.create_material_expression(m, classe, x, y)
     for k, v in dict(blend_mode=unreal.BlendMode.BLEND_ALPHA_COMPOSITE, shading_model=unreal.MaterialShadingModel.MSM_UNLIT, two_sided=True, disable_depth_test=True).items(): m.set_editor_property(k, v)
     outils["regle"](m, use_translucency_vertex_fog=False)          # l'air devant ces nuages est compte dans Globe.ush
     e = {"WP": noeud(unreal.MaterialExpressionWorldPosition, 0), "Oeil": noeud(unreal.MaterialExpressionCameraPositionWS, 80), "Fond": noeud(unreal.MaterialExpressionSceneDepth, 160), "Prof": noeud(unreal.MaterialExpressionPixelDepth, 240), "Alt": nombre(noeud, "Alt", 320, 9000.), "Heure": nombre(noeud, "Heure", 380, 0.), "Local": nombre(noeud, "Local", 440, 0.), "Br": outils["image"](noeud, bruit, 500)}
-    e |= {k: outils["couleur"](noeud, k, 600 + 200 * i, v) for i, (k, v) in enumerate(dict(Ou=(1, 0, 0), Est=(0, 1, 0), Sud=(0, 0, -1), Dessus=(1, 0, 0), Soleil=(1, 0, 0)).items())} | {k: outils["image"](noeud, t, 1700 + 100 * i) for i, (k, t) in enumerate(textures.items())}
-    c = outils["calcule"](noeud, FILM.replace("ZONE", globe.film_et_zone(zone)), unreal.CustomMaterialOutputType.CMOT_FLOAT4, 300, e, ["/Plugin/Nuages/Globe.ush"]); outils["branche"](noeud, c, unreal.MaterialProperty.MP_EMISSIVE_COLOR, unreal.MaterialProperty.MP_OPACITY); dessin.recompile_material(m); outils["actifs"].save_loaded_asset(m); return m
+    e |= {k: outils["couleur"](noeud, k, 600 + 200 * i, v) for i, (k, v) in enumerate(dict(Ou=(1, 0, 0), ZCentre=(1, 0, 0), ZEst=(0, 1, 0), Est=(0, 1, 0), Sud=(0, 0, -1), Dessus=(1, 0, 0), Soleil=(1, 0, 0)).items())} | {k: image(noeud, k, 2100 + 100 * i) for i, k in enumerate(FILMS)}
+    c = outils["calcule"](noeud, FILM.replace("ZONE", globe.film_hlsl()), unreal.CustomMaterialOutputType.CMOT_FLOAT4, 300, e, ["/Plugin/Nuages/Globe.ush"]); outils["branche"](noeud, c, unreal.MaterialProperty.MP_EMISSIVE_COLOR, unreal.MaterialProperty.MP_OPACITY); dessin.recompile_material(m); outils["actifs"].save_loaded_asset(m); return m
 
 
 def cree_carte():
@@ -52,29 +54,19 @@ def cree_carte():
     unreal.log("VISITE prete")
 
 
-def main():
+def prepare(donnees=ICI + "/Nuages/Donnees", dit=lambda part, texte: print(texte, flush=True), neuf=False):
+    """Tout ce que la visite lit, pour la planete de out/. Ce qui est deja calcule est garde. Rien ne demande Unreal."""
     import subprocess
-    sys.path.insert(0, ICI); import installe
-    projet, ue = installe.projet_et_moteur([a for a in sys.argv[1:] if not a.startswith("--")]); editeur = f"{ue}/Engine/Binaries/Linux/UnrealEditor"
-    if ICI not in open(projet, encoding="utf-8-sig").read(): sys.exit("Lance d'abord : python3 nuages/unreal/installe.py")
-    terre, relief = RACINE + "/out/terre.bin", RACINE + "/out/sol.bin"
-    if not all(os.path.exists(f"{RACINE}/{f}") for f in ("out/terre.bin", "out/couches.bin", "out/vent.bin")): sys.exit("Lance d'abord, a la racine : bash compile.sh && ./planete 8 && ./terre, ou genere ta planete avec genere.py")
-    if any(not os.path.exists(f"{RACINE}/out/pole_{p}.bin") or os.path.getmtime(f"{RACINE}/out/pole_{p}.bin") < os.path.getmtime(terre) for p in ("nord", "sud")):      # une planete gardee depuis le menu n'a pas encore ses glaces
-        print("\n== Glaces des poles (trois minutes)", flush=True)
-        if subprocess.run("bash compile.sh poles meso && ./poles", shell=True, cwd=RACINE).returncode: sys.exit("Les poles n'ont pas ete calcules. Envoie-moi les lignes ci-dessus.")
-    if "--neuf" in sys.argv or not os.path.exists(relief) or os.path.getmtime(relief) < os.path.getmtime(terre):
-        print("\n== Relief de toute la planete a 5 km (une a cinq minutes)", flush=True)
-        if subprocess.run([sys.executable, "sol.py", "out/sol.tmp"], cwd=RACINE).returncode: sys.exit("Le relief n'a pas ete calcule. Envoie-moi les lignes ci-dessus.")
-        os.replace(RACINE + "/out/sol.tmp", relief)      # jamais un fichier a moitie ecrit
-    print("\n== Meteo de la planete (une quarantaine de minutes la premiere fois, puis gardee dans nuages/rendu)", flush=True); ici = os.getcwd(); import globe; globe.images(); os.chdir(ici)
-    if not os.path.exists(SOL) or os.path.getmtime(SOL) < os.path.getmtime(relief): os.makedirs(os.path.dirname(SOL), exist_ok=True); shutil.copyfile(relief, SOL)
-    carte = os.path.join(os.path.dirname(projet), "Content/Nuages/Visite.umap"); avant = os.path.getmtime(carte) if os.path.exists(carte) else 0
-    os.environ["NUAGES_VISITE"] = "1"; installe.lance("Creation de la carte Visite (Unreal s'ouvre puis se referme)", editeur, projet, f"-ExecutePythonScript={ICI}/visite.py", "-stdout", "-FullStdOutLogOutput", "-nosplash")
-    if not os.path.exists(carte) or os.path.getmtime(carte) == avant: sys.exit("La carte n'a pas ete creee. Envoie-moi les lignes contenant « Python » ci-dessus.")
-    print("\n== Ouverture d'Unreal : appuie sur Play (Alt+P). ZQSD et souris pour voler, E et A pour monter et descendre, Maj pour aller quatre fois plus vite. Descends jusqu'au sol : tu marches. Echap pour quitter.", flush=True); del os.environ["NUAGES_VISITE"]
-    subprocess.Popen([editeur, projet, "/Game/Nuages/Visite"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    sys.path.insert(0, ICI); import globe; terre, relief, sol = RACINE + "/out/terre.bin", RACINE + "/out/sol.bin", donnees + "/sol.bin"; vieux = lambda f, source: not os.path.exists(f) or os.path.getmtime(f) < os.path.getmtime(source)
+    if not all(os.path.exists(f"{RACINE}/out/{f}.bin") for f in ("terre", "couches", "vent")): raise RuntimeError("aucune planète, génère-la d'abord")
+    def lance(quoi, *commande):
+        if subprocess.run(commande, cwd=RACINE).returncode: raise RuntimeError(quoi + " : le calcul s'est arrêté")
+    os.makedirs(donnees, exist_ok=True); dit(0, "Préparation"); globe.compile_("poles", "meso")
+    if any(vieux(f"{RACINE}/out/pole_{p}.bin", terre) for p in ("nord", "sud")): dit(.01, "Les glaces des pôles : trois minutes"); lance("glaces des pôles", "./poles")
+    if neuf or vieux(relief, terre): dit(.07, "Le relief de toute la planète à 5 km : une à cinq minutes"); lance("relief", sys.executable, "sol.py", "out/sol.tmp"); os.replace(RACINE + "/out/sol.tmp", relief)      # jamais un fichier a moitie ecrit
+    ici = os.getcwd(); globe.DIT = lambda part, texte: dit(.15 + .82 * part, texte); globe.images(donnees=donnees); os.chdir(ici)
+    for i, nom in enumerate(FILMS): dit(.97 + .007 * i, "Les nuages lointains, serrés pour la carte graphique"); globe.emballe(nom, f"{donnees}/{nom}.film")
+    if vieux(sol, relief): shutil.copyfile(relief, sol + ".tmp"); os.replace(sol + ".tmp", sol)
 
 
-if __name__ == "__main__" or "NUAGES_VISITE" in os.environ:
-    if "NUAGES_VISITE" in os.environ: cree_carte()      # nous sommes dans Unreal
-    else: main()
+if __name__ == "__main__": import genere; genere.visite(genere.DOSSIER, "--neuf" in sys.argv)

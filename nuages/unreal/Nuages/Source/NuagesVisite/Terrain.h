@@ -58,6 +58,7 @@ class NUAGESVISITE_API ANuagesVisiteur : public ADefaultPawn
 public:
 	ANuagesVisiteur();
 	virtual void Tick(float Duree) override;
+	virtual void EndPlay(const EEndPlayReason::Type Raison) override;
 	virtual void CalcCamera(float Duree, FMinimalViewInfo& Sortie) override;
 	/** Avant, Cote, Monte : de -1 a 1. Tourne, Leve : degres. */
 	void Vole(double Duree, FVector Ordre, double Tourne, double Leve, double Fois);

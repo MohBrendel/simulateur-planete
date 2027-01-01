@@ -1,4 +1,4 @@
-// Le menu « Generer ma planete ». genere.py fait les calculs et ecrit les cartes ; ici on regle, on lance, on regarde.
+// L'accueil du programme, et le menu « Generer ma planete ». genere.py fait les calculs et ecrit les cartes ; ici on regle, on lance, on regarde.
 #include "Nuages.h"
 
 #include "Async/ParallelFor.h"
@@ -9,6 +9,8 @@
 #include "GameFramework/PlayerController.h"
 #include "HAL/FileManager.h"
 #include "InputCoreTypes.h"
+#include "Kismet/GameplayStatics.h"
+#include "Kismet/KismetSystemLibrary.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "RHI.h"
@@ -16,6 +18,12 @@
 #include "Widgets/SWidget.h"
 
 FString NuagesDonnees();
+void NuagesOublieSol();
+
+TArray<float> ANuagesGeneration::Valeurs; FString ANuagesGeneration::Etat; float ANuagesGeneration::Progres = 0.f; int32 ANuagesGeneration::Tirage = 8; bool ANuagesGeneration::bNeuve = false;
+FProcHandle ANuagesGeneration::Travail; ANuagesGeneration::ETache ANuagesGeneration::Tache = ANuagesGeneration::ETache::Aucune;
+
+void NuagesOuvre(const UObject* Ici, const TCHAR* Carte) { UGameplayStatics::OpenLevel(Ici, FName(*(FString(TEXT("/Game/Nuages/")) + Carte))); }
 
 FString FNuageReglage::Ecrit(float V) const { return Pas < 1.f ? FString::Printf(TEXT("%s%.1f%s"), Avant, V, Apres) : FString::Printf(TEXT("%s%.0f%s"), Avant, V, Apres); }
 
@@ -48,17 +56,18 @@ ANuagesGeneration::ANuagesGeneration() { PrimaryActorTick.bCanEverTick = true; }
 
 void ANuagesGeneration::BeginPlay()
 {
-	Super::BeginPlay();
-	for (const FNuageReglage& R : Reglages()) Valeurs.Add(R.Depart);
+	Super::BeginPlay(); NuagesOublieSol();
+	if (Valeurs.Num() == 0) for (const FNuageReglage& R : Reglages()) Valeurs.Add(R.Depart);
 	for (int32 I = 0; I < Cartes().Num(); ++I) Existe.Add(0);
 	Dossier = FPaths::ConvertRelativePathToFull(FPaths::Combine(NuagesDonnees(), TEXT("Generation"))); Brosse = MakeShared<FSlateBrush>();
-	FString Ligne; if (!FFileHelper::LoadFileToString(Ligne, *FPaths::Combine(Dossier, TEXT("lance.txt"))) || !Ligne.Split(TEXT("|"), &Python, &Programme)) Etat = TEXT("Ferme Unreal, puis lance python3 nuages/unreal/genere.py");
+	FString Ligne; if (!FFileHelper::LoadFileToString(Ligne, *FPaths::Combine(Dossier, TEXT("lance.txt"))) || !Ligne.Split(TEXT("|"), &Python, &Programme)) Etat = TEXT("Calculs introuvables : ferme Unreal, puis relance python3 nuages/unreal/installe.py");
+	else if (FPaths::IsRelative(Python)) for (FString* F : { &Python, &Programme }) *F = FPaths::ConvertRelativePathToFull(FPaths::Combine(NuagesDonnees(), *F));      // dans le jeu compile, les calculs sont ranges avec ses donnees (calculs.py)
 	if (UGameViewportClient* Ecran = GetWorld()->GetGameViewport()) { Panneau = NuagesMenuGeneration(this); Ecran->AddViewportWidgetContent(Panneau.ToSharedRef(), 10); }
 }
 
 void ANuagesGeneration::EndPlay(const EEndPlayReason::Type Raison)
 {
-	Annule();
+	Coupe(Raison);
 	if (UGameViewportClient* Ecran = GetWorld()->GetGameViewport(); Ecran && Panneau) Ecran->RemoveViewportWidgetContent(Panneau.ToSharedRef());
 	Panneau.Reset(); Image.Reset(); Super::EndPlay(Raison);
 }
@@ -76,17 +85,27 @@ void ANuagesGeneration::Lance(const FString& Quoi)
 	if (Travail.IsValid() || Python.IsEmpty()) return;
 	Progres = 0.f; Etat = TEXT("Lancement"); FFileHelper::SaveStringToFile(FString(TEXT("0|Lancement")), *FPaths::Combine(Dossier, TEXT("etat.txt")));
 	Travail = FPlatformProcess::CreateProc(*Python, *FString::Printf(TEXT("\"%s\" %s"), *Programme, *Quoi), true, true, true, nullptr, 0, nullptr, nullptr);
-	if (!Travail.IsValid()) Etat = TEXT("Python introuvable : ferme Unreal, puis relance genere.py");
+	if (!Travail.IsValid()) Etat = TEXT("Calculs introuvables : ferme Unreal, puis relance python3 nuages/unreal/installe.py");
 }
 
-void ANuagesGeneration::Genere() { bGarde = bNeuve = false; Lance(FString::Printf(TEXT("--calcule \"%s\" %s"), *Dossier, *Demande())); }
+void ANuagesGeneration::Genere() { if (Travaille()) return; bNeuve = false; Tache = ETache::Calcule; Lance(FString::Printf(TEXT("--calcule \"%s\" %s"), *Dossier, *Demande())); }
 
-void ANuagesGeneration::Garde() { if (!bNeuve) return; bGarde = true; Lance(FString::Printf(TEXT("--garde \"%s\""), *Dossier)); }
+void ANuagesGeneration::Garde() { if (!bNeuve || Travaille()) return; Tache = ETache::Garde; Lance(FString::Printf(TEXT("--garde \"%s\""), *Dossier)); }
+
+void ANuagesGeneration::Prepare() { if (Travaille()) return; Tache = ETache::Visite; Lance(FString::Printf(TEXT("--visite \"%s\""), *Dossier)); }
+
+void ANuagesGeneration::Quitte() { UKismetSystemLibrary::QuitGame(this, Cast<APlayerController>(GetController()), EQuitPreference::Quit, false); }
 
 void ANuagesGeneration::Annule()
 {
-	if (!Travail.IsValid() || bGarde) return;      // bGarde : quelques fichiers a deplacer, on ne coupe pas au milieu
+	if (!Travail.IsValid() || Tache == ETache::Garde) return;      // quelques fichiers a deplacer : on ne coupe pas au milieu
 	FPlatformProcess::TerminateProc(Travail, true); FPlatformProcess::CloseProc(Travail); Travail.Reset(); Progres = 0.f; Etat = TEXT("Annulé");
+}
+
+void ANuagesGeneration::Coupe(EEndPlayReason::Type Raison)
+{
+	if (Raison == EEndPlayReason::LevelTransition || !Travail.IsValid() || Tache == ETache::Garde) return;
+	FPlatformProcess::TerminateProc(Travail, true); FPlatformProcess::CloseProc(Travail); Travail.Reset(); Progres = 0.f; Etat.Empty();
 }
 
 /** Deux fois par seconde : ou en est le calcul, et la carte montree a-t-elle change ? */
@@ -96,9 +115,11 @@ void ANuagesGeneration::Surveille()
 	FString Ligne, Part, Texte; if (Travail.IsValid() && FFileHelper::LoadFileToString(Ligne, *FPaths::Combine(Dossier, TEXT("etat.txt"))) && Ligne.Split(TEXT("|"), &Part, &Texte)) { Progres = FCString::Atof(*Part); Etat = Texte; }
 	if (Travail.IsValid() && !bCourt)
 	{
-		FPlatformProcess::CloseProc(Travail); Travail.Reset(); bNeuve = Progres >= 1.f && !bGarde;
+		FPlatformProcess::CloseProc(Travail); Travail.Reset(); bNeuve = Progres >= 1.f && (Tache == ETache::Calcule || (bNeuve && Tache == ETache::Visite));
 		if (Progres < 1.f) { Etat = Progres < 0.f ? FString::Printf(TEXT("Échec : %s"), *Etat) : FString(TEXT("Échec : le calcul s'est arrêté")); Progres = 0.f; }
 	}
+	FString Mienne, Faite; const bool bMienne = FFileHelper::LoadFileToString(Mienne, *FPaths::Combine(Dossier, TEXT("planete.txt"))), bFaite = FFileHelper::LoadFileToString(Faite, *FPaths::Combine(Dossier, TEXT("visite.txt")));      // la planete gardee, et celle dont la visite est prete
+	Visite = Travaille() && Tache == ETache::Visite ? ENuageVisite::EnCours : !bMienne ? ENuageVisite::Rien : bFaite && Mienne == Faite ? ENuageVisite::Prete : ENuageVisite::APreparer;
 	for (int32 I = 0; I < Existe.Num(); ++I) Existe[I] = FPaths::FileExists(FPaths::Combine(Dossier, FString(Cartes()[I].Cle) + TEXT(".carte")));
 	int32 Voit = Carte; if (!Existe[Voit]) Voit = Existe[2] ? 2 : Existe[1] ? 1 : Voit;      // pas encore calculee : les plaques en attendant
 	const FString Fichier = FPaths::Combine(Dossier, FString(Cartes()[Voit].Cle) + TEXT(".carte")); const int64 Date = Existe[Voit] ? IFileManager::Get().GetTimeStamp(*Fichier).GetTicks() + Voit : 0;
@@ -120,6 +141,7 @@ void ANuagesGeneration::Tick(float Duree)
 {
 	Super::Tick(Duree); APlayerController* C = Cast<APlayerController>(GetController()); if (!C || !Image) return;
 	if (!bPris) { bPris = true; C->SetShowMouseCursor(true); C->SetInputMode(FInputModeGameAndUI().SetHideCursorDuringCapture(false)); }
+	if (Vers && ++Images > 3) { const TCHAR* Ou = Vers; Vers = nullptr; NuagesOuvre(this, Ou); return; }
 	Attente += Duree; if (Attente > .5f || DateVue < 0) { Attente = 0.f; Surveille(); }
 
 	const FGeometry Cadre = Image->GetCachedGeometry(); const FVector2D Taille = Cadre.GetLocalSize(), Ou = Cadre.AbsoluteToLocal(FSlateApplication::Get().GetCursorPos()); const double Reduit = FMath::Min(1., 1600. / FMath::Max(Taille.X, 1.));
@@ -131,5 +153,7 @@ void ANuagesGeneration::Tick(float Duree)
 	double Lat = 0., Lon = 0., Bord = 0.; Lieu.Empty();
 	if (bDedans && !Monde.Points.empty() && Regard.Lieu(P.X, P.Y, Lat, Lon, Bord))
 		Lieu = FString::Printf(TEXT("%s\n%.1f° %s, %.1f° %s"), UTF8_TO_TCHAR(Monde.Lit(Lat, Lon).c_str()), FMath::Abs(Lat) * 180. / UE_PI, Lat < 0. ? TEXT("S") : TEXT("N"), FMath::Abs(Lon) * 180. / UE_PI, Lon < 0. ? TEXT("O") : TEXT("E"));
+	// A l'accueil, la planete tourne toute seule, un tour en deux minutes, dessinee trente fois par seconde au plus
+	if (bAccueil && Regard.bGlobe && !Monde.Points.empty()) { Tourne += Duree; if (Tourne > .033f) { Regard.Lon = std::remainder(Regard.Lon - Tourne * NuagesAtlas::Pi / 60., 2. * NuagesAtlas::Pi); Tourne = 0.f; bRefaire = true; } }
 	if (bRefaire) Dessine();
 }

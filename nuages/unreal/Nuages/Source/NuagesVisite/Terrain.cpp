@@ -20,6 +20,7 @@ IMPLEMENT_MODULE(FDefaultModuleImpl, NuagesVisite)
 using namespace NuagesSol;
 NUAGES_API const NuagesSol::Terrain& NuagesLeSol();
 NUAGES_API NuagesSol::D3& NuagesAncre();
+NUAGES_API bool NuagesPause(APlayerController* C, bool bBascule);
 
 namespace
 {
@@ -53,7 +54,7 @@ ANuagesTerrain::ANuagesTerrain() { PrimaryActorTick.bCanEverTick = true; Primary
 void ANuagesTerrain::BeginPlay()
 {
 	Super::BeginPlay(); Ancre = NuagesAncre();
-	if (!NuagesLeSol().C.L && GEngine) GEngine->AddOnScreenDebugMessage(70, 60.f, FColor::Red, TEXT("Sol introuvable : relance python3 nuages/unreal/visite.py"));
+	if (!NuagesLeSol().C.L && GEngine) GEngine->AddOnScreenDebugMessage(70, 60.f, FColor::Red, TEXT("Sol introuvable : à l'accueil, prépare la visite"));
 }
 
 void ANuagesTerrain::EndPlay(const EEndPlayReason::Type Raison) { for (FChantier& C : Chantiers) C.Travail.Wait(); Chantiers.clear(); Poses.clear(); Super::EndPlay(Raison); }
@@ -116,11 +117,14 @@ void ANuagesVisiteur::Tick(float Duree)
 {
 	Super::Tick(Duree); APlayerController* C = Cast<APlayerController>(GetController()); if (!C) return;
 	if (!bPris) { bPris = true; C->SetInputMode(FInputModeGameOnly()); C->SetShowMouseCursor(false); }
-	auto Appuie = [C](std::initializer_list<FKey> Touches) { for (const FKey& T : Touches) if (C->IsInputKeyDown(T)) return 1.; return 0.; };
-	float X = 0.f, Y = 0.f; C->GetInputMouseDelta(X, Y);
+	if (C->WasInputKeyJustPressed(EKeys::Tab) || C->WasInputKeyJustPressed(EKeys::M) || C->WasInputKeyJustPressed(EKeys::Escape)) NuagesPause(C, true);
+	const bool bPause = NuagesPause(C, false); auto Appuie = [C, bPause](std::initializer_list<FKey> Touches) { if (bPause) return 0.; for (const FKey& T : Touches) if (C->IsInputKeyDown(T)) return 1.; return 0.; };
+	float X = 0.f, Y = 0.f; C->GetInputMouseDelta(X, Y); if (bPause) X = Y = 0.f;
 	Vole(FMath::Min(Duree, .1f), FVector(Appuie({ EKeys::Z, EKeys::Up }) - Appuie({ EKeys::S, EKeys::Down }), Appuie({ EKeys::D, EKeys::Right }) - Appuie({ EKeys::Q, EKeys::Left }), Appuie({ EKeys::E, EKeys::SpaceBar }) - Appuie({ EKeys::A, EKeys::LeftControl })), X * 2.5, Y * 2.5, Appuie({ EKeys::LeftShift, EKeys::RightShift }) > 0. ? 4. : 1.);
 	++Images; Attente += Duree; if (Attente < .25f || !GEngine) return; const D3 N = Unite(Ou);
 	GEngine->AddOnScreenDebugMessage(71, 1.f, FColor::White, FString::Printf(TEXT("%.0f FPS   lat %.2f   lon %.2f   altitude %.0f m   hauteur %.0f m"), Images / Attente, std::asin(N.z) / DEGRES, std::atan2(N.y, N.x) / DEGRES, Long(Ou) - R, Hauteur)); Images = 0; Attente = 0.f;
 }
+
+void ANuagesVisiteur::EndPlay(const EEndPlayReason::Type Raison) { if (NuagesPause(nullptr, false)) NuagesPause(Cast<APlayerController>(GetController()), true); Super::EndPlay(Raison); }
 
 void ANuagesVisiteur::CalcCamera(float Duree, FMinimalViewInfo& Sortie) { Super::CalcCamera(Duree, Sortie); Sortie.Location = GetActorLocation(); Sortie.Rotation = Vers; }

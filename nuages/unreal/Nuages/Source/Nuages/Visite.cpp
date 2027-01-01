@@ -8,9 +8,12 @@
 #include "Engine/Engine.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/Texture2DArray.h"
 #include "Engine/World.h"
 #include "Kismet/GameplayStatics.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
 #include "Widgets/SWidget.h"
 
 using NuagesSol::D3; using NuagesColonne::FColonne;
@@ -21,6 +24,17 @@ namespace
 {
 	constexpr double PRES = 4e5, VOIT = 6e4, NET = 3e4;      // altitudes (m) ou les nuages commencent a se former, a se montrer, et ou ils sont entiers
 	constexpr double LOIN = 3e5, VIEUX = 3.;            // chemin (m) ou heures au-dela desquels des nuages caches ne valent plus : d'autres naissent
+	/** Un film de globe.py (emballe) : toutes ses images et leurs versions reduites, mises telles quelles dans une texture. Rien si le fichier manque ou ne tient pas debout. */
+	UTexture2DArray* Deroule(const TCHAR* Nom)
+	{
+		TArray64<uint8> O; if (!FFileHelper::LoadFileToArray(O, *FPaths::Combine(NuagesDonnees(), FString(Nom) + TEXT(".film"))) || O.Num() < 64) return nullptr;
+		char Tete[65] = {}, Sorte[8] = {}; FMemory::Memcpy(Tete, O.GetData(), 64); int L = 0, H = 0, N = 0, Tailles = 0; if (std::sscanf(Tete, "%d|%d|%d|%d|%7s", &L, &H, &N, &Tailles, Sorte) != 5 || L < 4 || H < 4 || L > 16384 || H > 16384 || N < 1 || N > 256 || Tailles < 1 || (FMath::Min(L, H) >> (Tailles - 1)) < 4) return nullptr;
+		const bool bSerre = Sorte[0] == 'b' && Sorte[1] == 'c'; auto Poids = [&](int32 K) { return int64(L >> K) * (H >> K) * N * (bSerre ? 1 : 4); }; int64 Ou = 64; for (int32 K = 0; K < Tailles; ++K) Ou += Poids(K); if (O.Num() != Ou) return nullptr;
+		UTexture2DArray* T = NewObject<UTexture2DArray>(GetTransientPackage(), NAME_None, RF_Transient); FTexturePlatformData* P = new FTexturePlatformData(); P->SizeX = L; P->SizeY = H; P->SetNumSlices(N); P->PixelFormat = bSerre ? PF_BC7 : PF_B8G8R8A8; T->SetPlatformData(P); Ou = 64;
+		for (int32 K = 0; K < Tailles; ++K) { FTexture2DMipMap* M = new FTexture2DMipMap(L >> K, H >> K, N); P->Mips.Add(M); M->BulkData.Lock(LOCK_READ_WRITE); FMemory::Memcpy(M->BulkData.Realloc(Poids(K)), O.GetData() + Ou, Poids(K)); M->BulkData.Unlock(); Ou += Poids(K); }
+		T->SRGB = false; T->NeverStream = true; T->AddressX = TA_Wrap; T->AddressY = TA_Clamp; T->UpdateResource(); return T;      // le tour du monde se referme, les poles non
+	}
+
 	using FAir = TSharedPtr<FNuageAir, ESPMode::ThreadSafe>; using FModele = TSharedPtr<FNuageModele, ESPMode::ThreadSafe>; using FCalcul = TSharedPtr<FNuageSimu, ESPMode::ThreadSafe>;
 	double Horizon(double X, double Cote) { return X - Cote * std::round(X / Cote); }      // le domaine se repete : la copie la plus proche
 
@@ -78,9 +92,12 @@ ANuagesVisite::ANuagesVisite()
 void ANuagesVisite::BeginPlay()
 {
 	AActor::BeginPlay(); RegleNettete(Nettete); Vol = MakeShared<FVol>(); auto Manque = [](const TCHAR* Quoi) { if (GEngine) GEngine->AddOnScreenDebugMessage(1, 60.f, FColor::Red, Quoi); };
-	TArray<uint8> Octets; if (!FFileHelper::LoadFileToArray(Octets, *FPaths::Combine(NuagesDonnees(), TEXT("colonnes.bin"))) || !Vol->Air.Charge(Octets.GetData(), Octets.Num())) { Manque(TEXT("Météo introuvable : relance python3 nuages/unreal/visite.py")); return; }
+	TArray<uint8> Octets; if (!FFileHelper::LoadFileToArray(Octets, *FPaths::Combine(NuagesDonnees(), TEXT("colonnes.bin"))) || !Vol->Air.Charge(Octets.GetData(), Octets.Num())) { Manque(TEXT("Météo introuvable : à l'accueil, prépare la visite")); return; }
 	if (MatiereNuit) { VueNuit = UMaterialInstanceDynamic::Create(MatiereNuit, this); Voute->SetStaticMesh(Sphere); Voute->SetMaterial(0, VueNuit); Voute->SetWorldScale3D(FVector(2e8)); }      // 100 000 km de rayon : derriere la planete, meme vue de loin
-	if (MatiereFilm) { VueFilm = UMaterialInstanceDynamic::Create(MatiereFilm, this); Film->SetStaticMesh(Cube); Film->SetMaterial(0, VueFilm); Film->SetWorldScale3D(FVector(1000.)); }
+	if (MatiereFilm) { VueFilm = UMaterialInstanceDynamic::Create(MatiereFilm, this); Film->SetStaticMesh(Cube); Film->SetMaterial(0, VueFilm); Film->SetWorldScale3D(FVector(1000.));
+		for (const TCHAR* Nom : { TEXT("Nue"), TEXT("Vent"), TEXT("ZNue"), TEXT("ZVent") }) { UTexture2DArray* T = Deroule(Nom); if (T) VueFilm->SetTextureParameterValue(Nom, T); else Manque(TEXT("Nuages lointains introuvables : à l'accueil, prépare la visite")); }
+		const double* Z = Vol->Air.Zone; VueFilm->SetVectorParameterValue(TEXT("ZCentre"), FLinearColor(float(Z[0]), float(Z[1]), float(Z[2]))); VueFilm->SetVectorParameterValue(TEXT("ZEst"), FLinearColor(float(Z[3]), float(Z[4]), float(Z[5])));
+	}
 	FCalcul S = MakeShared<FNuageSimu, ESPMode::ThreadSafe>(); if (!Image || !Glisse || !Bruit || !Nue || !NueLoin || !Reflet || !Matiere || !S->Charge(NuagesDonnees(), Depart)) { Manque(TEXT("Nuages introuvables : relance python3 nuages/unreal/installe.py")); return; }
 	Simu = S; Regard = FNuageRegard(); Regard.bSuit = true; Installe(); AllumeSon(); const int32 T = S->N * S->N; Vol->Motif.SetNumUninitialized(3 * T); for (int32 E = 0; E < 3; ++E) NuagesColonne::Taches(S->N, 7u + 17u * E, Vol->Motif.GetData() + E * T);
 	if (UGameViewportClient* Ecran = GetWorld()->GetGameViewport()) { TWeakObjectPtr<ANuagesVisite> Moi(this); const TSharedRef<SWidget> Coin = NuagesCoin([Moi] { return Moi.IsValid() ? Moi->Texte : FString(); }); Panneau = Coin; Ecran->AddViewportWidgetContent(Coin, 5); }
@@ -89,6 +106,7 @@ void ANuagesVisite::BeginPlay()
 void ANuagesVisite::EndPlay(const EEndPlayReason::Type Raison)
 {
 	if (UGameViewportClient* Ecran = GetWorld()->GetGameViewport(); Ecran && Panneau) Ecran->RemoveViewportWidgetContent(Panneau.ToSharedRef());
+	if (Vol) { if (Vol->Naissance.IsValid()) Vol->Naissance.Wait(); if (Vol->Sol.IsValid()) Vol->Sol.Wait(); }      // ils lisent le sol, que l'accueil oublie
 	Panneau.Reset(); Vol.Reset(); ANuages::EndPlay(Raison);
 }
 
@@ -118,7 +136,7 @@ void ANuagesVisite::Tick(float Duree)
 		V.Naissance = Async(EAsyncExecution::ThreadPool, [Dossier = NuagesDonnees(), Cle = Depart, C = V.Ici, G, Maille, N, Ax = V.Ax, Motif = V.Motif, Soleil = V.Soleil()]() -> FCalcul
 		{
 			FCalcul S = MakeShared<FNuageSimu, ESPMode::ThreadSafe>(); if (!S->Charge(Dossier, Cle)) return FCalcul();
-			const FVector2D Rien[3]; double Lcl = 0.; const FAir M = Souffle(C, G, N, Ax, Motif, Rien, Lcl); S->Nait(*M, C.Ts, Lcl + C.Haut); S->Faconne(Arpente(G, Maille, N, Ax, FVector2D(), C, Soleil)); S->bMemoire = false; S->PartVite = .25f; S->Lent = .022f; return S;      // on garde 45 images par seconde avant de calculer plus vite
+			const FVector2D Rien[3] = {}; double Lcl = 0.; const FAir M = Souffle(C, G, N, Ax, Motif, Rien, Lcl); S->Nait(*M, C.Ts, Lcl + C.Haut); S->Faconne(Arpente(G, Maille, N, Ax, FVector2D(), C, Soleil)); S->bMemoire = false; S->PartVite = .25f; S->Lent = .022f; return S;      // on garde 45 images par seconde avant de calculer plus vite
 		});
 	}
 

@@ -222,7 +222,7 @@ void ANuages::Arrete()
 
 void ANuages::EndPlay(const EEndPlayReason::Type Raison)
 {
-	Annule();
+	Annule(); ANuagesGeneration::Coupe(Raison);
 	if (Menu) OuvreMenu();
 	if (PanneauScience) OuvreScience();
 	if (Voix) Voix->Stop();
@@ -271,7 +271,7 @@ void ANuages::Tick(float Duree)
 	APawn* Joueur = UGameplayStatics::GetPlayerPawn(this, 0);
 	if (bPlace && Joueur && Joueur->GetController()) { Joueur->SetActorLocation(FVector(R.Cx, R.Cy, R.Cz) * 100.); Joueur->GetController()->SetControlRotation(FRotator(R.Site, R.Cap, 0.)); bPlace = false; }
 	if (bTerre && Joueur) { FVector Lieu = Joueur->GetActorLocation(); float Eau; const double Sol = 100. * (Terrain(Lieu.X * .01, Lieu.Y * .01, Eau) + 3.); if (Lieu.Z < Sol) { Lieu.Z = Sol; Joueur->SetActorLocation(Lieu); } }      // on ne traverse pas la montagne
-	if (!bAccueil && Joueur) { bAccueil = true; if (!GIsEditor && !Menu) OuvreMenu(); }      // le jeu compile s'ouvre sur son menu
+	if (!bAccueil && Joueur) { bAccueil = true; if (!GIsEditor && !Menu) OuvreMenu(); else if (APlayerController* C = Cast<APlayerController>(Joueur->GetController()); C && !Menu) { C->SetShowMouseCursor(false); C->SetInputMode(FInputModeGameOnly()); } }      // le jeu compile s'ouvre sur son menu
 	// Les reglages d'aspect se voient tout de suite : le nuage calcule reste le meme
 	auto Aspect = [&](const TCHAR* Quoi, float Sinon) { const float* V = Atelier.Find(Quoi); return V ? *V : Sinon; };
 	Regard.Aspect = FVector4f(Aspect(TEXT("relief"), R.Relief), Aspect(TEXT("opacite"), R.Opacite), R.Flou, Aspect(TEXT("vapeur"), R.Vapeur));

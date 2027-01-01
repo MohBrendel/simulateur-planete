@@ -86,7 +86,7 @@ void ANuagesGlobe::BeginPlay()
 void ANuagesGlobe::EndPlay(const EEndPlayReason::Type Raison)
 {
 	if (UGameViewportClient* Ecran = GetWorld()->GetGameViewport(); Ecran && Panneau) Ecran->RemoveViewportWidgetContent(Panneau.ToSharedRef());
-	Panneau.Reset(); Super::EndPlay(Raison);
+	Panneau.Reset(); if (NuagesPause(nullptr, false)) NuagesPause(Cast<APlayerController>(GetController()), true); Super::EndPlay(Raison);
 }
 
 /** Le haut est toujours a l'oppose du centre de la planete : on en fait le tour sans jamais avoir la tete en bas. Avant, Cote, Monte : de -1 a 1. Tourne, Leve : degres. */
@@ -106,8 +106,9 @@ void ANuagesGlobe::Tick(float Duree)
 	Super::Tick(Duree);
 	APlayerController* C = Cast<APlayerController>(GetController()); if (!C) return;
 	if (!bPris) { bPris = true; C->SetInputMode(FInputModeGameOnly()); C->SetShowMouseCursor(false); }
-	auto Appuie = [C](std::initializer_list<FKey> Touches) { for (const FKey& T : Touches) if (C->IsInputKeyDown(T)) return 1.; return 0.; };
-	float X = 0.f, Y = 0.f; C->GetInputMouseDelta(X, Y);
+	if (C->WasInputKeyJustPressed(EKeys::Tab) || C->WasInputKeyJustPressed(EKeys::M) || C->WasInputKeyJustPressed(EKeys::Escape)) NuagesPause(C, true);
+	const bool bPause = NuagesPause(C, false); auto Appuie = [C, bPause](std::initializer_list<FKey> Touches) { if (bPause) return 0.; for (const FKey& T : Touches) if (C->IsInputKeyDown(T)) return 1.; return 0.; };
+	float X = 0.f, Y = 0.f; C->GetInputMouseDelta(X, Y); if (bPause) X = Y = 0.f;
 	Vole(FMath::Min(Duree, .1f), FVector(Appuie({ EKeys::Z, EKeys::Up }) - Appuie({ EKeys::S, EKeys::Down }), Appuie({ EKeys::D, EKeys::Right }) - Appuie({ EKeys::Q, EKeys::Left }), Appuie({ EKeys::E, EKeys::SpaceBar }) - Appuie({ EKeys::A, EKeys::LeftControl })), X * 2.5, Y * 2.5, Appuie({ EKeys::LeftShift, EKeys::RightShift }) > 0. ? 3. : 1.);
 	++Images; Attente += Duree; if (!bMeteo) return;
 	Heure = FMath::Fmod(Heure + Duree * Meteo.Vitesse, Meteo.Images * Meteo.Pas); if (Vue) Vue->SetScalarParameterValue(TEXT("Heure"), float(Heure));
