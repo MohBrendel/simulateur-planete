@@ -40,6 +40,7 @@ namespace
 	constexpr double OEIL = 1.75, DEGRES = 3.14159265358979 / 180.;
 	constexpr double PAS = 1.4, COURSE = 5., MARCHE = .5, SAUT = 3.;      // m/s, m/s, hauteur (m) que l'on enjambe, m/s vers le haut
 	constexpr int32 ENSEMBLE = 24;      // morceaux calcules a la fois
+	constexpr double AUTOUR = 9000., LOIN = 40000., BASSE = 12000.;      // relief fin attendu avant d'entrer, puis creuse en avance (m) ; altitude au-dessus de laquelle on n'en creuse plus
 	constexpr int64 GARDE = 300;        // images pendant lesquelles un morceau inutile reste en memoire
 
 	FVector Monde(const FAxes& A, D3 P) { const D3 D = P - A.Haut * R; return FVector(Dot(D, A.Est), Dot(D, A.Sud), Dot(D, A.Haut)) * 100.; }
@@ -77,7 +78,7 @@ void ANuagesTerrain::BeginPlay()
 	if (!NuagesLeSol().C.L && GEngine) GEngine->AddOnScreenDebugMessage(70, 60.f, FColor::Red, TEXT("Sol introuvable : à l'accueil, prépare la visite"));
 }
 
-void ANuagesTerrain::EndPlay(const EEndPlayReason::Type Raison) { for (FChantier& C : Chantiers) C.Travail.Wait(); Chantiers.clear(); Poses.clear(); Super::EndPlay(Raison); }
+void ANuagesTerrain::EndPlay(const EEndPlayReason::Type Raison) { bAssez = true; for (FTaille& T : Tailles) T.Travail.Wait(); Tailles.clear(); for (FChantier& C : Chantiers) C.Travail.Wait(); Chantiers.clear(); Poses.clear(); Super::EndPlay(Raison); }
 
 /** Donne au materiau les vagues, le vent et le courant du moment. */
 void ANuagesTerrain::Souffle(float Duree)
@@ -101,7 +102,31 @@ void ANuagesTerrain::Pose(Cle K, const FTerrainMorceau& M)
 		P.Eau = NewObject<UProceduralMeshComponent>(this); P.Eau->SetupAttachment(C); P.Eau->SetCollisionEnabled(ECollisionEnabled::NoCollision); P.Eau->SetCastShadow(false); P.Eau->SetVisibility(false);
 		P.Eau->CreateMeshSection(0, M.Pe, M.Te, M.Ne, M.Ue, M.Ve, TArray<FVector2D>(), TArray<FVector2D>(), TArray<FColor>(), Aucune, false); P.Eau->SetBoundsScale(float(1. + 20. / Taille(K.n))); P.Eau->SetMaterial(0, MatiereEau); P.Eau->RegisterComponent();
 	}
-	P.Centre = M.Centre; P.Bas = M.Bas; P.Hautm = M.Hautm; P.Lu = Image; Poses[K] = P;
+	P.Centre = M.Centre; P.Bas = M.Bas; P.Hautm = M.Hautm; P.Lu = Image; FPose& Avant = Poses[K]; P.Vu = Avant.Vu; if (Avant.Maille) { if (Avant.Eau) Avant.Eau->DestroyComponent(); Avant.Maille->DestroyComponent(); }
+	if (Avant.bVisible) { P.bVisible = true; C->SetVisibility(true, true); } Poses[K] = P;
+}
+
+/** Creuse le relief fin autour de l'oeil, et fait refaire les morceaux de sol qu'il change. */
+void ANuagesTerrain::Creuse(D3 Oeil, bool bCharge)
+{
+	const Terrain& Sol = NuagesLeSol(); const D3 N = Unite(Oeil);
+	for (size_t I = 0; I < Tailles.size();)
+	{
+		if (!Tailles[I].Travail.IsReady()) { ++I; continue; }
+		const Ici Q = Tailles[I].Ou; if (Sol.Fins.Pose(Q.f, Q.i, Q.j, Tailles[I].Travail.Get())) ++Creuses;
+		auto Touche = [&Q](Cle K) { const int32 D = K.n - 9; return K.f == Q.f && K.n > 5 && (D >= 0 ? std::abs((K.i >> D) - Q.i) <= 1 && std::abs((K.j >> D) - Q.j) <= 1 : K.i == Q.i >> -D && K.j == Q.j >> -D); };      // les voisins aussi : ils s'y fondent sur leurs bords
+		for (auto& P : Poses) if (Touche(P.first)) P.second.bVieux = true;
+		for (FChantier& C : Chantiers) if (Touche(C.Cle)) C.bVieux = true;
+		if (I + 1 < Tailles.size()) Tailles[I] = MoveTemp(Tailles.back()); Tailles.pop_back(); ProchainTour = 0.;
+	}
+	if (const double Quand = FPlatformTime::Seconds(); Quand > ProchainTour) { ProchainTour = Quand + .5; Manque = Long(Oeil) - R < BASSE ? Manquent(Sol, N, bCharge ? AUTOUR : LOIN) : std::vector<Ici>(); }
+	for (const Ici& Q : Manque)
+	{
+		if (Tailles.size() >= (bCharge ? 6u : 2u)) break;      // ensuite, deux fils suffisent : a pied, on met une heure a traverser un carreau
+		bool bDeja = false; for (const FTaille& T : Tailles) bDeja |= T.Ou.f == Q.f && T.Ou.i == Q.i && T.Ou.j == Q.j;
+		if (bDeja || Sol.Fins.Lit(Q.f, Q.i, Q.j)) continue;
+		FTaille T; T.Ou = Q; T.Travail = Async(EAsyncExecution::Thread, [&C = Sol.C, Q, Stop = &bAssez] { return Taille_(C, Q.f, Q.i, Q.j, Stop); }); Tailles.push_back(MoveTemp(T));
+	}
 }
 
 void ANuagesTerrain::Tick(float Duree)
@@ -111,12 +136,14 @@ void ANuagesTerrain::Tick(float Duree)
 	const bool bCharge = NuagesArrivee().Sol < 1.f; Souffle(Duree);
 	// Ce qui est pret : pas plus de 2 ms par image, pour que le vol reste fluide, et 30 derriere l'ecran de chargement
 	const double Fin = FPlatformTime::Seconds() + (bCharge ? .03 : .002);
-	for (size_t I = 0; I < Chantiers.size() && FPlatformTime::Seconds() < Fin;) if (Chantiers[I].Travail.IsReady()) { Pose(Chantiers[I].Cle, *Chantiers[I].Travail.Get()); if (I + 1 < Chantiers.size()) Chantiers[I] = MoveTemp(Chantiers.back()); Chantiers.pop_back(); } else ++I;
+	for (size_t I = 0; I < Chantiers.size() && FPlatformTime::Seconds() < Fin;) if (Chantiers[I].Travail.IsReady()) { Pose(Chantiers[I].Cle, *Chantiers[I].Travail.Get()); Poses[Chantiers[I].Cle].bVieux = Chantiers[I].bVieux; if (I + 1 < Chantiers.size()) Chantiers[I] = MoveTemp(Chantiers.back()); Chantiers.pop_back(); } else ++I;
 	const D3 Oeil = Planete(Axes, Camera->GetCameraLocation()); std::vector<std::pair<double, Cle>> Voulus;
-	auto Pret = [this](Cle K) -> const FPose* { const auto P = Poses.find(K); if (P == Poses.end()) return nullptr; P->second.Lu = Image; return &P->second; };
+	if (Image > 2) Creuse(Oeil, bCharge);      // les deux premieres images, la camera n'est pas encore la ou l'on arrive
+	if (bCharge && !Manque.empty()) { NuagesArrivee().Sol = .6f * float(Creuses) / float(Creuses + int32(Manque.size())); return; }      // le sol attend son relief
 	auto Demande = [&](Cle K, double D) { Voulus.push_back({ K.n * 1e9 + D, K }); };
+	auto Pret = [&](Cle K) -> const FPose* { const auto P = Poses.find(K); if (P == Poses.end()) return nullptr; if (P->second.bVieux && P->second.Lu != Image) Demande(K, 1e12); P->second.Lu = Image; return &P->second; };      // refaits apres tout ce qui manque
 	for (int32 F = 0; F < 6; ++F) { const Cle K{ F, 0, 0, 0 }; if (Pret(K)) Parcourt(K, Oeil, Finesse, Pret, [this](Cle M) { Poses[M].Vu = Image; }, Demande); else Demande(K, 0.); }
-	if (bCharge) NuagesArrivee().Sol = Voulus.empty() && Chantiers.empty() ? 1.f : FMath::Min(float(Poses.size()) / 1400.f, .99f);      // environ 1400 morceaux pour voir jusqu'a l'horizon
+	if (bCharge) NuagesArrivee().Sol = Voulus.empty() && Chantiers.empty() ? 1.f : FMath::Min(.6f + float(Poses.size()) / 3500.f, .99f);      // environ 1400 morceaux pour voir jusqu'a l'horizon
 	std::sort(Voulus.begin(), Voulus.end());      // les grands d'abord, puis les plus proches
 	for (const auto& V : Voulus)
 	{

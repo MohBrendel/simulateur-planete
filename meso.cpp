@@ -107,7 +107,7 @@ int main(int ac,char**av){T.resize((size_t)PW*PH*NF);for(int b=0;b<2;b++){FILE*f
   if(!f_||fread(g.data(),4,g.size(),f_)!=g.size()){puts("pôles absents : lancer ./poles");return 1;}fclose(f_);
   #pragma omp parallel for
   for(size_t k=0;k<N;k++){F la=s?-LA[k]:LA[k];if(la<.62f)continue;F t=(PI_/2-la)*RT/10,x=cl(600+t*cosf(LO[k])-.5f,0,1198),y=cl(600+t*sinf(LO[k])-.5f,0,1198);int a=x,b=y;x-=a;y-=b;auto q=[&](int c){const F*p=&g[(c*1200+b)*(size_t)1200+a];return(p[0]*(1-x)+p[1]*x)*(1-y)+(p[1200]*(1-x)+p[1201]*x)*y;};F e=q(2);if(e>60){IC[k]=e;h[k]=max(q(1),q(3)>.5f?20.f:q(1));LAC[k]=-1e9f;}}}
- for(size_t k=0;k<N;k++)if(IC[k]==0&&h[k]>0){F nei=(TP[k]+5)/.0062f-250*PU[k];IC[k]=max(0.f,h[k]+250*n3(S[k],16,1330,3)-nei)*.15f;}
+ for(size_t k=0;k<N;k++)if(IC[k]==0&&h[k]>0){F nei=(TP[k]+6)/.0062f-200*min(PU[k],5.f);IC[k]=max(0.f,h[k]+250*n3(S[k],16,1330,3)-nei)*.15f;}
  for(F v:h)if(!isfinite(v)){puts("altitude invalide");return 1;}
  // accord avec la planète : même trait de côte, même altitude moyenne sur 30 km. En pleine mer (moins de 100 000 km2 de terres), trois îlots ne disent rien
  {double a=0,b=0,c=0,ta=0,e=0,m=0;VF u=h,w=z0;for(F&v:u)v=max(v,0.f);for(F&v:w)v=max(v,0.f);flou(u,n,3*f5);flou(w,n,3*f5);F fm=0;for(size_t k=0;k<N;k++){const F r=pres(Z_,LA[k],LO[k]);a+=h[k]>0&&r>0;b+=h[k]>0||r>0;c+=(h[k]>0)!=(r>0);ta+=h[k]>0;if(h[k]>0&&IC[k]<5){e+=fabsf(u[k]-w[k]);m++;}fm=max(fm,Q[k]);}

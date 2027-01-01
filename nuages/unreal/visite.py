@@ -3,9 +3,9 @@
 
   python3 nuages/unreal/visite.py            prepare la planete de out/ : glaces, relief, meteo. Le bouton « Preparer la visite » fait la meme chose
   python3 nuages/unreal/visite.py --neuf     refait le relief a 5 km
-La meteo, elle, vient de globe.py : python3 nuages/unreal/globe.py --neuf la refait"""
+La meteo, elle, vient de vie.py, et avance pendant que l'on joue"""
 import os, shutil, sys
-ICI = os.path.dirname(os.path.abspath(__file__)); RACINE = os.path.dirname(os.path.dirname(ICI)); FILMS = ("Nue", "Vent", "ZNue", "ZVent")
+ICI = os.path.dirname(os.path.abspath(__file__)); RACINE = os.path.dirname(os.path.dirname(ICI)); FILMS = ("Nue", "Vent", "ZNue", "ZVent")      # les deux derniers, la region detaillee de globe.py, restent vides ici
 
 
 FILM = """float3 v = WP - Oeil; float l = length(v); v /= l; float3 d = v.x*Est + v.y*Sud + v.z*Dessus; float pixel = max(length(ddx(d)), length(ddy(d))), heure = Heure; ZONE z.Centre = ZCentre; z.Est = ZEst; z.Nord = cross(ZCentre, ZEst);
@@ -23,13 +23,13 @@ def images_vides(outils):
 
 def cree_film(outils, bruit, image):
     """Dans l'editeur : les nuages de la meteo, vus de haut et jusqu'a l'horizon. Les images viennent de la planete visitee : Visite.cpp les lit au depart."""
-    import globe, unreal; dessin, nombre = outils["dessin"], outils["nombre"]
+    import unreal, vie; dessin, nombre = outils["dessin"], outils["nombre"]
     m = outils["actif"]("M_Film", unreal.Material, unreal.MaterialFactoryNew()); dessin.delete_all_material_expressions(m); noeud = lambda classe, y, x=-800: dessin.create_material_expression(m, classe, x, y)
     for k, v in dict(blend_mode=unreal.BlendMode.BLEND_ALPHA_COMPOSITE, shading_model=unreal.MaterialShadingModel.MSM_UNLIT, two_sided=True, disable_depth_test=True).items(): m.set_editor_property(k, v)
     outils["regle"](m, use_translucency_vertex_fog=False)          # l'air devant ces nuages est compte dans Globe.ush
     e = {"WP": noeud(unreal.MaterialExpressionWorldPosition, 0), "Oeil": noeud(unreal.MaterialExpressionCameraPositionWS, 80), "Fond": noeud(unreal.MaterialExpressionSceneDepth, 160), "Prof": noeud(unreal.MaterialExpressionPixelDepth, 240), "Alt": nombre(noeud, "Alt", 320, 9000.), "Heure": nombre(noeud, "Heure", 380, 0.), "Local": nombre(noeud, "Local", 440, 0.), "Br": outils["image"](noeud, bruit, 500)}
     e |= {k: outils["couleur"](noeud, k, 600 + 200 * i, v) for i, (k, v) in enumerate(dict(Ou=(1, 0, 0), ZCentre=(1, 0, 0), ZEst=(0, 1, 0), Est=(0, 1, 0), Sud=(0, 0, -1), Dessus=(1, 0, 0), Soleil=(1, 0, 0)).items())} | {k: image(noeud, k, 2100 + 100 * i) for i, k in enumerate(FILMS)}
-    c = outils["calcule"](noeud, FILM.replace("ZONE", globe.film_hlsl()), unreal.CustomMaterialOutputType.CMOT_FLOAT4, 300, e, ["/Plugin/Nuages/Globe.ush"]); outils["branche"](noeud, c, unreal.MaterialProperty.MP_EMISSIVE_COLOR, unreal.MaterialProperty.MP_OPACITY); dessin.recompile_material(m); outils["actifs"].save_loaded_asset(m); return m
+    c = outils["calcule"](noeud, FILM.replace("ZONE", f"FGlobeFilm f; f.Temps = heure/{vie.PAS}.; f.Images = {vie.FILM}.; f.Duree = {vie.PAS * 3600}.; FGlobeZone z; "), unreal.CustomMaterialOutputType.CMOT_FLOAT4, 300, e, ["/Plugin/Nuages/Globe.ush"]); outils["branche"](noeud, c, unreal.MaterialProperty.MP_EMISSIVE_COLOR, unreal.MaterialProperty.MP_OPACITY); dessin.recompile_material(m); outils["actifs"].save_loaded_asset(m); return m
 
 
 def cree_terrain(outils, image):
@@ -88,16 +88,21 @@ def cree_carte():
 
 def prepare(donnees=ICI + "/Nuages/Donnees", dit=lambda part, texte: print(texte, flush=True), neuf=False):
     """Tout ce que la visite lit, pour la planete de out/. Ce qui est deja calcule est garde. Rien ne demande Unreal."""
-    import subprocess
-    sys.path.insert(0, ICI); import globe; terre, relief, sol = RACINE + "/out/terre.bin", RACINE + "/out/sol.bin", donnees + "/sol.bin"; vieux = lambda f, source: not os.path.exists(f) or os.path.getmtime(f) < os.path.getmtime(source)
+    import subprocess, threading
+    sys.path.insert(0, ICI); import globe, vie; terre, relief, sol = RACINE + "/out/terre.bin", RACINE + "/out/sol.bin", donnees + "/sol.bin"; vieux = lambda f, source: not os.path.exists(f) or os.path.getmtime(f) < os.path.getmtime(source)
     if not all(os.path.exists(f"{RACINE}/out/{f}.bin") for f in ("terre", "couches", "vent")): raise RuntimeError("aucune planète, génère-la d'abord")
     def lance(quoi, *commande):
         if subprocess.run(commande, cwd=RACINE).returncode: raise RuntimeError(quoi + " : le calcul s'est arrêté")
     os.makedirs(donnees, exist_ok=True); dit(0, "Préparation"); globe.compile_("poles", "meso")
-    if any(vieux(f"{RACINE}/out/pole_{p}.bin", terre) for p in ("nord", "sud")): dit(.01, "Les glaces des pôles : trois minutes"); lance("glaces des pôles", "./poles")
-    if neuf or vieux(relief, terre): dit(.07, "Le relief de toute la planète à 5 km : une à cinq minutes"); lance("relief", sys.executable, "sol.py", "out/sol.tmp"); os.replace(RACINE + "/out/sol.tmp", relief)      # jamais un fichier a moitie ecrit
-    ici = os.getcwd(); globe.DIT = lambda part, texte: dit(.15 + .82 * part, texte); globe.images(donnees=donnees); os.chdir(ici)
-    for i, nom in enumerate(FILMS): dit(.97 + .007 * i, "Les nuages lointains, serrés pour la carte graphique"); globe.emballe(nom, f"{donnees}/{nom}.film")
+    def meteo():
+        try: vie.Vie(donnees, dit=lambda part, texte: suit(1, part, texte))
+        except BaseException as e: rate.append(e)
+    def suit(qui, part, texte): ou[qui] = part; dit(.4 * ou[1] + .6 * ou[0], texte)
+    ou, rate = [0., 0.], []; fil = threading.Thread(target=meteo); fil.start()      # la meteo ne lit que la carte : elle se calcule pendant le relief
+    if any(vieux(f"{RACINE}/out/pole_{p}.bin", terre) for p in ("nord", "sud")): suit(0, .01, "Les glaces des pôles : trois minutes"); lance("glaces des pôles", "./poles")
+    if neuf or vieux(relief, terre) or open(relief, "rb").read(4) != b"SOL2": suit(0, .45, "Le relief de toute la planète à 5 km : une à cinq minutes"); lance("relief", sys.executable, "sol.py", "out/sol.tmp"); os.replace(RACINE + "/out/sol.tmp", relief)      # jamais un fichier a moitie ecrit
+    ou[0] = 1.; fil.join()
+    if rate: raise RuntimeError(f"la météo s'est arrêtée : {rate[0]}")
     if vieux(sol, relief): shutil.copyfile(relief, sol + ".tmp"); os.replace(sol + ".tmp", sol)
 
 

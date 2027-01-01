@@ -3,6 +3,7 @@
 #include "Simu.h"
 #include "Mer.h"
 
+#include "Async/Async.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/Engine.h"
@@ -10,6 +11,9 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/Texture2DArray.h"
 #include "Engine/World.h"
+#include "HAL/FileManager.h"
+#include "HAL/PlatformProcess.h"
+#include "HAL/PlatformTime.h"
 #include "Kismet/GameplayStatics.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Misc/FileHelper.h"
@@ -17,15 +21,22 @@
 #include "Widgets/SWidget.h"
 
 using NuagesSol::D3; using NuagesColonne::FColonne;
+bool NuagesProgramme(FString& Python, FString& Programme);
 const NuagesSol::Terrain& NuagesLeSol();
 NuagesSol::D3& NuagesAncre();
 NuagesSol::Arrivee& NuagesArrivee();
 NuagesSol::Mer& NuagesLaMer();
 
-/** Un film de globe.py (emballe) ou de sols.py : toutes ses images et leurs versions reduites, mises telles quelles dans une texture. bCarreau : elle se repete aussi de haut en bas. Rien si le fichier manque ou ne tient pas debout. */
+UTexture2DArray* NuagesTexture(const TArray64<uint8>& O, bool bCarreau);
+/** Un film de vie.py ou de sols.py : toutes ses images et leurs versions reduites, mises telles quelles dans une texture. bCarreau : elle se repete aussi de haut en bas. Rien si le fichier manque ou ne tient pas debout. */
 NUAGES_API UTexture2DArray* NuagesDeroule(const TCHAR* Nom, bool bCarreau)
 {
-	TArray64<uint8> O; if (!FFileHelper::LoadFileToArray(O, *FPaths::Combine(NuagesDonnees(), FString(Nom) + TEXT(".film"))) || O.Num() < 64) return nullptr;
+	TArray64<uint8> O; FFileHelper::LoadFileToArray(O, *FPaths::Combine(NuagesDonnees(), FString(Nom) + TEXT(".film"))); return NuagesTexture(O, bCarreau);
+}
+
+UTexture2DArray* NuagesTexture(const TArray64<uint8>& O, bool bCarreau)
+{
+	if (O.Num() < 64) return nullptr;
 	char Tete[65] = {}, Sorte[8] = {}; FMemory::Memcpy(Tete, O.GetData(), 64); int L = 0, H = 0, N = 0, Tailles = 0; if (std::sscanf(Tete, "%d|%d|%d|%d|%7s", &L, &H, &N, &Tailles, Sorte) != 5 || L < 4 || H < 4 || L > 16384 || H > 16384 || N < 1 || N > 256 || Tailles < 1 || (FMath::Min(L, H) >> (Tailles - 1)) < 4) return nullptr;
 	const bool bSerre = Sorte[0] == 'b' && Sorte[1] == 'c'; auto Poids = [&](int32 K) { return int64(L >> K) * (H >> K) * N * (bSerre ? 1 : 4); }; int64 Ou = 64; for (int32 K = 0; K < Tailles; ++K) Ou += Poids(K); if (O.Num() != Ou) return nullptr;
 	UTexture2DArray* T = NewObject<UTexture2DArray>(GetTransientPackage(), NAME_None, RF_Transient); FTexturePlatformData* P = new FTexturePlatformData(); P->SizeX = L; P->SizeY = H; P->SetNumSlices(N); P->PixelFormat = bSerre ? (Sorte[2] == '5' ? PF_BC5 : PF_BC7) : PF_B8G8R8A8; T->SetPlatformData(P); Ou = 64;
@@ -35,6 +46,7 @@ NUAGES_API UTexture2DArray* NuagesDeroule(const TCHAR* Nom, bool bCarreau)
 
 namespace
 {
+	constexpr int32 IMAGES = 5;      // nuages lointains gardes par vie.py
 	constexpr double PRES = 4e5, VOIT = 6e4, NET = 3e4;      // altitudes (m) ou les nuages commencent a se former, a se montrer, et ou ils sont entiers
 	constexpr double LOIN = 3e5, VIEUX = 3.;            // chemin (m) ou heures au-dela desquels des nuages caches ne valent plus : d'autres naissent
 	using FAir = TSharedPtr<FNuageAir, ESPMode::ThreadSafe>; using FModele = TSharedPtr<FNuageModele, ESPMode::ThreadSafe>; using FCalcul = TSharedPtr<FNuageSimu, ESPMode::ThreadSafe>;
@@ -78,6 +90,8 @@ namespace
 
 struct ANuagesVisite::FVol
 {
+	struct FMeteo { NuagesColonne::FColonnes Air; TArray64<uint8> Nue, Vent; };
+	FProcHandle Calcul; FDateTime Date; TFuture<TSharedPtr<FMeteo, ESPMode::ThreadSafe>> Neuve; float AttenteMeteo = 0.f; double Lance = -1e9;      // vie.py : il avance la meteo pendant que l'on joue
 	NuagesColonne::FColonnes Air; FColonne Ici; TArray<float> Motif;
 	D3 N, Ax{ 0., 0., 1. }; FVector2D D; double Heure = 0., HeureNe = -100., HeureSol = -100., Lcl = 0., Bas = 0.; FVector2D DSol, Glisse[3]; bool bParti = false;
 	TFuture<FCalcul> Naissance; TFuture<FModele> Sol; int32 Numero = 0, NumeroSol = 0;
@@ -94,12 +108,12 @@ ANuagesVisite::ANuagesVisite()
 void ANuagesVisite::BeginPlay()
 {
 	AActor::BeginPlay(); RegleNettete(Nettete); Vol = MakeShared<FVol>(); auto Manque = [](const TCHAR* Quoi) { if (GEngine) GEngine->AddOnScreenDebugMessage(1, 60.f, FColor::Red, Quoi); };
-	TArray<uint8> Octets; if (!FFileHelper::LoadFileToArray(Octets, *FPaths::Combine(NuagesDonnees(), TEXT("colonnes.bin"))) || !Vol->Air.Charge(Octets.GetData(), Octets.Num())) { Manque(TEXT("Météo introuvable : à l'accueil, prépare la visite")); return; }
+	const FString Air = FPaths::Combine(NuagesDonnees(), TEXT("colonnes.bin")); Vol->Date = IFileManager::Get().GetTimeStamp(*Air);
+	TArray<uint8> Octets; if (!FFileHelper::LoadFileToArray(Octets, *Air) || !Vol->Air.Charge(Octets.GetData(), Octets.Num())) { Manque(TEXT("Météo introuvable : à l'accueil, prépare la visite")); return; }
 	NuagesLaMer() = NuagesSol::Mer(); NuagesLaMer().Eaux.Charge(TCHAR_TO_UTF8(*FPaths::Combine(NuagesDonnees(), TEXT("courants.bin"))));
 	if (MatiereNuit) { VueNuit = UMaterialInstanceDynamic::Create(MatiereNuit, this); Voute->SetStaticMesh(Sphere); Voute->SetMaterial(0, VueNuit); Voute->SetWorldScale3D(FVector(2e8)); }      // 100 000 km de rayon : derriere la planete, meme vue de loin
 	if (MatiereFilm) { VueFilm = UMaterialInstanceDynamic::Create(MatiereFilm, this); Film->SetStaticMesh(Cube); Film->SetMaterial(0, VueFilm); Film->SetWorldScale3D(FVector(1000.));
-		for (const TCHAR* Nom : { TEXT("Nue"), TEXT("Vent"), TEXT("ZNue"), TEXT("ZVent") }) { UTexture2DArray* T = NuagesDeroule(Nom, false); if (T) VueFilm->SetTextureParameterValue(Nom, T); else Manque(TEXT("Nuages lointains introuvables : à l'accueil, prépare la visite")); }
-		const double* Z = Vol->Air.Zone; VueFilm->SetVectorParameterValue(TEXT("ZCentre"), FLinearColor(float(Z[0]), float(Z[1]), float(Z[2]))); VueFilm->SetVectorParameterValue(TEXT("ZEst"), FLinearColor(float(Z[3]), float(Z[4]), float(Z[5])));
+		for (const TCHAR* Nom : { TEXT("Nue"), TEXT("Vent") }) { UTexture2DArray* T = NuagesDeroule(Nom, false); if (T) VueFilm->SetTextureParameterValue(Nom, T); else Manque(TEXT("Nuages lointains introuvables : à l'accueil, prépare la visite")); }
 	}
 	FCalcul S = MakeShared<FNuageSimu, ESPMode::ThreadSafe>(); if (!Image || !Glisse || !Bruit || !Nue || !NueLoin || !Reflet || !Matiere || !S->Charge(NuagesDonnees(), Depart)) { Manque(TEXT("Nuages introuvables : relance python3 nuages/unreal/installe.py")); return; }
 	Simu = S; Regard = FNuageRegard(); Regard.bSuit = true; Installe(); AllumeSon(); const int32 T = S->N * S->N; Vol->Motif.SetNumUninitialized(3 * T); for (int32 E = 0; E < 3; ++E) NuagesColonne::Taches(S->N, 7u + 17u * E, Vol->Motif.GetData() + E * T);
@@ -109,8 +123,33 @@ void ANuagesVisite::BeginPlay()
 void ANuagesVisite::EndPlay(const EEndPlayReason::Type Raison)
 {
 	if (UGameViewportClient* Ecran = GetWorld()->GetGameViewport(); Ecran && Panneau) Ecran->RemoveViewportWidgetContent(Panneau.ToSharedRef());
-	if (Vol) { if (Vol->Naissance.IsValid()) Vol->Naissance.Wait(); if (Vol->Sol.IsValid()) Vol->Sol.Wait(); }      // ils lisent le sol, que l'accueil oublie
+	if (Vol) { if (Vol->Calcul.IsValid()) { FPlatformProcess::TerminateProc(Vol->Calcul, true); FPlatformProcess::CloseProc(Vol->Calcul); Vol->Calcul.Reset(); } if (Vol->Neuve.IsValid()) Vol->Neuve.Wait(); if (Vol->Naissance.IsValid()) Vol->Naissance.Wait(); if (Vol->Sol.IsValid()) Vol->Sol.Wait(); }      // ils lisent le sol, que l'accueil oublie
 	Panneau.Reset(); Vol.Reset(); ANuages::EndPlay(Raison);
+}
+
+/** Lance vie.py, lui dit l'heure qu'il est, et prend les heures qu'il vient de finir. */
+void ANuagesVisite::Meteo(float Duree)
+{
+	FVol& V = *Vol;
+	if (V.Neuve.IsValid() && V.Neuve.IsReady())
+	{
+		const TSharedPtr<FVol::FMeteo, ESPMode::ThreadSafe> M = V.Neuve.Get(); V.Neuve.Reset();
+		if (M && VueFilm) { UTexture2DArray *Nues = NuagesTexture(M->Nue, false), *Vents = NuagesTexture(M->Vent, false); if (Nues && Vents) { VueFilm->SetTextureParameterValue(TEXT("Nue"), Nues); VueFilm->SetTextureParameterValue(TEXT("Vent"), Vents); } }      // shortcut: toutes les images remontent sur la carte graphique pour une seule de neuve, 55 Mo toutes les trois heures de meteo ; n'envoyer que la neuve si l'on sent un a-coup
+		if (M) V.Air = MoveTemp(M->Air);
+	}
+	V.AttenteMeteo -= Duree; if (V.AttenteMeteo > 0.f) return;
+	V.AttenteMeteo = .5f; const FString Dossier = NuagesDonnees(), Air = FPaths::Combine(Dossier, TEXT("colonnes.bin")); FFileHelper::SaveStringToFile(FString::Printf(TEXT("%.3f"), V.Heure), *FPaths::Combine(Dossier, TEXT("besoin.txt")));
+	if (const double Ici = FPlatformTime::Seconds(); !V.Calcul.IsValid() && Ici - V.Lance > 60.) { V.Lance = Ici; FString Python, Programme; if (NuagesProgramme(Python, Programme)) V.Calcul = FPlatformProcess::CreateProc(*Python, *FString::Printf(TEXT("\"%s\" --vit \"%s\""), *Programme, *FPaths::ConvertRelativePathToFull(FPaths::Combine(Dossier, TEXT("Generation")))), true, true, true, nullptr, 0, nullptr, nullptr); }
+	else if (V.Calcul.IsValid() && !FPlatformProcess::IsProcRunning(V.Calcul)) { FPlatformProcess::CloseProc(V.Calcul); V.Calcul.Reset(); }      // il s'arrete tout seul apres deux minutes de pause : on le relance. S'il ne veut pas, le temps continue avec la derniere meteo connue
+	if (V.Neuve.IsValid()) return;
+	if (const FDateTime Date = IFileManager::Get().GetTimeStamp(*Air); Date != V.Date)
+	{
+		V.Date = Date; V.Neuve = Async(EAsyncExecution::ThreadPool, [Dossier, Air]() -> TSharedPtr<FVol::FMeteo, ESPMode::ThreadSafe>
+		{
+			TSharedPtr<FVol::FMeteo, ESPMode::ThreadSafe> M = MakeShared<FVol::FMeteo, ESPMode::ThreadSafe>(); TArray<uint8> Octets; if (!FFileHelper::LoadFileToArray(Octets, *Air) || !M->Air.Charge(Octets.GetData(), Octets.Num())) return nullptr;
+			FFileHelper::LoadFileToArray(M->Nue, *FPaths::Combine(Dossier, TEXT("Nue.film"))); FFileHelper::LoadFileToArray(M->Vent, *FPaths::Combine(Dossier, TEXT("Vent.film"))); return M;
+		});
+	}
 }
 
 void ANuagesVisite::Tick(float Duree)
@@ -119,11 +158,12 @@ void ANuagesVisite::Tick(float Duree)
 	if (!Simu || !Camera) return;
 	FVol& V = *Vol; const NuagesSol::FAxes A(NuagesAncre()); const FVector Oeil = Camera->GetCameraLocation(); auto Axe = [&A](D3 X) { return FVector(NuagesSol::Dot(X, A.Est), NuagesSol::Dot(X, A.Sud), NuagesSol::Dot(X, A.Haut)); };
 	const D3 P = A.Haut * (NuagesSol::R + Oeil.Z / 100.) + A.Est * (Oeil.X / 100.) + A.Sud * (Oeil.Y / 100.), N = NuagesSol::Unite(P); const double Alt = NuagesSol::Long(P) - NuagesSol::R;
-	if (!V.bParti)      // on arrive a 10 h du matin, la ou l'on est
+	if (!V.bParti)      // on arrive maintenant s'il fait jour la ou l'on est, sinon a 8 h le lendemain
 	{
 		V.bParti = true; V.N = N; if (std::fabs(N.z) > .9) V.Ax = D3{ 1., 0., 0. };
-		V.Heure = FMath::Fmod((std::atan2(V.Air.Soleil[1], V.Air.Soleil[0]) - std::atan2(N.y, N.x)) * 12. / NuagesSol::Pi + 46., 24.);
+		const double Debut = FMath::Max(V.Air.Dernier - IMAGES + 1, 0) * V.Air.Heures, Ici = FMath::Fmod(Debut + (std::atan2(N.y, N.x) - std::atan2(V.Air.Soleil[1], V.Air.Soleil[0])) * 12. / NuagesSol::Pi + 60., 24.); V.Heure = Debut + (Ici < 8. ? 8. - Ici : Ici > 15. ? 32. - Ici : 0.);
 	}
+	Meteo(Duree); const double Fin = V.Air.Fin(); const bool bAttend = V.Calcul.IsValid() && V.Heure > Fin;      // en avance sur la meteo : le temps s'arrete, et rien ne nait
 	// Le chemin de l'oeil dans le domaine : x vers Ax, y a sa gauche. Ax suit la courbe du sol sans tourner
 	V.Ax = NuagesSol::Unite(V.Ax - N * NuagesSol::Dot(V.Ax, N)); const D3 Ay = NuagesSol::Croix(N, V.Ax), Fait = (N - V.N) * NuagesSol::R; V.N = N; V.D = V.D + FVector2D(NuagesSol::Dot(Fait, V.Ax), NuagesSol::Dot(Fait, Ay));
 	const NuagesColonne::FGrille G = Simu->Grille(); const double Maille = Simu->Scene.Plat * Simu->Dx;
@@ -134,7 +174,7 @@ void ANuagesVisite::Tick(float Duree)
 		const FCalcul S = V.Naissance.Get(); V.Naissance.Reset(); V.bRate = !S;
 		if (S) { Arrete(); Simu = S; Installe(); V.bNe = true; ++V.Numero; Horloge = V.HorlogeAvant = 0.; Allure = Vitesse; for (FVector2D& X : V.Glisse) X = FVector2D(); }
 	}
-	else if (!V.Naissance.IsValid() && !V.bRate && V.Local <= 0.f && Alt < PRES && (!V.bNe || V.D.Size() > LOIN || FMath::Abs(V.Heure - V.HeureNe) > VIEUX))
+	else if (!V.Naissance.IsValid() && !V.bRate && !bAttend && V.Local <= 0.f && Alt < PRES && (!V.bNe || V.D.Size() > LOIN || FMath::Abs(V.Heure - V.HeureNe) > VIEUX))
 	{
 		V.Ici = V.Air.Lis(N.x, N.y, N.z, V.Heure); V.D = V.DSol = FVector2D(); V.HeureNe = V.HeureSol = V.Heure; V.bNe = false;
 		V.Naissance = Async(EAsyncExecution::ThreadPool, [Dossier = NuagesDonnees(), Cle = Depart, C = V.Ici, G, Maille, N, Ax = V.Ax, Motif = V.Motif, Soleil = V.Soleil()]() -> FCalcul
@@ -147,10 +187,11 @@ void ANuagesVisite::Tick(float Duree)
 	// Le temps : vingt fois le vrai pres des nuages, et toujours plus vite en montant. Pres d'eux, c'est leur calcul qui donne l'heure
 	const FNuageScene& Q = Simu->Scene; const FNuageSimu::FHeures H = Simu->Lis(); const bool bVite = H.Apres < Q.Formation * 60., bMontre = V.bNe && !bVite && Alt < VOIT; const double Avant = Horloge;
 	Vitesse = 20.f * FMath::Pow(36.f, FMath::Clamp(float(FMath::Loge(FMath::Max(Alt, 1.) / 2e4) / 4.605), 0.f, 1.f));
+	if (V.Calcul.IsValid()) Vitesse = FMath::Min(Vitesse, float(FMath::Max(Fin - V.Heure, 0.) * 180.));      // jamais plus loin que la meteo calculee : on ralentit quand il n'en reste plus que vingt secondes
 	if (float& Pret = NuagesArrivee().Nuages; Pret < 1.f && V.bNe) Pret = bVite ? float(H.Apres / (Q.Formation * 60.)) : 1.f;
 	float Voulue = Vitesse; if (H.Reste > 0. && Horloge >= H.Avant) Voulue = FMath::Min(Voulue, float((H.Apres - Horloge) / H.Reste));
 	Allure = FMath::Lerp(Allure, Voulue, FMath::Min(Duree * 6.f, 1.f)); if (V.bNe && bVite) { Horloge = H.Apres; V.HeureNe = V.Heure; } else if (bMontre) Horloge = FMath::Clamp(Horloge + Duree * Allure, FMath::Min(H.Debut, H.Apres), H.Apres);
-	V.Heure = V.Heure + (bMontre ? Horloge - Avant : double(Duree) * Vitesse) / 3600.; const double Tour = V.Air.Images * V.Air.Heures; if (V.Heure >= Tour) { V.Heure -= Tour; V.HeureNe -= Tour; V.HeureSol -= Tour; }
+	V.Heure = V.Heure + (bMontre ? Horloge - Avant : double(Duree) * Vitesse) / 3600.;
 	const float Cible = bMontre ? 1.f - FMath::SmoothStep(float(NET), float(VOIT), float(Alt)) : 0.f; V.Local += (Cible - V.Local) * (1.f - FMath::Exp(-Duree)); if (Cible <= 0.f && V.Local < .004f) V.Local = 0.f;
 
 	// Ce que le domaine doit savoir du lieu et de l'heure : son air deux fois par seconde, son sol tous les trois kilometres
@@ -190,7 +231,7 @@ void ANuagesVisite::Tick(float Duree)
 	if (VueFilm)
 	{
 		const std::pair<const TCHAR*, D3> Dit[] = { { TEXT("Ou"), N }, { TEXT("Est"), A.Est }, { TEXT("Sud"), A.Sud }, { TEXT("Dessus"), A.Haut }, { TEXT("Soleil"), Soleil } }; for (const auto& B : Dit) Trois(VueFilm, B.first, FVector(B.second.x, B.second.y, B.second.z));
-		VueFilm->SetScalarParameterValue(TEXT("Alt"), float(Alt / 1000.)); VueFilm->SetScalarParameterValue(TEXT("Heure"), float(V.Heure)); VueFilm->SetScalarParameterValue(TEXT("Local"), V.Local);
+		VueFilm->SetScalarParameterValue(TEXT("Alt"), float(Alt / 1000.)); VueFilm->SetScalarParameterValue(TEXT("Heure"), float(FMath::Fmod(FMath::Min(V.Heure, Fin), IMAGES * V.Air.Heures))); Trois(VueFilm, TEXT("ZCentre"), FVector(-N.x, -N.y, -N.z)); VueFilm->SetScalarParameterValue(TEXT("Local"), V.Local);
 	}
 
 	// La mer autour de soi. Le vent de la meteo est celui d'une centaine de metres : il en reste 81 % a 10 m au-dessus de l'eau (profil logarithmique)

@@ -538,6 +538,7 @@ public:
 private:
 	struct FVol;                                        // ou l'on est, et l'air qu'il y fait
 	TSharedPtr<FVol> Vol;
+	void Meteo(float Duree);
 
 	UPROPERTY(Transient)
 	TObjectPtr<UMaterialInstanceDynamic> VueFilm;

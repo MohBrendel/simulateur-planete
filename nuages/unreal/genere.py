@@ -3,7 +3,8 @@
 
   python3 genere.py --calcule dossier 8 plaques=12 mer=30      plaques, relief, climat, puis vingt jours de meteo en mailles de 290 km, sans toucher a la planete actuelle
   python3 genere.py --garde dossier                            la planete calculee remplace l'actuelle, dans out/
-  python3 genere.py --visite dossier                           glaces, relief a 5 km, meteo fine : tout ce que lit la visite (voir visite.py)"""
+  python3 genere.py --visite dossier                           glaces, relief a 5 km, debut de la meteo : tout ce que lit la visite (voir visite.py)
+  python3 genere.py --vit dossier                              la meteo avance pendant que l'on visite (voir vie.py)"""
 import os, shutil, subprocess, sys
 ICI = os.path.dirname(os.path.abspath(__file__)); RACINE = os.path.dirname(os.path.dirname(ICI)); DOSSIER, ESSAI = ICI + "/Nuages/Donnees/Generation", RACINE + "/out_essai"
 W, H, JOURS = 2048, 1024, 20
@@ -136,7 +137,7 @@ def meteo(dossier, planete_, h, suit=lambda jour: None):
     for j in range(JOURS):
         p.avance(86400.); suit(j + 1)
         if j % 4 == 3: atlas.dessine(dossier, p)
-    assert abs(p.ps).max() < 2e5, "la meteo s'est emballee"; return p
+    assert abs(p.ps).max() < 2e5, "la meteo s'est emballee"; sys.path.insert(0, ICI); import vie; vie.garde(planete_ + "/out/meteo.npz", **vie.etat(p), nom=vie.marque(p.terrain)); return p      # la visite repartira de la
 
 
 def calcule(dossier, tirage):
@@ -161,7 +162,7 @@ def garde(dossier):
     if manque: raise RuntimeError("aucune planète à garder, génère-la d'abord")
     os.makedirs(RACINE + "/out", exist_ok=True); note = "/out/reglages.txt"
     if os.path.exists(RACINE + note): os.remove(RACINE + note)
-    for f in [*(s + ".bin" for s in SORTIES), "journal.csv", "reglages.txt"]:
+    for f in [*(s + ".bin" for s in SORTIES), "journal.csv", "reglages.txt", "meteo.npz"]:
         if os.path.exists(f"{ESSAI}/out/{f}"): os.replace(f"{ESSAI}/out/{f}", f"{RACINE}/out/{f}")
     os.utime(RACINE + "/out/terre.bin"); ecrit(dossier + "/planete.txt", empreinte()); dit(dossier, 1, "Gardée. Prépare sa visite à l'accueil")      # la date : les glaces et le relief de l'ancienne planete deviennent vieux, meme calcules apres celle-ci
 
@@ -176,6 +177,9 @@ def visite(dossier, neuf=False):
     ecrit(dossier + "/planete.txt", empreinte()); ecrit(dossier + "/visite.txt", empreinte()); dit(dossier, 1, "La visite est prête")
 
 
+def vit(dossier): sys.path.insert(0, ICI); import vie; vie.vit(os.path.dirname(dossier))
+
+
 def accueil():
     """Pour installe.py : dit au jeu comment lancer ces calculs, et dessine la planete actuelle si elle ne l'est pas encore."""
     os.makedirs(DOSSIER, exist_ok=True); ecrit(DOSSIER + "/lance.txt", f"{sys.executable}|{os.path.abspath(__file__)}".encode("utf-8"))
@@ -185,6 +189,6 @@ def accueil():
 
 
 if __name__ == "__main__":
-    if sys.argv[1:2] not in (["--calcule"], ["--garde"], ["--visite"]): sys.exit("C'est le jeu qui lance ce fichier. Pour l'ouvrir : python3 nuages/unreal/installe.py")
-    try: {"--calcule": calcule, "--garde": lambda d, _: garde(d), "--visite": lambda d, _: visite(d)}[sys.argv[1]](sys.argv[2], sys.argv[3:])
+    if sys.argv[1:2] not in (["--calcule"], ["--garde"], ["--visite"], ["--vit"]): sys.exit("C'est le jeu qui lance ce fichier. Pour l'ouvrir : python3 nuages/unreal/installe.py")
+    try: {"--calcule": calcule, "--garde": lambda d, _: garde(d), "--visite": lambda d, _: visite(d), "--vit": lambda d, _: vit(d)}[sys.argv[1]](sys.argv[2], sys.argv[3:])
     except Exception as e: dit(sys.argv[2], -1, str(e) or type(e).__name__); raise

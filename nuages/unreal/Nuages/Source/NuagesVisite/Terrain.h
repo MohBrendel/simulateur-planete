@@ -5,6 +5,7 @@
 #include "GameFramework/Actor.h"
 #include "GameFramework/DefaultPawn.h"
 #include "GameFramework/GameModeBase.h"
+#include "../Nuages/Erosion.h"
 #include "../Nuages/Mer.h"
 #include <map>
 #include <vector>
@@ -40,15 +41,22 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Terrain") float Finesse = 2.f;
 
 private:
-	struct FPose { UProceduralMeshComponent *Maille = nullptr, *Eau = nullptr; NuagesSol::D3 Centre; float Bas = 0.f, Hautm = 0.f; int64 Lu = 0, Vu = 0; bool bVisible = false; };
-	struct FChantier { NuagesSol::Cle Cle; TFuture<TSharedPtr<FTerrainMorceau, ESPMode::ThreadSafe>> Travail; };
+	struct FPose { UProceduralMeshComponent *Maille = nullptr, *Eau = nullptr; NuagesSol::D3 Centre; float Bas = 0.f, Hautm = 0.f; int64 Lu = 0, Vu = 0; bool bVisible = false, bVieux = false; };      // bVieux : le relief fin est arrive depuis
+	struct FChantier { NuagesSol::Cle Cle; TFuture<TSharedPtr<FTerrainMorceau, ESPMode::ThreadSafe>> Travail; bool bVieux = false; };
+	struct FTaille { NuagesSol::Ici Ou; TFuture<std::shared_ptr<const NuagesSol::Carreau>> Travail; };
 	void Pose(NuagesSol::Cle Cle, const FTerrainMorceau& M);
 	void Souffle(float Duree);
+	void Creuse(NuagesSol::D3 Oeil, bool bCharge);
 
 	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> Mer;
 
 	std::map<NuagesSol::Cle, FPose> Poses;
 	std::vector<FChantier> Chantiers;
+	std::vector<FTaille> Tailles;      // les carreaux de relief fin que l'on creuse (Erosion.h)
+	std::atomic<bool> bAssez{ false };
+	std::vector<NuagesSol::Ici> Manque;
+	double ProchainTour = 0.;
+	int32 Creuses = 0;
 	NuagesSol::D3 Ancre;
 	FVector2D Cap;            // ou va le vent, est et sud
 	float Temps = 0.f;
