@@ -1,6 +1,7 @@
 """Textures de roche tirées des photos : morceaux choisis, ombres retirées, cousus en carreaux de 2048 px sans raccord, avec relief, normale et rugosité.
-python3 matieres.py [nom ...]"""
-import cv2,glob,sys,os,json,numpy as np
+python3 matieres.py [nom ...]
+python3 matieres.py perdiguere dossier : le granite des photos du Perdiguère, rangé dans photos-perdiguere.zip, que sols.py préfère à photos.zip (jamais dans le dépôt)"""
+import cv2,glob,sys,os,json,zipfile,numpy as np
 from PIL import Image,ImageOps
 U='/mnt/user-data/uploads/';N,PAS,REC=2048,128,72;TP=PAS+REC
 # nom : morceaux (photo, x0 y0 x1 y1 en fraction), pixels par mètre de la photo, albédo moyen visé, réduction des ombres
@@ -12,12 +13,16 @@ M={'RhyoliteParoi':([('c8f472b3',.24,.40,.50,.74),('c8f472b3',.50,.40,.78,.62),(
 'GraniteEboulis':([('1dda9c84',.04,.66,.56,.88),('1dda9c84',.50,.74,.80,.90)],70,(.315,.285,.245),.75),
 'CorneenneParoi':([('6ec60ded',.66,.73,.815,.845)],260,(.190,.115,.072),.65),
 'CorneenneEboulis':([('f62ce17f',.50,.78,.80,.95),('76b4a95a',.60,.84,.93,.97)],90,(.225,.140,.090),.7)}
+# les mêmes carreaux, pris au Perdiguère ; en plus : de combien réduire la photo pour garder les mêmes pixels par mètre (estimé à l'oeil)
+PERDIGUERE={'Granite':([('047',.04,.56,.96,.97),('076',.03,.60,.55,.72)],420,(.345,.335,.310),.8,.7),
+'GranitePatine':([('076',.04,.14,.72,.52),('046',.20,.62,.66,.95)],420,(.215,.198,.168),.7,1.),
+'GraniteEboulis':([('014',.60,.56,.92,.84),('042',.02,.82,.85,.99)],70,(.315,.295,.260),.75,.4)}
 lin=lambda c:np.where(c<=.04045,c/12.92,((c+.055)/1.055)**2.4).astype('f4');srgb=lambda c:np.where(c<=.0031308,c*12.92,1.055*np.maximum(c,1e-6)**(1/2.4)-.055)
 G=lambda a,s:cv2.GaussianBlur(a,(0,0),s,borderType=cv2.BORDER_REFLECT)
 GW=lambda a,s:cv2.GaussianBlur(cv2.copyMakeBorder(a,256,256,256,256,cv2.BORDER_WRAP),(0,0),s)[256:-256,256:-256]
-def morceau(k,a,b,c,d,cible,ombre):
-    i=np.asarray(ImageOps.exif_transpose(Image.open(glob.glob(U+k+'*')[0])).convert('RGB'));h,w=i.shape[:2];i=lin(i[int(b*h):int(d*h),int(a*w):int(c*w)]/255.);e=max(1,(TP+60)/min(i.shape[:2]))
-    if e>1:i=cv2.resize(i,None,fx=e,fy=e,interpolation=cv2.INTER_CUBIC)
+def morceau(k,a,b,c,d,cible,ombre,reduit=1.):
+    i=np.asarray(ImageOps.exif_transpose(Image.open(glob.glob(U+k+'*')[0])).convert('RGB'));h,w=i.shape[:2];i=lin(i[int(b*h):int(d*h),int(a*w):int(c*w)]/255.);e=max(reduit,(TP+60)/min(i.shape[:2]))
+    if e!=1:i=cv2.resize(i,None,fx=e,fy=e,interpolation=cv2.INTER_CUBIC if e>1 else cv2.INTER_AREA)
     i=np.maximum(i,1e-4);l=i@np.array([.2126,.7152,.0722],'f4');g=G(l,min(l.shape)*.09);r=l/g # lumière générale retirée
     r2=np.clip(r,.02,4)**ombre;i=i/l[...,None]*r2[...,None] # ombres des fissures adoucies
     for q in range(3):i[...,q]*=cible[q]/np.median(i[...,q])
@@ -49,8 +54,8 @@ def couds(src,g):
     return T
 def main():
     os.makedirs('mat',exist_ok=True);I=json.load(open('mat/tailles.json')) if os.path.exists('mat/tailles.json') else {}
-    for nom in sys.argv[1:] or M:
-        zs,ppm,cible,om=M[nom];g=np.random.default_rng(3);src=[morceau(*z,cible,om) for z in zs];src=[v for s in src for v in(s,s[:,::-1].copy())];T=couds(src,g)
+    for nom in NOMS or M:
+        zs,ppm,cible,om,*reduit=M[nom];g=np.random.default_rng(3);src=[morceau(*z,cible,om,*reduit) for z in zs];src=[v for s in src for v in(s,s[:,::-1].copy())];T=couds(src,g)
         lb=GW(T@np.array([.2126,.7152,.0722],'f4'),170);T/=(lb/lb.mean())[...,None]**.8 # pas de grande tache qui trahirait la répétition
         for q in range(3):T[...,q]*=cible[q]/T[...,q].mean()
         l=np.log(np.maximum(T@np.array([.2126,.7152,.0722],'f4'),1e-3));H=np.zeros_like(l);a=GW(l,1.)
@@ -61,5 +66,11 @@ def main():
     json.dump(I,open('mat/tailles.json','w'),indent=1)
 if __name__=='__main__':
     # contrôle : les bords opposés d'un carreau se ressemblent autant que deux colonnes voisines
+    NOMS=sys.argv[1:]
+    if NOMS[:1]==['perdiguere']:U,M,NOMS=NOMS[1]+'/',PERDIGUERE,list(PERDIGUERE)
     main()
     for f in glob.glob('mat/*_Couleur.png'):t=cv2.imread(f).astype('f4');b=abs(t[:,0]-t[:,-1]).mean();v=abs(t[:,1000]-t[:,1001]).mean();assert b<v*1.8,(f,b,v)
+    if M is PERDIGUERE:
+        with zipfile.ZipFile('photos-perdiguere.zip','w') as z:
+            for nom in NOMS:
+                for k in('Couleur','Hauteur'):i=cv2.imread(f'mat/{nom}_{k}.png');ok,o=cv2.imencode('.jpg',i,[cv2.IMWRITE_JPEG_QUALITY,92]);assert ok;z.writestr(f'{nom}_{k}.jpg',o.tobytes())
