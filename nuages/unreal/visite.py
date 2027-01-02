@@ -58,9 +58,9 @@ def cree_mer(outils, bruit):
     vue = une("float4(r.Ecume.xxx*.8, r.Rugueux);", F.CMOT_FLOAT4, 0); outils["branche"](noeud, vue, P.MP_BASE_COLOR, P.MP_ROUGHNESS)
     monte = outils["calcule"](noeud, lit + "return float3(0., 0., (E.y > 0. ? 0. : 100.)*Houle(T, WP.x/100., WP.y/100., E.x, D.x, D.y, length(Oeil - WP)/12800.).x);", F.CMOT_FLOAT3, 900, {k: e[k] for k in ("WP", "Oeil", "E", "D")} | trains, ["/Plugin/Nuages/Houle.ush"])      # un carre de sol a 64 mailles et deux fois son cote de recul
     if not all(dessin.connect_material_property(a, "", p) for a, p in ((une("r.Normale;", F.CMOT_FLOAT3, 300), P.MP_NORMAL), (une("r.Ecume;", F.CMOT_FLOAT1, 600), P.MP_OPACITY), (monte, P.MP_WORLD_POSITION_OFFSET))): raise RuntimeError("M_Mer non branchee")
-    # Eau pure : Pope et Fry 1997. Ce qu'elle porte (plancton, sable souleve par les vagues, limon des lacs) est regle a l'oeil
+    # Eau pure : Pope et Fry 1997. Ce qu'elle porte est regle a l'oeil (plancton, sable souleve par les vagues au bord de la mer), ou sur des photos de lacs du Perdiguere : claire au bord, bleu-vert au large, a cause de la farine de roche
     corps = noeud(unreal.MaterialExpressionSingleLayerWaterMaterialOutput, 1200, 0)
-    for nom, rend, y in (("ScatteringCoefficients", "return lerp(float3(.004, .007, .009), float3(.010, .018, .020), E.y)*(1. + 4.*exp(-max(E.x, 0.)/2.))/100.;", 1200), ("AbsorptionCoefficients", "return (float3(.340, .062, .020) + lerp(float3(.01, .012, .03), float3(.03, .025, .035), E.y))/100.;", 1400)):
+    for nom, rend, y in (("ScatteringCoefficients", "return lerp(float3(.004, .007, .009)*(1. + 4.*exp(-max(E.x, 0.)/2.)), float3(.020, .040, .035), E.y)/100.;", 1200), ("AbsorptionCoefficients", "return (float3(.340, .062, .020) + lerp(float3(.01, .012, .03), float3(.03, .025, .035), E.y))/100.;", 1400)):
         if not dessin.connect_material_expressions(outils["calcule"](noeud, rend, F.CMOT_FLOAT3, y, {"E": e["E"]}), "", corps, nom): raise RuntimeError("transparence de l'eau non branchee : " + nom)
     dessin.recompile_material(m); outils["actifs"].save_loaded_asset(m); return m
 

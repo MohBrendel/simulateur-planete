@@ -5,6 +5,9 @@
 
 struct FMer { float3 Normale; float Rugueux; float Ecume; };
 
+/** Des rides de l metres, etirees le long du courant f : la moyenne de trois points en file. Tourner p dans le sens du courant ferait des anneaux loin de l'origine, ou un rien de courbure deplace tout le dessin. */
+float3 MerFile(Texture3D Br, SamplerState BrS, float2 p, float2 f, float l, float z) { float3 s = 0.; for (int j = -1; j < 2; j++) s += SolBruit(Br, BrS, p/l + .22*j*f, z); return 1.65*(s/3. - .5); }
+
 /** T : les trains de vagues (Houle.ush) ; p : place (m) ; E : fond (m, negatif a terre) et 1 sur un lac ou une riviere ; D : pente du fond, ou leur courant (m/s) ; N : normale du maillage, pour la rondeur de la planete ; Vent : x, y ou il va, z sa vitesse a 10 m (m/s) ; Glisse : le chemin de ce qui flotte (m), z la cambrure des trains ; Risee : le chemin des rafales (m), z la part blanche d'ecume ; Courte : la variance des pentes de chaque vague courte. */
 FMer MerVue(Texture3D Br, SamplerState BrS, float4 T[12], float2 p, float loin, float plat, float3 N, float2 E, float2 D, float3 Vent, float3 Glisse, float3 Risee, float Courte[12], float Temps)
 {
@@ -22,8 +25,8 @@ FMer MerVue(Texture3D Br, SamplerState BrS, float4 T[12], float2 p, float loin, 
 	[branch] if (vite > .05)
 	{
 		float2 f = D/vite; float poids = 0.; float4 n = 0.;
-		for (int k = 0; k < 2; k++) { float t = frac(Temps/3. + .5*k), w = 1. - abs(2.*t - 1.); float2 b = p - D*3.*t; b = float2(b.x*f.x + b.y*f.y, b.y*f.x - b.x*f.y); n += w*float4(SolBruit(Br, BrS, b/float2(9., 4.5), .31 + .37*k).rg, SolBruit(Br, BrS, b/float2(5., 1.7), .77 + .29*k).gb); poids += w; }
-		n = n/poids - .5; float2 c = (n.xy*smoothstep(1., .1, pixel) + .8*n.zw*smoothstep(.3, .03, pixel))*min(.25 + .9*vite, 2.)*smoothstep(0., .25, E.x); g += float2(c.x*f.x - c.y*f.y, c.x*f.y + c.y*f.x);
+		for (int k = 0; k < 2; k++) { float t = frac(Temps/3. + .5*k), w = 1. - abs(2.*t - 1.); float2 b = p - D*3.*t; n += w*float4(MerFile(Br, BrS, b, f, 5.3, .31 + .37*k).rg, MerFile(Br, BrS, float2(.8*b.x - .6*b.y, .6*b.x + .8*b.y), float2(.8*f.x - .6*f.y, .6*f.x + .8*f.y), 1.9, .77 + .29*k).gb); poids += w; }
+		n /= poids; float2 c = (n.xy*smoothstep(1., .1, pixel) + .8*n.zw*smoothstep(.3, .03, pixel))*min(.25 + .9*vite, 2.)*smoothstep(0., .25, E.x); g += float2(c.x*f.x - c.y*f.y, c.x*f.y + c.y*f.x);
 		blanc = smoothstep(1.2, 4.5, vite); blanc = blanc*smoothstep(.95 - .7*blanc, 1.25 - .7*blanc, .5 + 1.5*n.x + 1.3*n.z);
 	}
 	// L'ecume : au large sur les cretes les plus cambrees (part couverte : Mer.h), pres du bord la ou ca deferle, et un lisere la ou l'eau finit. Les deux dernieres a l'oeil

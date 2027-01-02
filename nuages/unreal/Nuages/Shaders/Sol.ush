@@ -19,7 +19,7 @@ float4 SolVaguesDe(Texture3D Br, SamplerState BrS, float2 p, float pixel, float 
     float cap = .34 + (frac(float(i)*.618 + .31) - .5)*(.8 + .17*float(i)); float2 k = round(1024./l*float2(cos(cap), sin(cap)))*6.28318/1024.; float f = length(k), m = i%3 == 0 ? n.x : i%3 == 1 ? n.y : n.z, w = dot(k, q) - sqrt(9.81*f)*temps + 3.*(n.y - n.z) + 2.4*float(i), h = exp(sin(w) - 1.);
     if (i < 5) crete += .2*lerp(.466, h, voit); g += k/f*voit*sqrt(part[i])*3.05*max(1. + 2.6*(m - .5), 0.)*cos(w)*h;        // cretes pointues, creux larges ; 3.05 rend a cette forme un ecart-type de 1
   }
-  if (ride > 0.) g += ride*sqrt(.5*rides)*6.*(SolBruit(Br, BrS, p/3.7 + temps*float2(-.21, -.08), .85 + temps*.11).br - .5);
+  if (ride > 0.) g += ride*sqrt(.5*rides)*4.24*(SolBruit(Br, BrS, p/3.7 + temps*float2(-.21, -.08), .85 + temps*.11).br + SolBruit(Br, BrS, float2(.8*p.x - .6*p.y, .6*p.x + .8*p.y)/2.9 + temps*float2(-.19, -.17), .35 + temps*.13).br - 1.);      // deux dessins de tailles et de sens differents : un seul se repetait tous les 3,7 m
   return float4(g, reste, crete);
 }
 float4 SolVagues(Texture3D Br, SamplerState BrS, float2 p, float pixel, float temps, float vent) { float part[12]; for (int i = 0; i < 12; i++) part[i] = .8*(.003 + .00512*vent)/12.; return SolVaguesDe(Br, BrS, p, pixel, temps, part, .2*(.003 + .00512*vent), clamp(.8*vent*vent, 14., 260.)); }
