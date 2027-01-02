@@ -27,7 +27,7 @@ RENDU = VUE + """
 float3 d = (WP - Oeil)/100.; float l = length(d); d /= l;
 if (v.Tuiles > 0. && l < NuageMilieu(v, Oeil/100., d)) return 0.;      // la visite met la boite autour de l'oeil : chaque rayon n'y croise qu'une face
 float4 r = 0.; float z = dot(d, Avant); float2 u = float2(dot(d, Droite), -dot(d, Haut))/max(z, 1e-4)/Champ.xy;
-if (z > 0. && all(abs(u) < 1.)) { u = u*.5 + .5; r = Texture2DSampleLevel(Nue, NueSampler, u, 0); float2 n = Texture2DSampleLevel(NueLoin, NueLoinSampler, u, 0).yz*1000.; r *= saturate((Fond/Prof*l - n.x)/max(3.4*n.y, 1.) + .5); }      // une montagne au milieu d'un nuage n'en cache que la part qui est derriere elle
+if (z > 0. && all(abs(u) < 1.)) { u = u*.5 + .5; r = Texture2DSampleLevel(Nue, NueSampler, u, 0); v.CoulSoleil = CoulSoleil; v.CoulCiel = CoulCiel; r = NuageDevant(v, d, r, Fond/Prof*l, Texture2DSampleLevel(NueLoin, NueLoinSampler, u, 0)); }      // une montagne au milieu d'un nuage ou de la brume n'en cache que la part qui est derriere elle
 return r*Local;
 """
 OMBRE = VUE + "float3 q = WP/100. - Pied; return lerp(1., NuageOmbre(Im, ImSampler, Im, ImSampler, Im, ImSampler, Im, ImSampler, v, float3(dot(q, AxeX), dot(q, AxeY), dot(q, AxeZ) + 7.848e-8*dot(q, q)*dot(AxeZ, AxeZ))), Local);"      # le sol suit la courbure de la Terre ; son altitude reste 0, sauf dans la visite, qui donne AxeZ
@@ -78,7 +78,7 @@ def cree_materiau():
     noeud = lambda classe, y, x=-800: dessin.create_material_expression(m, classe, x, y)
     e = {"WP": noeud(unreal.MaterialExpressionWorldPosition, 0), "Oeil": noeud(unreal.MaterialExpressionCameraPositionWS, 80), "Fond": noeud(unreal.MaterialExpressionSceneDepth, 160), "Prof": noeud(unreal.MaterialExpressionPixelDepth, 240),
          "Nue": image(noeud, images["Nue"], 720), "NueLoin": image(noeud, images["NueLoin"], 800), "Etire": nombre(noeud, "Etire", 910, 0.), "EtireZ": nombre(noeud, "EtireZ", 915, 0.), "Local": nombre(noeud, "Local", 920, 1.)}
-    for i, (nom, v) in enumerate({**FORME, **REGARD}.items()): e[nom] = couleur(noeud, nom, 960 + 200 * i, v)
+    for i, (nom, v) in enumerate({**FORME, **REGARD, "CoulSoleil": (1, 1, 1), "CoulCiel": (.1, .1, .1)}.items()): e[nom] = couleur(noeud, nom, 960 + 200 * i, v)
     c = calcule(noeud, RENDU, unreal.CustomMaterialOutputType.CMOT_FLOAT4, 300, e, ["/Plugin/Nuages/Rendu.ush"])
     branche(noeud, c, unreal.MaterialProperty.MP_EMISSIVE_COLOR, unreal.MaterialProperty.MP_OPACITY)
     dessin.recompile_material(m); actifs.save_loaded_asset(m)

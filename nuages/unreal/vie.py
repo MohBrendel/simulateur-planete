@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""La meteo de la visite. Elle part des vingt jours calcules avec la carte de la planete, puis avance pendant que l'on joue, trois heures a la fois, avec toujours quelques heures d'avance.
+"""La meteo de la visite. Elle part des deux jours calcules avec la carte de la planete, puis avance pendant que l'on joue, trois heures a la fois, avec toujours quelques heures d'avance.
 
   python3 nuages/unreal/vie.py --test     une petite planete : les fichiers que le jeu lit, et la reprise
 Le jeu la lance (Visite.cpp, par genere.py --vit) et lui dit l'heure qu'il est dans besoin.txt."""
 import glob, math, os, sys, time
 ICI = os.path.dirname(os.path.abspath(__file__)); RACINE = os.path.dirname(os.path.dirname(ICI)); [sys.path.insert(0, d) for d in (RACINE + "/nuages", ICI) if d not in sys.path]
+JOURS = 2                        # en mailles de 290 km, avant le jour qui donne leur finesse aux vents. Au bout de trois jours, le vent au sol fait les deux tiers de ce qu'il fait au bout de vingt ; il se leve en jouant
 PAS, FILM, PASSE = 3, 5, 16      # heures entre deux images ; images des nuages lointains, et de l'air, que le jeu garde. Les memes dans visite.py et Visite.cpp
 CHAMPS = "ps Q Ts sol fond etages eaux".split()
 
@@ -42,7 +43,7 @@ class Vie:
         g = monde(gros); avant = os.path.dirname(terre) + "/meteo.npz"
         if os.path.exists(avant) and str(np.load(avant)["nom"]) == marque(terrain): remet(g, np.load(avant))
         else:      # planete generee avant que la carte garde sa meteo
-            for j in range(20): g.avance(86400.); dit(.5 * (j + 1) / 20, f"La météo de toute la planète : jour {j + 1} sur 20")
+            for j in range(JOURS): g.avance(86400.); dit(.5 * (j + 1) / JOURS, f"La météo de toute la planète : jour {j + 1} sur {JOURS}")
         globe.resserre(g, p); p.courants.duree = 0.; self.t0, self.i, self.passe, self.colonnes, self.nues, self.vents = p.t + 86400., 1 - self.garde, [p.Q[1:].astype(np.float32)], [self.colonne()], [], []
         while self.i < 0: self.avance(False); dit(.5 + .4 * (1 + self.i / self.garde), "La météo prend ses détails")
         self.nues, self.vents = [self.nue()], [self.vent()]

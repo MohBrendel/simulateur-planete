@@ -22,6 +22,7 @@ FString NuagesDonnees();
 void NuagesOublieSol();
 NuagesSol::D3& NuagesAncre();
 NuagesSol::Arrivee& NuagesArrivee();
+const NuagesSol::Terrain& NuagesLeSol();
 
 TArray<float> ANuagesGeneration::Valeurs; FString ANuagesGeneration::Etat; float ANuagesGeneration::Progres = 0.f; int32 ANuagesGeneration::Tirage = 8; bool ANuagesGeneration::bNeuve = false;
 FProcHandle ANuagesGeneration::Travail; ANuagesGeneration::ETache ANuagesGeneration::Tache = ANuagesGeneration::ETache::Aucune;
@@ -110,6 +111,12 @@ void ANuagesGeneration::Visiter(bool bPied)
 	NuagesArrivee() = bPied ? NuagesSol::Arrivee{ true, 0.f, 0.f } : NuagesSol::Arrivee(); Part(TEXT("Visite"));
 }
 
+void ANuagesGeneration::Perdiguere()
+{
+	const NuagesSol::Vrai& V = NuagesLeSol().Perdi; if (!V.N) { Etat = TEXT("Relief du Perdiguère introuvable : ferme Unreal, puis relance python3 nuages/unreal/installe.py"); return; }
+	NuagesAncre() = V.Ou(NuagesSol::VUES[0].x, NuagesSol::VUES[0].y); NuagesArrivee() = NuagesSol::Arrivee{ true, 0.f, 0.f, 0 }; Part(TEXT("Visite"));
+}
+
 void ANuagesGeneration::Quitte() { UKismetSystemLibrary::QuitGame(this, Cast<APlayerController>(GetController()), EQuitPreference::Quit, false); }
 
 void ANuagesGeneration::Annule()
@@ -136,6 +143,7 @@ void ANuagesGeneration::Surveille()
 	}
 	FString Mienne, Faite; const bool bMienne = FFileHelper::LoadFileToString(Mienne, *FPaths::Combine(Dossier, TEXT("planete.txt"))), bFaite = FFileHelper::LoadFileToString(Faite, *FPaths::Combine(Dossier, TEXT("visite.txt")));      // la planete gardee, et celle dont la visite est prete
 	Visite = Travaille() && Tache == ETache::Visite ? ENuageVisite::EnCours : !bMienne ? ENuageVisite::Rien : bFaite && Mienne == Faite && FPaths::FileExists(FPaths::Combine(Dossier, TEXT("../vie.npz"))) ? ENuageVisite::Prete : ENuageVisite::APreparer;
+	bPerdiguere = FPaths::FileExists(FPaths::Combine(Dossier, TEXT("../perdiguere.bin")));
 	for (int32 I = 0; I < Existe.Num(); ++I) Existe[I] = FPaths::FileExists(FPaths::Combine(Dossier, FString(Cartes()[I].Cle) + TEXT(".carte")));
 	int32 Voit = Carte; if (!Existe[Voit]) Voit = Existe[2] ? 2 : Existe[1] ? 1 : Voit;      // pas encore calculee : les plaques en attendant
 	const FString Fichier = FPaths::Combine(Dossier, FString(Cartes()[Voit].Cle) + TEXT(".carte")); const int64 Date = Existe[Voit] ? IFileManager::Get().GetTimeStamp(*Fichier).GetTicks() + Voit : 0;

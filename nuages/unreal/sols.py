@@ -2,14 +2,14 @@
 """Les matieres du sol et des rochers, calculees grain par grain : python3 unreal/sols.py ecrit Ton.film et Pente.film dans Nuages/Donnees. --image : une planche, dans apercu/sols.png.
 
 Chaque matiere est un carre de 2 m qui se repete, en 2048 points : un millimetre par point. On calcule sa hauteur en millimetres et son ton (1 : la moyenne ; la vraie couleur vient de la roche, Sol.h) ;
-les pentes, donc les reflets et les ombres fines, se deduisent de la hauteur. Par-dessus, a l'echelle de plusieurs metres, les vraies parois et les vrais eboulis : photos.zip, a cote du dossier nuages (images tirees des photos des Pyrenees et de Corse par matieres.py). Sans lui, les roches calculees les remplacent. Tailles de grains, proportions des mineraux et rides du sable : ordres de grandeur connus. Forces et contrastes : regles a l'oeil."""
+les pentes, donc les reflets et les ombres fines, se deduisent de la hauteur. Par-dessus, a l'echelle de plusieurs metres, les vraies parois et les vrais eboulis : photos-perdiguere.zip et photos.zip, a cote du dossier nuages (images tirees des photos des Pyrenees et de Corse par matieres.py). Sans lui, les roches calculees les remplacent. Tailles de grains, proportions des mineraux et rides du sable : ordres de grandeur connus. Forces et contrastes : regles a l'oeil."""
 import ctypes as C, os, sys
 import numpy as np
 ICI = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, os.path.dirname(ICI)); DONNEES = os.path.join(ICI, "Nuages/Donnees")
 N, COTE = 2048, 2000.      # points, millimetres
 NOMS = "granite lave calcaire gres gres_tranche schiste schiste_tranche gravier terre sable neige".split()      # l'ordre des couches : le meme dans Sol.h et Terrain.ush
 PHOTOS = {"GranitePatine": (.42, "granite"), "RhyoliteParoi": (.50, "lave"), "CorneenneParoi": (.40, "schiste_tranche"), "Granite": (.28, "calcaire"), "GraniteEboulis": (.55, "gravier"), "RhyoliteEboulis": (.45, "gravier")}      # les couches suivantes : pente moyenne, reglee a l'oeil, et ce qui les remplace
-ZIP = os.path.join(os.path.dirname(os.path.dirname(ICI)), "photos.zip")
+ZIPS = [os.path.join(os.path.dirname(os.path.dirname(ICI)), f) for f in ("photos-apprises.zip", "photos-perdiguere.zip", "photos.zip")]      # le premier qui a la matiere l'emporte ; photos-apprises : matieres.py apprend
 
 
 def rugueux(s, H, grand, petit=0., etire=(1, 1)):
@@ -118,11 +118,12 @@ def cassure(s, bancs):
 def photo(nom):
     """Une matiere photographiee : ton et hauteur, inclinaison, puis sa couleur, divisee par la moyenne (128 : la moyenne)."""
     import io, zipfile
+    la = next((z for z in ZIPS if os.path.exists(z) and f"{nom}_Couleur.jpg" in zipfile.ZipFile(z).namelist()), None)
     from PIL import Image
     pente, sinon = PHOTOS[nom]; h0, t0 = cassure(200 + 7 * list(PHOTOS).index(nom), nom == "CorneenneParoi") if "Eboulis" not in nom else (np.zeros((N, N), np.float32), 1.); X, Y = ((np.roll(h0, -1, a) - np.roll(h0, 1, a)) * N / 2 for a in (1, 0))
     def pose(t, h, sx, sy): sx, sy = sx + X, sy + Y; l = np.sqrt(1 + sx * sx + sy * sy); return np.stack([np.clip(t * t0 / (t * t0).mean(), 0, 2) / 2, np.clip(h + (h0 - h0.mean()) * 5, 0, 1)], -1), np.stack([.5 - .5 * sx / l, .5 - .5 * sy / l], -1)
-    if not os.path.exists(ZIP): t, p = matiere(sinon); n = p * 2 - 1; n = n * .5 / np.sqrt(np.maximum(1 - (n * n).sum(-1, keepdims=True), .05)); return *pose(t[..., 0] * 2, t[..., 1], -n[..., 0], -n[..., 1]), np.full((N // 2, N // 2, 4), 128 / 255, np.float32)
-    with zipfile.ZipFile(ZIP) as z: c, h = (np.asarray(Image.open(io.BytesIO(z.read(f"{nom}_{k}.jpg"))).convert(m), np.float32) / 255 for k, m in (("Couleur", "RGB"), ("Hauteur", "L")))
+    if not la: t, p = matiere(sinon); n = p * 2 - 1; n = n * .5 / np.sqrt(np.maximum(1 - (n * n).sum(-1, keepdims=True), .05)); return *pose(t[..., 0] * 2, t[..., 1], -n[..., 0], -n[..., 1]), np.full((N // 2, N // 2, 4), 128 / 255, np.float32)
+    with zipfile.ZipFile(la) as z: c, h = (np.asarray(Image.open(io.BytesIO(z.read(f"{nom}_{k}.jpg"))).convert(m), np.float32) / 255 for k, m in (("Couleur", "RGB"), ("Hauteur", "L")))
     assert c.shape == (N, N, 3) and h.shape == (N, N), nom
     c = np.where(c < .04045, c / 12.92, ((c + .055) / 1.055)**2.4); ton = c @ np.float32([.2126, .7152, .0722]); ton = np.clip(ton / ton.mean(), 0, 2); sx, sy = ((np.roll(h, -1, a) - np.roll(h, 1, a)) for a in (1, 0)); g = np.hypot(sx, sy); k = pente / g.mean() / np.sqrt(1 + (2 * g / g.mean() * pente)**2) * 1.35      # les aretes les plus vives s'adoucissent
     o = c.reshape(N // 2, 2, N // 2, 2, 3).mean((1, 3)); o = o / o.mean((0, 1)); o /= (o @ np.float32([.2126, .7152, .0722]))[..., None]; return *pose(ton, h, sx * k, sy * k), np.dstack([np.clip(o / 2, 0, 1), np.ones_like(o[..., :1])]).astype(np.float32)
@@ -141,12 +142,21 @@ def film(nom, couches, dossier):
     os.replace(chemin + ".tmp", chemin)
 
 
+def patine(dossier):
+    """La couleur apprise de chaque roche, que Sol.h lit : patine.txt, a cote de sol.bin."""
+    import zipfile
+    os.makedirs(dossier, exist_ok=True); t = b""
+    if os.path.exists(ZIPS[0]):
+        with zipfile.ZipFile(ZIPS[0]) as z: t = z.read("patine.txt") if "patine.txt" in z.namelist() else b""
+    open(dossier + "/patine.txt", "wb").write(t)
+
+
 def cree(dossier=DONNEES):
     """Rien a refaire tant que ce fichier n'a pas change."""
     import concurrent.futures as cf, hashlib
-    note, version = dossier + "/sols.txt", hashlib.sha1(open(__file__, "rb").read() + (open(ZIP, "rb").read() if os.path.exists(ZIP) else b"")).hexdigest()
+    note, version = dossier + "/sols.txt", hashlib.sha1(open(__file__, "rb").read() + b"".join(open(z, "rb").read() for z in ZIPS if os.path.exists(z))).hexdigest()
     if os.path.exists(note) and open(note).read() == version and all(os.path.exists(f"{dossier}/{n}.film") for n in ("Ton", "Pente", "Teinte")): return
-    print("Les matieres du sol (deux minutes)" + ("" if os.path.exists(ZIP) else " ; sans photos.zip, les parois restent calculees"), flush=True); os.makedirs(dossier, exist_ok=True)
+    patine(dossier); print("Les matieres du sol (deux minutes)" + ("" if os.path.exists(ZIPS[-1]) else " ; sans photos.zip, des parois restent calculees"), flush=True); os.makedirs(dossier, exist_ok=True)
     with cf.ThreadPoolExecutor(3) as ex: m = list(ex.map(matiere, NOMS)); v = list(ex.map(photo, PHOTOS))
     film("Ton", [x[0] for x in m + v], dossier); film("Pente", [x[1] for x in m + v], dossier); film("Teinte", [x[2] for x in v], dossier); open(note, "w").write(version)
 

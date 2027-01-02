@@ -145,6 +145,7 @@ public:
 	void Annule();
 	void Garde();      // la planete calculee devient celle de la visite
 	void Prepare();    // ce qu'il faut pour la visiter : glaces, relief a 5 km, meteo fine
+	void Perdiguere();                                           // a pied, dans le vrai relief des photos
 	void Visiter(bool bPied);                                    // de l'espace, ou a pied au lieu choisi sur le globe
 	void Part(const TCHAR* Ou) { Vers = Ou; Images = 0; }      // vers une autre partie, une fois « Chargement » affiche
 	void Quitte();
@@ -163,7 +164,7 @@ public:
 	static int32 Tirage;
 	static bool bNeuve;                                          // une planete finie, pas encore gardee
 
-	ENuageVisite Visite = ENuageVisite::Rien;
+	ENuageVisite Visite = ENuageVisite::Rien; bool bPerdiguere = false;
 	const TCHAR* Vers = nullptr;
 	bool bAccueil = true;
 	TArray<uint8> Existe;                                         // 1 : cette carte est calculee

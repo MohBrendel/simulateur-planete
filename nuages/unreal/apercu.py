@@ -148,6 +148,14 @@ def verifie():
     for V in (3., 10., 26.):
         p[next(k for k in p if k.split(".")[-1] == "V")] = V; o.bind_to_image(0, read=False, write=True); p.run(64, 64); q = np.frombuffer(o.read(), np.float32).reshape(-1, 4); mer, blanc = (q[:, :2] ** 2).sum(1).mean() + q[0, 2], (q[:, 3] > .28).mean()
         print(f"mer, vent {V:.0f} m/s : variance des pentes {mer:.4f} au lieu de {.003 + .00512 * V:.4f}, ecume {100 * blanc:.1f} % au lieu de {100 * min(3.84e-6 * V ** 3.41, 1):.1f}"); assert .75 < mer / (.003 + .00512 * V) < 1.3 and abs(blanc - 3.84e-6 * V ** 3.41) < .08
+    # Une riviere qui tourne a les memes rides pres de l'origine et a des kilometres : tournees dans le sens du courant, elles devenaient des anneaux
+    s = s.split("[numthreads")[0].replace("float V;", "float Loin;") + "".join(re.sub(r"#include.*|#pragma once", "", lit(f)) for f in ("Houle.ush", "Mer.ush")) + "[numthreads(8, 8, 1)] void Dessine(uint3 id : SV_DispatchThreadID) { float2 q = float2(id.xy)*.02; float a = .5 + .1*(sin(q.x/9.) + cos(q.y/13.)); float4 T[12]; float C[12]; for (int i = 0; i < 12; i++) { T[i] = float4(.1, .1, 0., 0.); C[i] = 0.; } Sortie[id.xy] = float4(MerVue(Br, BrS, T, q + Loin*float2(1., .7), 5., 1., float3(0., 0., 1.), float2(1., 1.), .4*float2(cos(a), sin(a)), float3(1., 0., 0.), 0., 0., C, 40.).Normale, 0.); }"
+    p = g.ctx.compute_shader(re.sub(r"(layout\([^)]*\) )?uniform sampler3D", "layout(binding = 2) uniform sampler3D", glsl(s, "Dessine"))); loin = []
+    for L in (0., 3000., 12000.): p[next(k for k in p if k.split(".")[-1] == "Loin")] = L; o.bind_to_image(0, read=False, write=True); p.run(64, 64); loin.append(np.abs(np.diff(np.frombuffer(o.read(), np.float32).reshape(512, 512, 4)[..., :2], axis=1)).mean())
+    print("rides d'une riviere a 0, 3 et 12 km de l'origine, ecart entre voisins :", *(f"{x:.4f}" for x in loin)); assert max(loin) < 1.3 * min(loin)
+    # Un lac profond va du bleu presque noir au bleu tres pale selon sa farine de roche ; au bord, on voit le fond
+    p = g.ctx.compute_shader(glsl(s.split("[numthreads")[0] + "[numthreads(8, 8, 1)] void Dessine(uint3 id : SV_DispatchThreadID) { Sortie[id.xy] = MerCorps(id.x == 0 ? 0. : 40., id.y, 1.) + 0.*Loin; }", "Dessine")); o.bind_to_image(0, read=False, write=True); p.run(1, 1); q = np.frombuffer(o.read(), np.float32).reshape(512, 512, 4); noir, pale = q[0, 1], q[1, 1]
+    print("lac profond, eau pure puis farine de roche :", noir[:3].round(3), pale[:3].round(3)); assert noir[:3].max() < .03 and noir[2] > 2 * noir[0] and pale[2] > .18 and pale[2] > pale[1] > pale[0] and noir[3] < 1e-3 and q[0, 0, 3] > .97
     print("Tout est bon.")
 
 

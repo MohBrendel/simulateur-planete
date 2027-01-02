@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """Les calculs que lance le jeu (Generation.cpp) ; il lit les cartes et l'avancement (etat.txt) a mesure.
 
-  python3 genere.py --calcule dossier 8 plaques=12 mer=30      plaques, relief, climat, puis vingt jours de meteo en mailles de 290 km, sans toucher a la planete actuelle
+  python3 genere.py --calcule dossier 8 plaques=12 mer=30      plaques, relief, climat, puis deux jours de meteo en mailles de 290 km, sans toucher a la planete actuelle
   python3 genere.py --garde dossier                            la planete calculee remplace l'actuelle, dans out/
   python3 genere.py --visite dossier                           glaces, relief a 5 km, debut de la meteo : tout ce que lit la visite (voir visite.py)
   python3 genere.py --vit dossier                              la meteo avance pendant que l'on visite (voir vie.py)"""
 import os, shutil, subprocess, sys
 ICI = os.path.dirname(os.path.abspath(__file__)); RACINE = os.path.dirname(os.path.dirname(ICI)); DOSSIER, ESSAI = ICI + "/Nuages/Donnees/Generation", RACINE + "/out_essai"
-W, H, JOURS = 2048, 1024, 20
+W, H = 2048, 1024
 SORTIES = ("planete", "colonnes", "panaches", "terre", "structure", "couches", "vent")      # ce que ./planete et ./terre ecrivent, et que la suite relit
 
 # Une couleur par grandeur : une teinte du sombre au clair pour ce qui va de peu a beaucoup, deux teintes autour d'un gris pour ce qui a un milieu (0 degC, 1002 hPa : la pression moyenne de cette planete)
@@ -131,13 +131,13 @@ class Atlas:
         return np.where(np.asarray(i) > 127, 1.9, c)[..., None]
 
 
-def meteo(dossier, planete_, h, suit=lambda jour: None):
-    sys.path.insert(0, RACINE + "/nuages"); import planete
+def meteo(dossier, planete_, h, suit=lambda jour, sur: None):
+    sys.path[:0] = [ICI, RACINE + "/nuages"]; import planete, vie
     p = planete.Planete(32, 6371e3, 24., planete.Releve(planete_ + "/out/terre.bin")); atlas = Atlas(p, h)
-    for j in range(JOURS):
-        p.avance(86400.); suit(j + 1)
-        if j % 4 == 3: atlas.dessine(dossier, p)
-    assert abs(p.ps).max() < 2e5, "la meteo s'est emballee"; sys.path.insert(0, ICI); import vie; vie.garde(planete_ + "/out/meteo.npz", **vie.etat(p), nom=vie.marque(p.terrain)); return p      # la visite repartira de la
+    for j in range(vie.JOURS):
+        p.avance(86400.); suit(j + 1, vie.JOURS)
+        atlas.dessine(dossier, p)
+    assert abs(p.ps).max() < 2e5, "la meteo s'est emballee"; vie.garde(planete_ + "/out/meteo.npz", **vie.etat(p), nom=vie.marque(p.terrain)); return p      # la visite repartira de la
 
 
 def calcule(dossier, tirage):
@@ -153,7 +153,7 @@ def calcule(dossier, tirage):
     if t.returncode: raise RuntimeError("le calcul des plaques s'est arrêté")
     dit(dossier, .4, "Côtes, chaînes, fleuves et climat : environ deux minutes")
     if subprocess.run([RACINE + "/terre"], cwd=ESSAI).returncode: raise RuntimeError("le calcul du relief s'est arrêté")
-    dit(dossier, .8, "Les cartes du sol"); h = terrain(dossier, ESSAI); dit(dossier, .84, "La météo"); meteo(dossier, ESSAI, h, lambda j: dit(dossier, .84 + .15 * j / JOURS, f"La météo : jour {j} sur {JOURS}")); dit(dossier, 1, "Planète prête")
+    dit(dossier, .8, "Les cartes du sol"); h = terrain(dossier, ESSAI); dit(dossier, .84, "La météo"); meteo(dossier, ESSAI, h, lambda j, sur: dit(dossier, .84 + .15 * j / sur, f"La météo : jour {j} sur {sur}")); dit(dossier, 1, "Planète prête")
 
 
 def garde(dossier):
@@ -182,10 +182,11 @@ def vit(dossier): sys.path.insert(0, ICI); import vie; vie.vit(os.path.dirname(d
 
 def accueil():
     """Pour installe.py : dit au jeu comment lancer ces calculs, et dessine la planete actuelle si elle ne l'est pas encore."""
-    os.makedirs(DOSSIER, exist_ok=True); ecrit(DOSSIER + "/lance.txt", f"{sys.executable}|{os.path.abspath(__file__)}".encode("utf-8"))
+    sys.path.insert(0, ICI); import perdiguere
+    os.makedirs(DOSSIER, exist_ok=True); perdiguere.pose(os.path.dirname(DOSSIER)); ecrit(DOSSIER + "/lance.txt", f"{sys.executable}|{os.path.abspath(__file__)}".encode("utf-8"))
     if not all(os.path.exists(f"{RACINE}/out/{f}.bin") for f in SORTIES): return
     ecrit(DOSSIER + "/planete.txt", empreinte())
-    if not os.path.exists(DOSSIER + "/satellite.carte"): print("\n== Cartes de la planete actuelle (une minute)", flush=True); meteo(DOSSIER, RACINE, terrain(DOSSIER, RACINE), lambda j: print(f"jour {j} sur {JOURS}", flush=True)); dit(DOSSIER, 1, "Ta planète actuelle")
+    if not os.path.exists(DOSSIER + "/satellite.carte"): print("\n== Cartes de la planete actuelle (une minute)", flush=True); meteo(DOSSIER, RACINE, terrain(DOSSIER, RACINE), lambda j, sur: print(f"jour {j} sur {sur}", flush=True)); dit(DOSSIER, 1, "Ta planète actuelle")
 
 
 if __name__ == "__main__":

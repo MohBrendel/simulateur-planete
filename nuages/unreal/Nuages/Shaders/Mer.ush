@@ -1,14 +1,27 @@
-// L'eau des mers et des lacs de la visite : la houle souleve le maillage (Houle.ush), les vagues plus courtes et l'ecume sont peintes ; leur force vient de Mer.h. La transparence est celle d'Unreal (Single Layer Water).
+// L'eau des mers et des lacs de la visite : la houle souleve le maillage (Houle.ush), les vagues plus courtes et l'ecume sont peintes ; leur force vient de Mer.h. La matiere est opaque, comme celle du sol : sa couleur vient du fond, et des trous laissent voir la rive sous l'eau. La matiere speciale d'Unreal (Single Layer Water) semblait ne pas s'afficher en niveau graphique SM5.
 #pragma once
 #include "/Plugin/Nuages/Houle.ush"
 #include "/Plugin/Nuages/Sol.ush"
 
-struct FMer { float3 Normale; float Rugueux; float Ecume; };
+struct FMer { float3 Normale; float Rugueux; float Ecume; float3 Teinte; float Trou; };
 
-/** T : les trains de vagues (Houle.ush) ; p : place (m) ; E : fond (m, negatif a terre) et 1 sur un lac ou une riviere ; D : pente du fond, ou leur courant (m/s) ; N : normale du maillage, pour la rondeur de la planete ; Vent : x, y ou il va, z sa vitesse a 10 m (m/s) ; Glisse : le chemin de ce qui flotte (m), z la cambrure des trains ; Risee : le chemin des rafales (m), z la part blanche d'ecume ; Courte : la variance des pentes de chaque vague courte. */
+/** Des rides de l metres, etirees le long du courant f : la moyenne de trois points en file. Tourner p dans le sens du courant ferait des anneaux loin de l'origine, ou un rien de courbure deplace tout le dessin. */
+float3 MerFile(Texture3D Br, SamplerState BrS, float2 p, float2 f, float l, float z) { float3 s = 0.; for (int j = -1; j < 2; j++) s += SolBruit(Br, BrS, p/l + .22*j*f, z); return 1.65*(s/3. - .5); }
+
+/** La couleur de l'eau. fond (m) ; farine : 0 dans une eau pure, presque noire, 1 sous un glacier, d'un bleu laiteux ; regard : 1 a la verticale. rgb : ce que l'eau renvoie, a : la part du fond que l'on voit a travers.
+    Absorption de l'eau pure : Pope et Fry 1997. Part renvoyee par une eau sans fond : .33 b/(a + b), Gordon 1975. shortcut: ce que portent les deux eaux extremes est regle a l'oeil. */
+float4 MerCorps(float fond, float farine, float regard)
+{
+	float3 renvoie = exp(lerp(log(float3(.0006, .0013, .0024)), log(float3(.13, .17, .25)), farine)), retient = float3(.350, .078, .042) + .45*renvoie, perdu = .33*renvoie/(retient + renvoie);
+	float chemin = max(fond, 0.)*(1. + 1./sqrt(1. - .565*(1. - regard*regard))); float3 passe = exp(-(retient + renvoie)*chemin);      // la lumiere descend, puis revient vers l'oeil, pliee par la surface (indice 1,33)
+	float trou = passe.r*(1. - (.02 + .98*pow(1. - regard, 5.)));      // le rouge s'eteint d'abord : ce que le bleu garde du fond reste dans la couleur
+	return float4((perdu*(1. - passe) + float3(.23, .225, .21)*(passe - passe.r))/max(1. - passe.r, .02), trou);
+}
+
+/** T : les trains de vagues (Houle.ush) ; p : place (m) ; E : fond (m, negatif a terre), et 0 en mer, de 1 a 2 sur un lac ou une riviere : 1 et la farine de roche ; D : pente du fond, ou leur courant (m/s) ; N : normale du maillage, pour la rondeur de la planete ; Vent : x, y ou il va, z sa vitesse a 10 m (m/s) ; Glisse : le chemin de ce qui flotte (m), z la cambrure des trains ; Risee : le chemin des rafales (m), z la part blanche d'ecume ; Courte : la variance des pentes de chaque vague courte. */
 FMer MerVue(Texture3D Br, SamplerState BrS, float4 T[12], float2 p, float loin, float plat, float3 N, float2 E, float2 D, float3 Vent, float3 Glisse, float3 Risee, float Courte[12], float Temps)
 {
-	FMer r;
+	FMer r; float farine = saturate(E.y - 1.); E.y = saturate(E.y);
 	float pixel = loin*.0009/max(plat, .04); float4 o = Houle(T, p.x, p.y, E.x, D.x, D.y, pixel)*step(E.y, 0.); float h = o.x, eau = E.x + h;      // eau : ce qu'il en reste ici, vague comprise
 	// Les vagues de moins de 12 m, que le vent du moment leve et que le courant emporte ; elles s'eteignent sur les derniers decimetres
 	float calme = smoothstep(.02, .6, eau)*(1. - .5*E.y); float2 q = p - Glisse.xy, sens = dot(Vent.xy, Vent.xy) > .5 ? Vent.xy : float2(1., 0.);
@@ -22,8 +35,8 @@ FMer MerVue(Texture3D Br, SamplerState BrS, float4 T[12], float2 p, float loin, 
 	[branch] if (vite > .05)
 	{
 		float2 f = D/vite; float poids = 0.; float4 n = 0.;
-		for (int k = 0; k < 2; k++) { float t = frac(Temps/3. + .5*k), w = 1. - abs(2.*t - 1.); float2 b = p - D*3.*t; b = float2(b.x*f.x + b.y*f.y, b.y*f.x - b.x*f.y); n += w*float4(SolBruit(Br, BrS, b/float2(9., 4.5), .31 + .37*k).rg, SolBruit(Br, BrS, b/float2(5., 1.7), .77 + .29*k).gb); poids += w; }
-		n = n/poids - .5; float2 c = (n.xy*smoothstep(1., .1, pixel) + .8*n.zw*smoothstep(.3, .03, pixel))*min(.25 + .9*vite, 2.)*smoothstep(0., .25, E.x); g += float2(c.x*f.x - c.y*f.y, c.x*f.y + c.y*f.x);
+		for (int k = 0; k < 2; k++) { float t = frac(Temps/3. + .5*k), w = 1. - abs(2.*t - 1.); float2 b = p - D*3.*t; n += w*float4(MerFile(Br, BrS, b, f, 5.3, .31 + .37*k).rg, MerFile(Br, BrS, float2(.8*b.x - .6*b.y, .6*b.x + .8*b.y), float2(.8*f.x - .6*f.y, .6*f.x + .8*f.y), 1.9, .77 + .29*k).gb); poids += w; }
+		n /= poids; float2 c = (n.xy*smoothstep(1., .1, pixel) + .8*n.zw*smoothstep(.3, .03, pixel))*min(.25 + .9*vite, 2.)*smoothstep(0., .25, E.x); g += float2(c.x*f.x - c.y*f.y, c.x*f.y + c.y*f.x);
 		blanc = smoothstep(1.2, 4.5, vite); blanc = blanc*smoothstep(.95 - .7*blanc, 1.25 - .7*blanc, .5 + 1.5*n.x + 1.3*n.z);
 	}
 	// L'ecume : au large sur les cretes les plus cambrees (part couverte : Mer.h), pres du bord la ou ca deferle, et un lisere la ou l'eau finit. Les deux dernieres a l'oeil
@@ -32,6 +45,7 @@ FMer MerVue(Texture3D Br, SamplerState BrS, float4 T[12], float2 p, float loin, 
 	float gros = smoothstep(3., .8, pixel), bulles = .5*lerp(.5, SolBruit(Br, BrS, q/9., .2 + .03*Temps).g, gros) + lerp(.25, .3*SolBruit(Br, BrS, q/2.6, .6 + .05*Temps).r + .2*SolBruit(Br, BrS, q/.7, .9).b, smoothstep(.6, .1, pixel));
 	r.Ecume = .9*lerp(part, smoothstep(.59 - .32*part, .73 - .32*part, bulles)*smoothstep(0., .04, part), gros);      // .66 - .32 part : le seuil que le bruit depasse sur cette part de la surface
 	r.Ecume = max(r.Ecume, .85*blanc);
+	float4 corps = MerCorps(eau, E.y > 0. ? farine : .12 + .35*exp(-max(E.x, 0.)/2.), saturate(plat)); r.Teinte = lerp(corps.rgb, .8, r.Ecume); r.Trou = corps.a*(1. - r.Ecume);      // au bord de la mer, les vagues levent du sable
 	r.Normale = normalize(N - float3(g, 0.));
 	r.Rugueux = lerp(clamp(pow(v.z + .01*min(vite, 2.) + .4*pente*smoothstep(2., 6., pixel), .25), .03, 1.), .8, r.Ecume);
 	return r;

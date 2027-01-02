@@ -1,7 +1,7 @@
 // Dessine le sol de Sol.h sans Unreal, avec les memes morceaux que dans le jeu : une image et le temps de calcul.
 // g++ -O3 -march=x86-64-v3 -ffast-math -fopenmp -std=c++20 nuages/unreal/essais/sol.cpp -o sol
-// ./sol out/sol.bin image.ppm lat lon hauteur(m) cap(deg) plongee(deg) [L H finesse champ]    ou    ./sol out/sol.bin essai
-#include "../Nuages/Source/Nuages/Sol.h"
+// ./sol out/sol.bin image.ppm lat lon hauteur(m) cap(deg) plongee(deg) [L H finesse champ]    (ou « vrai x,y » au lieu de lat lon : metres autour du centre du Perdiguere)    ou    ./sol out/sol.bin essai
+#include "Remplit.h"
 #include <chrono>
 #include <cstdlib>
 #include <map>
@@ -28,8 +28,9 @@ int main(int c, char** v)
 {
 	static Terrain S; if (c < 3 || !S.Charge(v[1])) { std::fprintf(stderr, "usage : sol out/sol.bin image.ppm lat lon hauteur cap plongee [L H finesse champ]\n"); return 1; }
 	if (!std::strcmp(v[2], "essai")) return Essai(S);
-	const double la = std::atof(v[3]), lo = std::atof(v[4]), ha = std::atof(v[5]), cap = std::atof(v[6]) * Pi / 180., pl = std::atof(v[7]) * Pi / 180.; const int L = c > 8 ? std::atoi(v[8]) : 1600, H = c > 9 ? std::atoi(v[9]) : 900; const double fin = c > 10 ? std::atof(v[10]) : 2.5, champ = c > 11 ? std::atof(v[11]) : 60.;
-	const D3 z = Lieu_(la, lo), est = Unite(D3{ -z.y, z.x, 0. }), nord = Croix(z, est); const Point ici = S.Lis(z, .6f); const double sol = std::max(ici.h, ici.eau); const D3 o = z * (R + sol + ha), pr = nord * std::cos(cap) + est * std::sin(cap), av = Unite(pr * std::cos(pl) - z * std::sin(pl)), dr = Unite(Croix(av, z)), ha_ = Croix(dr, av), so = Unite(z * .45 + est * .75 + nord * .35);
+	const bool vrai = !std::strcmp(v[3], "vrai"); if (vrai && !S.Perdi.N) { std::fprintf(stderr, "perdiguere.bin manque\n"); return 1; } const double la = std::atof(v[3]), lo = std::atof(v[4]), ha = std::atof(v[5]), cap = std::atof(v[6]) * Pi / 180., pl = std::atof(v[7]) * Pi / 180.; const int L = c > 8 ? std::atoi(v[8]) : 1600, H = c > 9 ? std::atoi(v[9]) : 900; const double fin = c > 10 ? std::atof(v[10]) : 2.5, champ = c > 11 ? std::atof(v[11]) : 60.; double la_ = 0., lo_ = 0.; if (vrai) std::sscanf(v[4], "%lf,%lf", &la_, &lo_);
+	const D3 z = vrai ? S.Perdi.Ou(la_, lo_) : Lieu_(la, lo), est = Unite(D3{ -z.y, z.x, 0. }), nord = Croix(z, est); if (!vrai) Remplit(S, z, 20000., std::getenv("SANS") ? 0. : 4000.);      // le relief creuse, comme dans le jeu ; SANS=1 : sans l'etage a 4 m
+	const Point ici = S.Lis(z, .6f); const double sol = std::max(ici.h, ici.eau); const D3 o = z * (R + sol + ha), pr = nord * std::cos(cap) + est * std::sin(cap), av = Unite(pr * std::cos(pl) - z * std::sin(pl)), dr = Unite(Croix(av, z)), ha_ = Croix(dr, av), so = Unite(z * .45 + est * .75 + nord * .35);
 	// les morceaux : on les demande et on les calcule jusqu'a ce que tout soit la, comme dans le jeu mais sans limite de temps
 	std::map<Cle, Morceau> Tout; std::vector<Cle> vus; double t0 = Heure(); int tours = 0;
 	for (;; ++tours) { std::vector<Cle> dem; vus.clear(); auto D = [&](Cle k, double) { dem.push_back(k); }; auto P = [&](Cle k) { const auto q = Tout.find(k); return q == Tout.end() ? nullptr : &q->second; }; for (int f = 0; f < 6; ++f) { const Cle k{ f, 0, 0, 0 }; if (P(k)) Parcourt(k, o, fin, P, [&](Cle q) { vus.push_back(q); }, D); else D(k, 0.); } if (dem.empty()) break; std::vector<Morceau> m(dem.size());

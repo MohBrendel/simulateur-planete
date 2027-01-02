@@ -65,6 +65,16 @@ def lance(quoi, *commande):
     if r.returncode: sys.exit(f"\nEchec : {quoi}. Envoie-moi les 40 dernieres lignes ci-dessus.")
 
 
+def refus(projet, quand):
+    """Une matiere qu'Unreal refuse devient grise, sans un mot a l'ecran : la raison n'est que dans son dernier journal."""
+    journaux = sorted(glob.glob(os.path.join(os.path.dirname(projet), "Saved/Logs/*.log")), key=os.path.getmtime)
+    lignes = open(journaux[-1], encoding="utf-8", errors="replace").read().splitlines() if journaux else []; r = []
+    for i, l in enumerate(lignes):
+        if "Failed to compile Material" in l and "/Nuages/" in l: r += [x for x in lignes[i:i + 6] if x not in r]
+    if r: print(f"\nATTENTION, {quand}, Unreal a refuse une matiere. Envoie-moi ces lignes :\n" + "\n".join(r[:40]), flush=True)
+    return r
+
+
 def pose(de, vers):
     """Les donnees du jeu. La planete ne part avec lui que si sa visite est prete ; sinon il garde la sienne, ou en genere une."""
     lit = lambda f: open(f"{de}/Generation/{f}.txt").read() if os.path.exists(f"{de}/Generation/{f}.txt") else ""; prete = lit("planete") and lit("planete") == lit("visite")
@@ -97,7 +107,7 @@ def projet_et_moteur(choix):
 
 def main():
     projet, ue = projet_et_moteur([a for a in sys.argv[1:] if not a.startswith("--")])
-    editeur = f"{ue}/Engine/Binaries/Linux/UnrealEditor"; print("Projet :", projet, "\nUnreal :", ue)
+    editeur = f"{ue}/Engine/Binaries/Linux/UnrealEditor"; print("Projet :", projet, "\nUnreal :", ue); refus(projet, "la derniere fois")
     cibles = glob.glob(os.path.join(os.path.dirname(projet), "Source/*Editor.Target.cs"))
     if not cibles: sys.exit("Ce projet n'a pas de code C++ : dans Unreal, Tools > New C++ Class, puis relance.")
 
@@ -112,7 +122,7 @@ def main():
         if os.path.isfile(carte): shutil.move(carte, os.path.join(os.path.dirname(marque), time.strftime("Ciel_%Y%m%d_%H%M%S.umap")))
         lance("Creation des cartes (Unreal s'ouvre puis se referme ; long la premiere fois)", editeur, projet, f"-ExecutePythonScript={ICI}/cartes.py", "-stdout", "-FullStdOutLogOutput", "-nosplash")
         if not os.path.isfile(marque): sys.exit("Les cartes n'ont pas ete creees. Envoie-moi les lignes contenant « Python » ou « Nuages » ci-dessus.")
-        [os.environ.pop(k) for k in ("NUAGES_ICI", "NUAGES_MARQUE", "NUAGES_VERSION")]
+        [os.environ.pop(k) for k in ("NUAGES_ICI", "NUAGES_MARQUE", "NUAGES_VERSION")]; refus(projet, "pendant la creation des cartes")
     if "--jeu" in sys.argv: return jeu(projet, ue)
     print("\n== Ouverture d'Unreal : appuie sur Play (Alt+P), l'accueil s'affiche. ZQSD et souris pour voler ou marcher, Maj pour aller vite, E et A pour monter et descendre, Tab pour le menu, Echap pour quitter.", flush=True)
     subprocess.Popen([editeur, projet, "/Game/Nuages/Generation"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
@@ -122,6 +132,8 @@ if __name__ == "__main__":
     if "--test" in sys.argv:
         a = inscrit('{"FileVersion": 3, "Modules": [{"Name": "Nuage"}], "Plugins": [{"Name": "ModelingToolsEditorMode", "Enabled": true}]}', "/x"); assert inscrit(a, "/x") == a and '"Name": "Nuage"' in a and a.count("Enabled") == 4
         with tempfile.TemporaryDirectory() as d: os.makedirs(d + "/Nuages"); open(d + "/Nuages/Nuages.uplugin", "w").close(); a = inscrit(json.dumps({"AdditionalPluginDirectories": [d, "/autre"]}), "/x"); assert json.loads(a)["AdditionalPluginDirectories"] == ["/autre", "/x"]
+        with tempfile.TemporaryDirectory() as d:
+            os.makedirs(d + "/Saved/Logs"); assert not refus(d + "/a.uproject", "essai"); open(d + "/Saved/Logs/a.log", "w").write("x\nLogMaterial: Error: /P/Content/Nuages/M_Mer.uasset: Failed to compile Material for platform SF_VULKAN_SM5\nraison\n"); r = refus(d + "/a.uproject", "essai"); assert len(r) == 2 and r[1] == "raison"
         for x in ("", "[A]\nb=1\n", "[/Script/LinuxTargetPlatform.LinuxTargetSettings]\n+TargetedRHIs=SF_VULKAN_SM6\nc=2\n[/Script/WindowsTargetPlatform.WindowsTargetSettings]\n+TargetedRHIs=PCD3D_SM6\n"):
             b = sm5(x); assert sm5(b) == b and b.count("+TargetedRHIs=SF_VULKAN_SM5") == b.count("ExtendDefaultLuminanceRange=True") == 1 and "+TargetedRHIs=SF_VULKAN_SM6" not in b and all(l in b for l in x.splitlines() if "VULKAN" not in l)
         for x in ("", "[/Script/EngineSettings.GameMapsSettings]\nGameDefaultMap=/Engine/Maps/X\nEditorStartupMap=/Game/Y\n"): b = accueil(x); assert accueil(b) == b and b.count("GameDefaultMap=") == b.count("r.PSOPrecaching=0") == 1 and ("EditorStartupMap=/Game/Y" in b) == ("Editor" in x)

@@ -100,12 +100,31 @@ FTerrain TerrainMatiere(Texture2DArray Ton, SamplerState TonS, Texture2DArray Pe
 			}
 			total += fort;
 		}
+		float blocs = saturate(A.y)*(1. - roche), paroi_ = 1. - .8*blocs;      // les fentes debout d'une paroi n'ont rien a faire sur un eboulis
+		haut *= paroi_;
+		ton *= paroi_;
+		pigment *= paroi_;
+		creuse *= paroi_;
 		float raide = smoothstep(.97, .75, n.z), grande = lerp(nue, roche, pres), sort = lerp(grande, smoothstep(.2, .8, grande + 2.5*haut*raide + .8*haut), saturate(total))*(1. - glace), blanche = lerp(neige, smoothstep(0., 1., saturate(neige*3. - 1. - 3.*haut)), saturate(total)*(1. - glace)), lisse = max(blanche, glace);      // la roche sort sur les bosses, la neige et la terre restent dans les creux
 		float3 fond = lerp(terre, patine, sort*.85);
 		r.Teinte = lerp(pow(max(fond, 0.), 2.2)*lerp(1., max(1. + ton, .1)*max(1. + pigment, 0.), lerp(.35, .9, sort)*(1. - .85*glace)), pow(blanc, 2.2), blanche)*.65*tache;
 		creuse *= lerp(lerp(.2, .9 + .5*raide, sort), .2, lisse);
 		r.Normale = normalize(n - (creuse - n*dot(n, creuse)));
 		r.Rugueux = lerp(lerp(r.Rugueux, .55, glace), .7, blanche);
+		blocs *= 1. - blanche;
+		[branch] if (blocs > .02)      // un eboulis reste un tas de blocs, et non du sable, tant que l'oeil les separe : sa photo, a sa taille, puis de plus en plus grande
+		{
+			int e = paroi == 0 || paroi == 3 ? 4 : 5;
+			for (int j = 0; j < 3; j++)
+			{
+				float k = TERRAIN_COTE[e]*(j == 0 ? 1. : j == 1 ? .23 : .047), x = blocs*(j == 0 ? 1. : .6*(j == 1 ? smoothstep(60., 300., loin) : smoothstep(400., 1600., loin)));
+				float2 q = P.xy*k + .13;
+				float4 t = TerrainImage(Ton, TonS, Pente, PenteS, q, e1.xy*k, e2.xy*k, TERRAIN_PHOTOS + e);
+				r.Teinte *= lerp(1., max(t.x, .1)*max(Photo.SampleGrad(PhotoS, float3(q, e), e1.xy*k, e2.xy*k).rgb*1.2 + .4, 0.), x);
+				r.Normale -= x*(float3(t.zw, 0.) - n*dot(n, float3(t.zw, 0.)));
+			}
+			r.Normale = normalize(r.Normale);
+		}
 	}
 	[branch] if (pres <= 0.) return r;
 	float4 somme = 0.;      // ton, hauteur, rugosite, pente perdue, puis le poids
@@ -128,10 +147,20 @@ FTerrain TerrainMatiere(Texture2DArray Ton, SamplerState TonS, Texture2DArray Pe
 			float2 grand = p*cote_ + .37;
 			a *= cote_;
 			b *= cote_;
-			float4 g = TerrainImage(Ton, TonS, Pente, PenteS, grand, a, b, TERRAIN_PHOTOS + paroi);      // la vraie paroi, sur plusieurs metres
+			float k2 = TerrainGrain(p + 5., 128)*4. + 8., i2 = floor(k2), f2 = smoothstep(.35, .65, k2 - i2);
+			float4 g = 0.;      // la vraie paroi, sur plusieurs metres ; decalee d'une tache a l'autre, comme TerrainLit, sinon le carreau se voit revenir
+			float3 teinte = 0.;
+			for (int j2 = 0; j2 < 2; j2++)
+			{
+				float w2 = j2 == 0 ? 1. - f2 : f2;
+				[branch] if (w2 <= 0.) continue;
+				float2 q2 = grand + (i2 + j2)*float2(.7549, .5698);
+				g += w2*TerrainImage(Ton, TonS, Pente, PenteS, q2, a, b, TERRAIN_PHOTOS + paroi);
+				teinte += w2*Photo.SampleGrad(PhotoS, float3(q2, paroi), a, b).rgb;
+			}
 			float2 s = (.8*t.zw + .8*g.zw)*lerp(.2, 1., saturate(1.5*abs(dot(n, v))));      // vue de biais, une bosse cacherait la suivante : l'image seule ne le sait pas
 			float h = .45*t.y + .55*g.y, x = part*roche*exp2(8.*(h - .5));
-			pigments += x*(Photo.SampleGrad(PhotoS, float3(grand, paroi), a, b).rgb*2. - 1.)*.6;
+			pigments += x*(teinte*2. - 1.)*.6;
 			somme += x*float4(t.x*lerp(1., g.x, .9), h, TERRAIN_RUGUEUX[couche], TERRAIN_PENTE[couche]);
 			pente += x*(k == 0 ? float3(0., s) : k == 1 ? float3(s.x, 0., s.y) : float3(s, 0.));
 			poids += x;
@@ -181,6 +210,15 @@ FTerrain TerrainMatiere(Texture2DArray Ton, SamplerState TonS, Texture2DArray Pe
 	float flaque = smoothstep(.8, 1., eau)*smoothstep(.45, .25, h)*smoothstep(.9, .98, n.z);
 	float3 c = pow(nu, 2.2)*pow(max(somme.x, .02), float3(.9, 1., 1.12))*max(1. + pigments, 0.)*lerp(1., lerp(.5, .72, roche), eau);      // mouille, un sol poreux perd la moitie de sa clarte, une roche serree un quart
 	c *= lerp(1., lerp(.5, 1.2, smoothstep(.2, .65, h)), saturate(poidsroche + cailloux));      // le ciel entre mal dans une fissure : a l'ombre, ou la pente ne se voit plus, c'est ce qui garde le relief
+	float ecart = nu.g/max(nu.r, .01) - Roche.g/max(Roche.r, .01), lichen = nue*(1. - eau)*saturate(50.*ecart - .1), roux = nue*saturate(-7.*ecart);      // Sol.h verdit la roche qui porte du lichen et rougit celle qui rouille. Ici, de pres, l'un devient des croutes de quelques centimetres, l'autre des plaques, sur une pierre restee grise
+	[branch] if (lichen + roux > .02)
+	{
+		float2 f = abs(n.z) > .6 ? P.xy : abs(n.x) > abs(n.y) ? P.yz : P.xz;
+		c *= lerp(1., float3(.76, 1.2, 2.06), .65*roux*saturate(1.5 - loin/20.)*smoothstep(-.35, .55, TerrainGrain(f*1.3 + 29., 1024) + .5*TerrainGrain(f*5. + 61., 1024)));
+		c *= lerp(1., float3(1.28, 1.22, 1.75), .8*lichen);
+		c = lerp(c, float3(.25, .26, .085)*(.5 + h), .65*lichen*smoothstep(.22, .55, .7*TerrainGrain(f*14. + 3., 1024) + .6*TerrainGrain(f*47. + 11., 1024) + .5*TerrainGrain(f*1.7, 1024)));
+		c *= 1. - .55*lichen*smoothstep(.25, .6, .7*TerrainGrain(f*19. + 41., 1024) + .6*TerrainGrain(f*53. + 7., 1024));
+	}
 	float rugueux = lerp(lerp(somme.z, .3, .9*smoothstep(.25, .9, eau)), .05, flaque);
 	pente *= 1. - flaque;
 	[branch] if (max(neige, glace) > .05)      // la neige tient d'abord dans les creux ; la glace a le meme grain, en plus lisse
