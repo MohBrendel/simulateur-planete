@@ -5,6 +5,7 @@
 #include "GameFramework/Actor.h"
 #include "GameFramework/DefaultPawn.h"
 #include "GameFramework/GameModeBase.h"
+#include "ProceduralMeshComponent.h"
 #include "../Nuages/Erosion.h"
 #include "../Nuages/Mer.h"
 #include <map>
@@ -13,14 +14,29 @@
 
 class UMaterialInstanceDynamic;
 class UMaterialInterface;
-class UProceduralMeshComponent;
 struct FMinimalViewInfo;
 
 /** Un morceau de sol calcule en arriere-plan, en centimetres, pret pour Unreal. */
 struct FTerrainMorceau
 {
-	TArray<FVector> P, N, Pe, Ne; TArray<FVector2D> U[4], Ue, Ve; TArray<FColor> C; TArray<int32> T, Te;
+	TArray<FVector3f> P, N, Pe, Ne; TArray<FVector2f> U[4], Ue, Ve; TArray<FColor> C; TArray<uint32> T, Te;
 	NuagesSol::D3 Centre; float Bas = 0.f, Hautm = 0.f;
+};
+
+/** Le dessin d'un morceau. ProceduralMeshComponent garde 152 octets par point tant qu'il existe, soit plus de 2 Go pour un paysage : on ne lui prete les points que le temps de les envoyer a la carte graphique, et on n'en garde que 60. */
+UCLASS()
+class UNuagesMorceau : public UProceduralMeshComponent
+{
+	GENERATED_BODY()
+
+public:
+	virtual FPrimitiveSceneProxy* CreateSceneProxy() override;
+	void Prend(TSharedPtr<FTerrainMorceau, ESPMode::ThreadSafe> M, bool bMer);
+	void Rend() { Morceau.Reset(); DestroyComponent(); }      // tout de suite : le ramasse-miettes d'Unreal ne passe que toutes les minutes
+
+private:
+	TSharedPtr<FTerrainMorceau, ESPMode::ThreadSafe> Morceau;
+	bool bEau = false;
 };
 
 /** Le sol de toute la planete : des carres fins pres de la camera, larges au loin, calcules en arriere-plan (Sol.h) et poses autour de l'ancrage. */
@@ -41,10 +57,10 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Terrain") float Finesse = 2.f;
 
 private:
-	struct FPose { UProceduralMeshComponent *Maille = nullptr, *Eau = nullptr; NuagesSol::D3 Centre; float Bas = 0.f, Hautm = 0.f; int64 Lu = 0, Vu = 0; bool bVisible = false, bVieux = false; };      // bVieux : le relief fin est arrive depuis
+	struct FPose { UNuagesMorceau *Maille = nullptr, *Eau = nullptr; NuagesSol::D3 Centre; float Bas = 0.f, Hautm = 0.f; int64 Lu = 0, Vu = 0; bool bVisible = false, bVieux = false; };      // bVieux : le relief fin est arrive depuis
 	struct FChantier { NuagesSol::Cle Cle; TFuture<TSharedPtr<FTerrainMorceau, ESPMode::ThreadSafe>> Travail; bool bVieux = false; };
 	struct FTaille { NuagesSol::Ici Ou; TFuture<std::shared_ptr<const NuagesSol::Carreau>> Travail; };
-	void Pose(NuagesSol::Cle Cle, const FTerrainMorceau& M);
+	void Pose(NuagesSol::Cle Cle, TSharedPtr<FTerrainMorceau, ESPMode::ThreadSafe> S);
 	void Souffle(float Duree);
 	void Creuse(NuagesSol::D3 Oeil, bool bCharge);
 

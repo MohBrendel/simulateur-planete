@@ -14,7 +14,6 @@
 #include "Kismet/GameplayStatics.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Modules/ModuleManager.h"
-#include "ProceduralMeshComponent.h"
 
 IMPLEMENT_MODULE(FDefaultModuleImpl, NuagesVisite)
 
@@ -41,7 +40,7 @@ namespace
 	constexpr double PAS = 1.4, COURSE = 5., MARCHE = .5, SAUT = 3.;      // m/s, m/s, hauteur (m) que l'on enjambe, m/s vers le haut
 	constexpr int32 ENSEMBLE = 24;      // morceaux calcules a la fois
 	constexpr double AUTOUR = 9000., LOIN = 40000., BASSE = 12000., PRES = 4000., RAS = 2500.;      // PRES, RAS : jusqu'ou le sol a 4 m s'etend, et la hauteur de vol ou l'on cesse d'en creuser ; relief fin attendu avant d'entrer, puis creuse en avance (m) ; altitude au-dessus de laquelle on n'en creuse plus
-	constexpr int64 GARDE = 300;        // images pendant lesquelles un morceau inutile reste en memoire
+	constexpr int64 GARDE = 120;        // images pendant lesquelles un morceau inutile reste en memoire
 
 	FVector Monde(const FAxes& A, D3 P) { const D3 D = P - A.Haut * R; return FVector(Dot(D, A.Est), Dot(D, A.Sud), Dot(D, A.Haut)) * 100.; }
 	D3 Planete(const FAxes& A, const FVector& V) { return A.Haut * R + A.Est * (V.X / 100.) + A.Sud * (V.Y / 100.) + A.Haut * (V.Z / 100.); }
@@ -52,13 +51,13 @@ namespace
 	TSharedPtr<FTerrainMorceau, ESPMode::ThreadSafe> Prepare(Cle K)
 	{
 		const Morceau M = Batit(NuagesLeSol(), K); TSharedPtr<FTerrainMorceau, ESPMode::ThreadSafe> S = MakeShared<FTerrainMorceau, ESPMode::ThreadSafe>(); S->Centre = M.Centre; S->Bas = M.Bas; S->Hautm = M.Hautm;
-		auto Octet = [](float X) { return uint8(Borne(X, 0.f, 1.f) * 255.f + .5f); }; const int32 V = int32(M.P.size() / 3), E = int32(M.E.size() / 6); S->P.Reserve(V); S->N.Reserve(V); S->C.Reserve(V); for (TArray<FVector2D>& U : S->U) U.Reserve(V);
-		for (int32 I = 0; I < V; ++I) { S->P.Add(FVector(M.P[I * 3], -M.P[I * 3 + 1], M.P[I * 3 + 2]) * 100.); S->N.Add(FVector(M.N[I * 3], -M.N[I * 3 + 1], M.N[I * 3 + 2])); const float* U = &M.U[I * 8]; S->U[0].Add(FVector2D(U[0], U[1])); S->U[1].Add(FVector2D(U[2], U[3])); S->U[2].Add(FVector2D(U[4], M.C[I * 4 + 3])); S->U[3].Add(FVector2D(U[5], U[6])); S->C.Add(FColor(Octet(M.C[I * 4]), Octet(M.C[I * 4 + 1]), Octet(M.C[I * 4 + 2]), Octet(U[7]))); }
-		S->T.Append(M.T.data(), int32(M.T.size())); S->Te.Append(M.Te.data(), int32(M.Te.size())); if (M.Te.empty()) return S;
+		auto Octet = [](float X) { return uint8(Borne(X, 0.f, 1.f) * 255.f + .5f); }; const int32 V = int32(M.P.size() / 3), E = int32(M.E.size() / 6); S->P.Reserve(V); S->N.Reserve(V); S->C.Reserve(V); for (TArray<FVector2f>& U : S->U) U.Reserve(V);
+		for (int32 I = 0; I < V; ++I) { S->P.Add(FVector3f(M.P[I * 3], -M.P[I * 3 + 1], M.P[I * 3 + 2]) * 100.f); S->N.Add(FVector3f(M.N[I * 3], -M.N[I * 3 + 1], M.N[I * 3 + 2])); const float* U = &M.U[I * 8]; S->U[0].Add(FVector2f(U[0], U[1])); S->U[1].Add(FVector2f(U[2], U[3])); S->U[2].Add(FVector2f(U[4], M.C[I * 4 + 3])); S->U[3].Add(FVector2f(U[5], U[6])); S->C.Add(FColor(Octet(M.C[I * 4]), Octet(M.C[I * 4 + 1]), Octet(M.C[I * 4 + 2]), Octet(U[7]))); }
+		S->T.Append(reinterpret_cast<const uint32*>(M.T.data()), int32(M.T.size())); S->Te.Append(reinterpret_cast<const uint32*>(M.Te.data()), int32(M.Te.size())); if (M.Te.empty()) return S;
 		for (int32 I = 0; I < E; ++I)      // l'eau : son fond, si elle est douce, et la pente du fond ou le courant
 		{
 			const float* X = &M.E[I * 6]; const D3 Q = M.Centre + D3{ X[0], X[1], X[2] }, N = Unite(Q);
-			S->Pe.Add(FVector(X[0], -X[1], X[2]) * 100.); S->Ne.Add(FVector(N.x, -N.y, N.z)); S->Ue.Add(FVector2D(std::min(X[3], 1000.f), Long(Q) - R > 1.5 ? 1. : 0.)); S->Ve.Add(FVector2D(X[4], X[5]));
+			S->Pe.Add(FVector3f(X[0], -X[1], X[2]) * 100.f); S->Ne.Add(FVector3f(float(N.x), float(-N.y), float(N.z))); S->Ue.Add(FVector2f(std::min(X[3], 1000.f), Long(Q) - R > 1.5 ? 1.f : 0.f)); S->Ve.Add(FVector2f(X[4], X[5]));
 		}
 		return S;
 	}
@@ -91,19 +90,36 @@ void ANuagesTerrain::Souffle(float Duree)
 	Mer->SetVectorParameterValue(TEXT("Vent"), FLinearColor(Cap.X, Cap.Y, V)); Mer->SetVectorParameterValue(TEXT("Glisse"), FLinearColor(M.Glisse[0], M.Glisse[1], M.Raide)); Mer->SetVectorParameterValue(TEXT("Risee"), FLinearColor(M.Risee[0], M.Risee[1], M.Mouton)); Mer->SetScalarParameterValue(TEXT("Temps"), Temps);
 }
 
-void ANuagesTerrain::Pose(Cle K, const FTerrainMorceau& M)
+void UNuagesMorceau::Prend(TSharedPtr<FTerrainMorceau, ESPMode::ThreadSafe> M, bool bMer)
 {
-	// shortcut: ProceduralMeshComponent garde aussi les points en memoire vive (environ 0,7 Mo par morceau) ; un dessin a nous le jour ou la memoire manque
-	UProceduralMeshComponent* C = NewObject<UProceduralMeshComponent>(this); C->SetupAttachment(RootComponent); C->SetCollisionEnabled(ECollisionEnabled::NoCollision); C->SetCastShadow(K.n >= 17 || (K.n >= 11 && M.Hautm - M.Bas > .06 * Taille(K.n))); C->SetVisibility(false); C->SetRelativeTransform(Place(FAxes(Ancre), M.Centre));
+	Morceau = M; bEau = bMer; FProcMeshSection S; for (const FVector3f& P : bEau ? M->Pe : M->P) S.SectionLocalBox += FVector(P); SetProcMeshSection(0, S);      // l'encombrement seul
+}
+
+/** Appele chaque fois qu'Unreal envoie le morceau a la carte graphique : quand il apparait, ou quand une matiere change. */
+FPrimitiveSceneProxy* UNuagesMorceau::CreateSceneProxy()
+{
+	FProcMeshSection* S = GetProcMeshSection(0); if (!S || !Morceau.IsValid()) return nullptr;
+	const FTerrainMorceau& M = *Morceau; const TArray<FVector3f>&P = bEau ? M.Pe : M.P, &N = bEau ? M.Ne : M.N; S->ProcIndexBuffer = bEau ? M.Te : M.T; S->ProcVertexBuffer.SetNum(P.Num());
+	for (int32 I = 0; I < P.Num(); ++I)
+	{
+		FProcMeshVertex& V = S->ProcVertexBuffer[I]; V.Position = FVector(P[I]); V.Normal = FVector(N[I]); V.UV0 = FVector2D((bEau ? M.Ue : M.U[0])[I]); V.UV1 = FVector2D((bEau ? M.Ve : M.U[1])[I]);
+		if (!bEau) { V.UV2 = FVector2D(M.U[2][I]); V.UV3 = FVector2D(M.U[3][I]); V.Color = M.C[I]; }
+	}
+	FPrimitiveSceneProxy* const Dessin = UProceduralMeshComponent::CreateSceneProxy(); S->ProcVertexBuffer.Empty(); S->ProcIndexBuffer.Empty(); return Dessin;      // il en a fait sa copie
+}
+
+void ANuagesTerrain::Pose(Cle K, TSharedPtr<FTerrainMorceau, ESPMode::ThreadSafe> S)
+{
+	const FTerrainMorceau& M = *S; UNuagesMorceau* C = NewObject<UNuagesMorceau>(this); C->SetupAttachment(RootComponent); C->SetCollisionEnabled(ECollisionEnabled::NoCollision); C->SetCastShadow(K.n >= 17 || (K.n >= 11 && M.Hautm - M.Bas > .06 * Taille(K.n))); C->SetVisibility(false); C->SetRelativeTransform(Place(FAxes(Ancre), M.Centre));
 	// Au-dessus, l'ombre : un sol presque plat n'en fait pas, sauf ses pierres de pres. Sous un soleil bas, ses grands triangles se faisaient de l'ombre a eux-memes, tout noirs
-	const TArray<FProcMeshTangent> Aucune; C->CreateMeshSection(0, M.P, M.T, M.N, M.U[0], M.U[1], M.U[2], M.U[3], M.C, Aucune, false); C->SetMaterial(0, MatiereSol);
+	C->Prend(S, false); C->SetMaterial(0, MatiereSol);
 	C->RegisterComponent(); FPose P; P.Maille = C;
 	if (M.Te.Num() > 0)      // l'eau a part : elle est transparente et ne fait pas d'ombre sur son fond
 	{
-		P.Eau = NewObject<UProceduralMeshComponent>(this); P.Eau->SetupAttachment(C); P.Eau->SetCollisionEnabled(ECollisionEnabled::NoCollision); P.Eau->SetCastShadow(false); P.Eau->SetVisibility(false);
-		P.Eau->CreateMeshSection(0, M.Pe, M.Te, M.Ne, M.Ue, M.Ve, TArray<FVector2D>(), TArray<FVector2D>(), TArray<FColor>(), Aucune, false); P.Eau->SetBoundsScale(float(1. + 20. / Taille(K.n))); P.Eau->SetMaterial(0, MatiereEau); P.Eau->RegisterComponent();
+		P.Eau = NewObject<UNuagesMorceau>(this); P.Eau->SetupAttachment(C); P.Eau->SetCollisionEnabled(ECollisionEnabled::NoCollision); P.Eau->SetCastShadow(false); P.Eau->SetVisibility(false);
+		P.Eau->Prend(S, true); P.Eau->SetBoundsScale(float(1. + 20. / Taille(K.n))); P.Eau->SetMaterial(0, MatiereEau); P.Eau->RegisterComponent();
 	}
-	P.Centre = M.Centre; P.Bas = M.Bas; P.Hautm = M.Hautm; P.Lu = Image; FPose& Avant = Poses[K]; P.Vu = Avant.Vu; if (Avant.Maille) { if (Avant.Eau) Avant.Eau->DestroyComponent(); Avant.Maille->DestroyComponent(); }
+	P.Centre = M.Centre; P.Bas = M.Bas; P.Hautm = M.Hautm; P.Lu = Image; FPose& Avant = Poses[K]; P.Vu = Avant.Vu; if (Avant.Maille) { if (Avant.Eau) Avant.Eau->Rend(); Avant.Maille->Rend(); }
 	if (Avant.bVisible) { P.bVisible = true; C->SetVisibility(true, true); } Poses[K] = P;
 }
 
@@ -120,7 +136,9 @@ void ANuagesTerrain::Creuse(D3 Oeil, bool bCharge)
 		for (FChantier& C : Chantiers) if (Touche(C.Cle)) C.bVieux = true;
 		if (I + 1 < Tailles.size()) Tailles[I] = MoveTemp(Tailles.back()); Tailles.pop_back(); ProchainTour = 0.;
 	}
-	if (const double Quand = FPlatformTime::Seconds(); Quand > ProchainTour) { ProchainTour = Quand + .5; Manque = Long(Oeil) - R < BASSE ? Manquent(Sol, N, bCharge ? AUTOUR : LOIN) : std::vector<Ici>();
+	if (const double Quand = FPlatformTime::Seconds(); Quand > ProchainTour) { ProchainTour = Quand + .5;
+		auto Loin = [&N](double C, double D) { return [&N, C, D](int f, int i, int j) { return Long(Direction(f, -Pi / 4. + (i + .5) * C / R, -Pi / 4. + (j + .5) * C / R) - N) * R > D + C; }; }; Sol.Fins.Oublie(Loin(Carreau::COTE_M, 1.5 * LOIN)); Sol.Pres.Oublie(Loin(Carreau::COTE_M / 8., 2. * PRES));      // ce qu'on a quitte
+		Manque = Long(Oeil) - R < BASSE ? Manquent(Sol, N, bCharge ? AUTOUR : LOIN) : std::vector<Ici>();
 		if (Long(Oeil) - R - Sol.Altitude(N, 300.f) < RAS) { const std::vector<Ici> P = ManquentPres(Sol, N, bCharge ? .5 * PRES : PRES); Manque.insert(Manque.begin(), P.begin(), P.end()); } }      // d'abord ce que l'on a sous les yeux
 	for (const Ici& Q : Manque)
 	{
@@ -138,7 +156,7 @@ void ANuagesTerrain::Tick(float Duree)
 	const bool bCharge = NuagesArrivee().Sol < 1.f; Souffle(Duree);
 	// Ce qui est pret : pas plus de 2 ms par image, pour que le vol reste fluide, et 30 derriere l'ecran de chargement
 	const double Fin = FPlatformTime::Seconds() + (bCharge ? .03 : .002);
-	for (size_t I = 0; I < Chantiers.size() && FPlatformTime::Seconds() < Fin;) if (Chantiers[I].Travail.IsReady()) { Pose(Chantiers[I].Cle, *Chantiers[I].Travail.Get()); Poses[Chantiers[I].Cle].bVieux = Chantiers[I].bVieux; if (I + 1 < Chantiers.size()) Chantiers[I] = MoveTemp(Chantiers.back()); Chantiers.pop_back(); } else ++I;
+	for (size_t I = 0; I < Chantiers.size() && FPlatformTime::Seconds() < Fin;) if (Chantiers[I].Travail.IsReady()) { Pose(Chantiers[I].Cle, Chantiers[I].Travail.Get()); Poses[Chantiers[I].Cle].bVieux = Chantiers[I].bVieux; if (I + 1 < Chantiers.size()) Chantiers[I] = MoveTemp(Chantiers.back()); Chantiers.pop_back(); } else ++I;
 	const D3 Oeil = Planete(Axes, Camera->GetCameraLocation()); std::vector<std::pair<double, Cle>> Voulus;
 	if (Image > 2) Creuse(Oeil, bCharge);      // les deux premieres images, la camera n'est pas encore la ou l'on arrive
 	if (bCharge && !Manque.empty()) { NuagesArrivee().Sol = .6f * float(Creuses) / float(Creuses + int32(Manque.size())); return; }      // le sol attend son relief
@@ -157,7 +175,7 @@ void ANuagesTerrain::Tick(float Duree)
 	for (auto P = Poses.begin(); P != Poses.end();)
 	{
 		FPose& M = P->second; const bool bVoir = M.Vu == Image; if (bVoir != M.bVisible) { M.bVisible = bVoir; M.Maille->SetVisibility(bVoir, true); }
-		if (P->first.n > 0 && Image - M.Lu > GARDE) { if (M.Eau) M.Eau->DestroyComponent(); M.Maille->DestroyComponent(); P = Poses.erase(P); } else ++P;
+		if (P->first.n > 0 && Image - M.Lu > GARDE) { if (M.Eau) M.Eau->Rend(); M.Maille->Rend(); P = Poses.erase(P); } else ++P;
 	}
 }
 

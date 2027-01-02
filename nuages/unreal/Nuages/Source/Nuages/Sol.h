@@ -460,11 +460,20 @@ struct Carreau
 /** Les carreaux deja calcules. Un seul fil en ajoute ; tous peuvent lire en meme temps. */
 struct Carreaux
 {
-	static constexpr int CASES = 1024; struct FCase { std::atomic<const Carreau*> c{ nullptr }; std::atomic<int64_t> cle{ -1 }; }; std::unique_ptr<FCase[]> Cases{ new FCase[CASES] }; std::vector<std::shared_ptr<const Carreau>> Garde; std::atomic<int> Nombre{ 0 };
+	static constexpr int CASES = 1024; struct FCase { std::atomic<const Carreau*> c{ nullptr }; std::atomic<int64_t> cle{ -1 }; }; std::unique_ptr<FCase[]> Cases{ new FCase[CASES] }; std::vector<std::shared_ptr<const Carreau>> Garde; std::atomic<int> Nombre{ 0 }; std::vector<std::pair<int, std::shared_ptr<const Carreau>>> Morts; int Tour = 0;
 	static int64_t Nom(int f, int i, int j) { return (int64_t(f) * 8192 + i + 512) * 8192 + j + 512; }
 	static uint32_t Ou(int64_t k) { return Melange(int32_t(k >> 13), int32_t(k & 8191), 5) % CASES; }
-	const Carreau* Lit(int f, int i, int j) const { const int64_t k = Nom(f, i, j); for (uint32_t a = Ou(k);; a = (a + 1) % CASES) { const int64_t q = Cases[a].cle.load(std::memory_order_acquire); if (q == k) return Cases[a].c.load(std::memory_order_acquire); if (q < 0) return nullptr; } }
-	// shortcut: aucun carreau n'est oublie avant la fin de la visite : 3 Mo chacun, 300 au plus, apres quoi les nouveaux lieux gardent le relief de loin. Oublier les plus vieux le jour ou l'on fait le tour de la planete a pied
+	const Carreau* Lit(int f, int i, int j) const { const int64_t k = Nom(f, i, j); uint32_t a = Ou(k); for (int n = 0; n < CASES; ++n, a = (a + 1) % CASES) { const int64_t q = Cases[a].cle.load(std::memory_order_acquire); if (q == k) { const Carreau* c = Cases[a].c.load(std::memory_order_acquire); return Cases[a].cle.load(std::memory_order_acquire) == k ? c : nullptr; } if (q == -1) return nullptr; } return nullptr; }      // -2 : une place liberee, la file continue
+	/** Oublie les carreaux trop loin : Loin(f, i, j). A appeler deux fois par seconde, du fil qui appelle Pose. D'autres fils lisent peut-etre encore le carreau, un millieme de seconde au plus : sa memoire n'est rendue que cent appels plus tard. */
+	template<class L> void Oublie(const L& Loin)
+	{
+		++Tour; std::erase_if(Morts, [this](const auto& m) { return Tour - m.first > 100; });
+		for (int a = 0; a < CASES; ++a)
+		{
+			const int64_t k = Cases[a].cle.load(); if (k < 0 || !Loin(int(k >> 26), int(k >> 13 & 8191) - 512, int(k & 8191) - 512)) continue;
+			const auto g = std::find_if(Garde.begin(), Garde.end(), [&](const auto& c) { return c.get() == Cases[a].c.load(); }); Cases[a].cle.store(-2, std::memory_order_release); --Nombre; if (g != Garde.end()) { Morts.push_back({ Tour, std::move(*g) }); Garde.erase(g); }
+		}
+	}
 	bool Pose(int f, int i, int j, std::shared_ptr<const Carreau> c) { if (Plein() || Lit(f, i, j)) return false; const int64_t k = Nom(f, i, j); uint32_t a = Ou(k); while (Cases[a].cle.load() >= 0) a = (a + 1) % CASES; Cases[a].c.store(c.get(), std::memory_order_release); Cases[a].cle.store(k, std::memory_order_release); Garde.push_back(std::move(c)); ++Nombre; return true; }
 	bool Plein() const { return Nombre >= 300; }
 };
