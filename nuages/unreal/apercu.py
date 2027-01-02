@@ -153,6 +153,9 @@ def verifie():
     p = g.ctx.compute_shader(re.sub(r"(layout\([^)]*\) )?uniform sampler3D", "layout(binding = 2) uniform sampler3D", glsl(s, "Dessine"))); loin = []
     for L in (0., 3000., 12000.): p[next(k for k in p if k.split(".")[-1] == "Loin")] = L; o.bind_to_image(0, read=False, write=True); p.run(64, 64); loin.append(np.abs(np.diff(np.frombuffer(o.read(), np.float32).reshape(512, 512, 4)[..., :2], axis=1)).mean())
     print("rides d'une riviere a 0, 3 et 12 km de l'origine, ecart entre voisins :", *(f"{x:.4f}" for x in loin)); assert max(loin) < 1.3 * min(loin)
+    # Un lac profond va du bleu presque noir au bleu tres pale selon sa farine de roche ; au bord, on voit le fond
+    p = g.ctx.compute_shader(glsl(s.split("[numthreads")[0] + "[numthreads(8, 8, 1)] void Dessine(uint3 id : SV_DispatchThreadID) { Sortie[id.xy] = MerCorps(id.x == 0 ? 0. : 40., id.y, 1.) + 0.*Loin; }", "Dessine")); o.bind_to_image(0, read=False, write=True); p.run(1, 1); q = np.frombuffer(o.read(), np.float32).reshape(512, 512, 4); noir, pale = q[0, 1], q[1, 1]
+    print("lac profond, eau pure puis farine de roche :", noir[:3].round(3), pale[:3].round(3)); assert noir[:3].max() < .03 and noir[2] > 2 * noir[0] and pale[2] > .18 and pale[2] > pale[1] > pale[0] and noir[3] < 1e-3 and q[0, 0, 3] > .97
     print("Tout est bon.")
 
 

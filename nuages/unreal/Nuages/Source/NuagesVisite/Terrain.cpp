@@ -54,10 +54,10 @@ namespace
 		auto Octet = [](float X) { return uint8(Borne(X, 0.f, 1.f) * 255.f + .5f); }; const int32 V = int32(M.P.size() / 3), E = int32(M.E.size() / 6); S->P.Reserve(V); S->N.Reserve(V); S->C.Reserve(V); for (TArray<FVector2f>& U : S->U) U.Reserve(V);
 		for (int32 I = 0; I < V; ++I) { S->P.Add(FVector3f(M.P[I * 3], -M.P[I * 3 + 1], M.P[I * 3 + 2]) * 100.f); S->N.Add(FVector3f(M.N[I * 3], -M.N[I * 3 + 1], M.N[I * 3 + 2])); const float* U = &M.U[I * 8]; S->U[0].Add(FVector2f(U[0], U[1])); S->U[1].Add(FVector2f(U[2], U[3])); S->U[2].Add(FVector2f(U[4], M.C[I * 4 + 3])); S->U[3].Add(FVector2f(U[5], U[6])); S->C.Add(FColor(Octet(M.C[I * 4]), Octet(M.C[I * 4 + 1]), Octet(M.C[I * 4 + 2]), Octet(U[7]))); }
 		S->T.Append(reinterpret_cast<const uint32*>(M.T.data()), int32(M.T.size())); S->Te.Append(reinterpret_cast<const uint32*>(M.Te.data()), int32(M.Te.size())); if (M.Te.empty()) return S;
-		for (int32 I = 0; I < E; ++I)      // l'eau : son fond, si elle est douce, et la pente du fond ou le courant
+		for (int32 I = 0; I < E; ++I)      // l'eau : son fond, si elle est douce, sa farine de roche, et la pente du fond ou le courant
 		{
-			const float* X = &M.E[I * 6]; const D3 Q = M.Centre + D3{ X[0], X[1], X[2] }, N = Unite(Q);
-			S->Pe.Add(FVector3f(X[0], -X[1], X[2]) * 100.f); S->Ne.Add(FVector3f(float(N.x), float(-N.y), float(N.z))); S->Ue.Add(FVector2f(std::min(X[3], 1000.f), Long(Q) - R > 1.5 ? 1.f : 0.f)); S->Ve.Add(FVector2f(X[4], X[5]));
+			const float* X = &M.E[I * 6]; const D3 Q = M.Centre + D3{ X[0], X[1], X[2] }, N = Unite(Q); const float Niveau = float(Long(Q) - R);
+			S->Pe.Add(FVector3f(X[0], -X[1], X[2]) * 100.f); S->Ne.Add(FVector3f(float(N.x), float(-N.y), float(N.z))); S->Ue.Add(FVector2f(std::min(X[3], 1000.f), Niveau > 1.5f ? 1.f + Farine(N, Niveau) : 0.f)); S->Ve.Add(FVector2f(X[4], X[5]));
 		}
 		return S;
 	}

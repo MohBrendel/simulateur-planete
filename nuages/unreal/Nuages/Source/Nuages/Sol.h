@@ -662,6 +662,8 @@ inline const Boule& LaBoule(int k)
 	return B[k];
 }
 
+/** Ce qu'un lac porte de farine de roche : 0, une eau pure, presque noire ; 1, un bleu laiteux. Chaque niveau tire le sien, donc deux lacs voisins different et un lac n'a qu'une couleur. shortcut: tire au sort ; la lire aux glaciers en amont si leur place doit l'expliquer */
+inline float Farine(D3 n, float niveau) { return Lisse(-.30f, .30f, Bruit(n.x * R / 9000. + niveau / 37., (n.y + .7 * n.z) * R / 9000., 61).v); }
 struct Morceau { D3 Centre; std::vector<float> P, N, C, U, E; std::vector<int32_t> T, Te; float Bas = 0.f, Hautm = 0.f; };      // P : positions depuis Centre (m) ; C : couleur et part de roche ; U : huit par point, images de la roche (Paire), gravier, sable, neige, eau dans le sol, couleur de la roche ; E : surface de l'eau (x, y, z, profondeur, puis la pente du fond vers l'est et le sud, ou pour un lac et une riviere le courant en m/s) ; T, Te : triangles
 
 /** Des blocs casses, tout faits : des plans de fracture coupent un cube, puis l'usure rabote les aretes. Comme les formes de blocs.cpp, mais a faces planes : 40 triangles de loin, 200 de pres, contre 1280 pour une boule qu'on deforme. */

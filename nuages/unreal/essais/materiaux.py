@@ -41,7 +41,7 @@ def compile_(o):
             t = "Texture3D" if k in ("Im", "Gl", "Br", "Fi") else "Texture2DArray" if any(f in str(o.r.get("include_file_paths")) for f in ("Globe.ush", "Terrain.ush")) and k in ("Nue", "Vent", "ZNue", "ZVent", "Ton", "Pente", "Photo") else "Texture2D"; args += [f"{t} {k}", f"SamplerState {k}Sampler"]; appels.append(f"{t} g{k}; SamplerState g{k}S;"); continue
         args.append(f"{rendu(e) if e.classe.endswith('Custom') else next(v for c, v in types.items() if c in e.classe)} {k}"); appels.append(f"{args[-1].split()[0]} g{k};")
     rend = rendu(o); donne = ", ".join(x for k, e in o.e.items() for x in ([f"g{k}", f"g{k}S"] if f"SamplerState {k}Sampler" in args else [f"g{k}"]))
-    macros = "".join(f"#define Texture{d}SampleLevel(T, S, u, l) T.SampleLevel(S, u, l)\n#define Texture{d}Sample(T, S, u) T.SampleLevel(S, u, 0)\n" for d in ("2D", "3D", "2DArray")) + "#define ddx(x) ((x)*1e-3)\n#define ddy(x) ((x)*1e-3)\n"
+    macros = "struct FEcran { float4 SvPosition; }; static const FEcran Parameters = { float4(3.5, 7.5, 0., 1.) };\n" + "".join(f"#define Texture{d}SampleLevel(T, S, u, l) T.SampleLevel(S, u, l)\n#define Texture{d}Sample(T, S, u) T.SampleLevel(S, u, 0)\n" for d in ("2D", "3D", "2DArray")) + "#define ddx(x) ((x)*1e-3)\n#define ddy(x) ((x)*1e-3)\n"
     glsl(f"{macros}{source}\n{chr(10).join(appels)}\nRWTexture2D<float4> Sortie;\n{rend} Calcul({', '.join(args)}) {{\n{code}\n}}\n[numthreads(8, 8, 1)] void Dessine(uint3 i : SV_DispatchThreadID) {{ Sortie[i.xy] = Calcul({donne}){'.xxxx' if rend == 'float' else '.xyzz' if rend == 'float3' else ''}; }}", "Dessine")
 
 

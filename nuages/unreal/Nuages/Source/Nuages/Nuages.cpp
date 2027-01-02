@@ -100,7 +100,7 @@ void ANuages::RegleNettete(float Part)
 {
 	Nettete = FMath::Clamp(Part, .3f, 1.f);
 	auto Pose = [](const TCHAR* Nom, float Valeur) { if (IConsoleVariable* V = IConsoleManager::Get().FindConsoleVariable(Nom)) V->Set(Valeur, ECVF_SetByCode); };
-	Pose(TEXT("r.Editor.Viewport.OverridePIEScreenPercentage"), 0.f); Pose(TEXT("r.ScreenPercentage"), Nettete * 100.f); Pose(TEXT("r.Water.SingleLayer.Reflection"), 3.f);      // 3 : l'eau reflete ce qui est a l'ecran, montagnes comprises. Le reste du decor, non (scene.py) : ce serait du calcul perdu
+	Pose(TEXT("r.Editor.Viewport.OverridePIEScreenPercentage"), 0.f); Pose(TEXT("r.ScreenPercentage"), Nettete * 100.f);
 }
 
 void ANuages::Quitte() { UKismetSystemLibrary::QuitGame(this, UGameplayStatics::GetPlayerController(this, 0), EQuitPreference::Quit, false); }
