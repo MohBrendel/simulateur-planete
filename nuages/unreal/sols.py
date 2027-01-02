@@ -9,7 +9,7 @@ ICI = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, os.path.dir
 N, COTE = 2048, 2000.      # points, millimetres
 NOMS = "granite lave calcaire gres gres_tranche schiste schiste_tranche gravier terre sable neige".split()      # l'ordre des couches : le meme dans Sol.h et Terrain.ush
 PHOTOS = {"GranitePatine": (.42, "granite"), "RhyoliteParoi": (.50, "lave"), "CorneenneParoi": (.40, "schiste_tranche"), "Granite": (.28, "calcaire"), "GraniteEboulis": (.55, "gravier"), "RhyoliteEboulis": (.45, "gravier")}      # les couches suivantes : pente moyenne, reglee a l'oeil, et ce qui les remplace
-ZIPS = [os.path.join(os.path.dirname(os.path.dirname(ICI)), f) for f in ("photos-perdiguere.zip", "photos.zip")]      # le premier qui a la matiere l'emporte
+ZIPS = [os.path.join(os.path.dirname(os.path.dirname(ICI)), f) for f in ("photos-apprises.zip", "photos-perdiguere.zip", "photos.zip")]      # le premier qui a la matiere l'emporte ; photos-apprises : matieres.py apprend
 
 
 def rugueux(s, H, grand, petit=0., etire=(1, 1)):
@@ -142,12 +142,21 @@ def film(nom, couches, dossier):
     os.replace(chemin + ".tmp", chemin)
 
 
+def patine(dossier):
+    """La couleur apprise de chaque roche, que Sol.h lit : patine.txt, a cote de sol.bin."""
+    import zipfile
+    os.makedirs(dossier, exist_ok=True); t = b""
+    if os.path.exists(ZIPS[0]):
+        with zipfile.ZipFile(ZIPS[0]) as z: t = z.read("patine.txt") if "patine.txt" in z.namelist() else b""
+    open(dossier + "/patine.txt", "wb").write(t)
+
+
 def cree(dossier=DONNEES):
     """Rien a refaire tant que ce fichier n'a pas change."""
     import concurrent.futures as cf, hashlib
     note, version = dossier + "/sols.txt", hashlib.sha1(open(__file__, "rb").read() + b"".join(open(z, "rb").read() for z in ZIPS if os.path.exists(z))).hexdigest()
     if os.path.exists(note) and open(note).read() == version and all(os.path.exists(f"{dossier}/{n}.film") for n in ("Ton", "Pente", "Teinte")): return
-    print("Les matieres du sol (deux minutes)" + ("" if os.path.exists(ZIPS[1]) else " ; sans photos.zip, des parois restent calculees"), flush=True); os.makedirs(dossier, exist_ok=True)
+    patine(dossier); print("Les matieres du sol (deux minutes)" + ("" if os.path.exists(ZIPS[-1]) else " ; sans photos.zip, des parois restent calculees"), flush=True); os.makedirs(dossier, exist_ok=True)
     with cf.ThreadPoolExecutor(3) as ex: m = list(ex.map(matiere, NOMS)); v = list(ex.map(photo, PHOTOS))
     film("Ton", [x[0] for x in m + v], dossier); film("Pente", [x[1] for x in m + v], dossier); film("Teinte", [x[2] for x in v], dossier); open(note, "w").write(version)
 

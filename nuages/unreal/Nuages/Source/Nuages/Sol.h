@@ -205,7 +205,7 @@ inline D3 Direction(int f, double a, double b) { const Face& F = LaFace(f); retu
 struct Point { float h = 0.f, eau = -1e9f, roc = 0.f, pierres = 0.f, crete = 0.f, paroi = 0.f, lichen = 0.f; float c[3] = {}, gravier = 0.f, sable = 0.f, neige = 0.f, trempe = 0.f, court[2] = {}, mele = 0.f, chaos = 0.f, blocs = 0.f, banc = -1.f; uint8_t roche = 0, autre = 0; bool ronde = false; float Patine(int k) const; D3 cote; };      // gravier, sable, neige : parts du sol, et -gravier celle de la glace ; trempe : 1 au bord de l'eau ; eau : niveau de l'eau, -1e9 s'il n'y en a pas ; court : le courant d'une riviere (m/s), vers l'est et le nord ; roc : 1 sur la roche nue ; pierres : part du sol qu'elles couvrent, rondes ou non ; cote : de combien la roche avance hors du versant, a plat (m)
 
 // Par roche, de roches.hpp : couleur patinee, epaisseur des bancs (m, 0 : massif), ecart des fractures (m)
-inline const uint8_t PATINE[41][3] = { { 190, 182, 168 }, { 110, 93, 75 }, { 110, 93, 75 }, { 155, 114, 54 }, { 199, 169, 127 }, { 115, 91, 85 }, { 88, 67, 56 }, { 88, 67, 56 }, { 199, 169, 127 }, { 199, 169, 127 }, { 214, 198, 175 }, { 161, 145, 125 }, { 88, 99, 93 }, { 129, 121, 97 }, { 101, 96, 84 }, { 173, 173, 173 }, { 199, 169, 127 }, { 196, 132, 111 }, { 129, 121, 97 }, { 146, 117, 78 }, { 152, 147, 134 }, { 182, 173, 146 }, { 182, 173, 146 }, { 173, 173, 173 }, { 194, 170, 139 }, { 204, 200, 185 }, { 200, 200, 200 }, { 166, 142, 136 }, { 146, 117, 78 }, { 236, 193, 129 }, { 199, 169, 127 }, { 129, 121, 97 }, { 161, 145, 125 }, { 140, 130, 115 }, { 150, 140, 120 }, { 214, 198, 175 }, { 55, 48, 41 }, { 140, 81, 54 }, { 113, 56, 32 }, { 49, 49, 49 }, { 155, 111, 98 } };      // roches.hpp
+inline uint8_t PATINE[41][3] = { { 190, 182, 168 }, { 110, 93, 75 }, { 110, 93, 75 }, { 155, 114, 54 }, { 199, 169, 127 }, { 115, 91, 85 }, { 88, 67, 56 }, { 88, 67, 56 }, { 199, 169, 127 }, { 199, 169, 127 }, { 214, 198, 175 }, { 161, 145, 125 }, { 88, 99, 93 }, { 129, 121, 97 }, { 101, 96, 84 }, { 173, 173, 173 }, { 199, 169, 127 }, { 196, 132, 111 }, { 129, 121, 97 }, { 146, 117, 78 }, { 152, 147, 134 }, { 182, 173, 146 }, { 182, 173, 146 }, { 173, 173, 173 }, { 194, 170, 139 }, { 204, 200, 185 }, { 200, 200, 200 }, { 166, 142, 136 }, { 146, 117, 78 }, { 236, 193, 129 }, { 199, 169, 127 }, { 129, 121, 97 }, { 161, 145, 125 }, { 140, 130, 115 }, { 150, 140, 120 }, { 214, 198, 175 }, { 55, 48, 41 }, { 140, 81, 54 }, { 113, 56, 32 }, { 49, 49, 49 }, { 155, 111, 98 } };      // roches.hpp
 inline float Point::Patine(int k) const
 {
 	static const float TENDRE[2][3] = { { .86f, .68f, .56f }, { .97f, .90f, .78f } }, FERME[2][3] = { { 1.12f, 1.10f, 1.06f }, { 1.16f, 1.11f, 1.02f } }; const int m = MATIERE[std::min<int>(roche, 40)] == 2;      // les bancs tendres sont plus rouges et plus sombres que les durs
@@ -286,7 +286,7 @@ inline float Dune(double x, double y, float s, const float* v, float maille)
 /** Le relief plus fin que 5 km, sur une face : ajoute a h et a la pente (gx, gy). maille : rien de plus petit n'est calcule, on ne le verrait pas. */
 inline void Detail(double x, double y, uint32_t s, const Lieu& l, float maille, float& h, float& gx, float& gy, float debut = 1e9f, Lieu* fin = nullptr)      // debut : rien de plus large n'est ajoute, c'est deja dans h
 {
-	const auto Reste = [&l](float P) { return !l.vrai || P <= 6.f ? 1.f : P > 90.f ? 0.f : 1.f - l.net; };      // ce qu'un vrai relief ne dit pas deja
+	const auto Reste = [&l](float P) { return P <= 6.f ? 1.f : l.vrai && P > 90.f ? 0.f : 1.f - l.net; };      // ce qu'un vrai relief ne dit pas deja
 	const float terre = .35f + .65f * Lisse(-40.f, 40.f, h), rivage = .22f + .78f * Lisse(0.f, 260.f, std::fabs(h)), glace = 1.f - .7f * Lisse(.3f, .7f, l.glace), mont = Lisse(50.f, 220.f, l.rude), sable = 1.f - .85f * Lisse(2.f, 12.f, l.sable), A = std::min(900.f, 7.f + 1.6f * l.rude) * terre * rivage * glace * sable * (1.f - l.bord);
 	// les grandes formes : collines, chaines a aretes vives en montagne, et plateaux entailles de canyons la ou les couches sont a plat
 	const float plateau = Plateau(l);
@@ -397,6 +397,18 @@ inline float Pousse(double x, double y, float h, float gx, float gy, const Lieu&
 	ombre = Borne(1.f + ton, .5f, 1.35f); return sort;
 }
 
+/** Comment chaque roche se taille a 4 m, regle sur vingt massifs mesures par l'IGN (massifs.py). dur : durete ; bosse, faille : relief de depart et creux des fractures (m) ; ecart : d'une fracture a l'autre, en plus de celui de sa famille (m) ;
+ *  duree : de l'usure ; eboulis : plus il est grand, plus il y en a ; source : pluie qu'il faut pour commencer un couloir (m3/an) ; tenue, rampe : Creuse, dans Erosion.h ; ecarte : de la roche broyee a la roche saine, ecart de durete. */
+struct Taillant { float dur, bosse, faille, ecart, duree, eboulis, source, tenue, rampe, ecarte; };
+inline Taillant LeTaillant(int roche)
+{
+#ifdef REGLE
+	return REGLE;
+#endif
+	static const Taillant T[6] = { { .692f, 66.f, 26.f, 40.f, 3120.f, 1.74f, 671.f, .8f, .337f, .867f }, { .511f, 19.2f, 13.2f, 179.f, 2000.f, 1.4f, 1500.f, 1.4f, .354f, .744f }, { .515f, 19.2f, 20.2f, 179.f, 1790.f, 1.43f, 1500.f, 1.4f, .17f, .744f }, { .411f, 17.6f, 17.8f, 43.8f, 2280.f, 1.52f, 1500.f, 1.4f, .096f, .9f }, { .411f, 17.6f, 17.8f, 43.8f, 2280.f, 1.52f, 1500.f, 1.4f, .096f, .9f }, { .844f, 29.2f, 29.8f, 90.f, 2230.f, 1.6f, 1500.f, 1.01f, .212f, .768f } };      // granite et gneiss, lave, calcaire, gres, (rien), schiste
+	return T[std::min<int>(MATIERE[std::min(roche, 40)], 5)];
+}
+
 /** Le relief creuse par l'eau et la glace sur 19,5 km de cote, a 33 m (Erosion.h le calcule), et ses versions plus grossieres. x, y : metres sur la face, depuis son centre. */
 struct Carreau
 {
@@ -426,10 +438,10 @@ struct Carreau
 		}
 		return bord < 1e8f;
 	}
-	void Pose(const std::vector<float>& sol, const std::vector<float>& g, const std::vector<float>& e_, int n)
+	void Pose(const std::vector<float>& sol, const std::vector<float>& g, const std::vector<float>& e_, int n, bool bGlace = true)      // bGlace : g est une epaisseur de glace, a ajouter au sol ; sinon, sur un carreau fin, une part d'arete
 	{
 		const int b = (n - M) / 2; h[0].resize(M * M); glace.resize(M * M); eboulis.resize(M * M);
-		for (int j = 0; j < M; ++j) for (int i = 0; i < M; ++i) { const size_t k = size_t(j + b) * n + i + b; const int a = j * M + i; h[0][a] = sol[k] + g[k]; glace[a] = uint8_t(Borne(g[k] * .5f + .5f, 0.f, 255.f)); eboulis[a] = uint8_t(Borne(4.f * e_[k] + .5f, 0.f, 255.f)); }
+		for (int j = 0; j < M; ++j) for (int i = 0; i < M; ++i) { const size_t k = size_t(j + b) * n + i + b; const int a = j * M + i; h[0][a] = sol[k] + (bGlace ? g[k] : 0.f); glace[a] = uint8_t(Borne(g[k] * .5f + .5f, 0.f, 255.f)); eboulis[a] = uint8_t(Borne(4.f * e_[k] + .5f, 0.f, 255.f)); }
 		for (int e = 1; e < ETAGES; ++e) { const int m = M >> e, d = 2 * m; h[e].resize(m * m); for (int j = 0; j < m; ++j) for (int i = 0; i < m; ++i) { const float* p = &h[e - 1][(2 * j * d + 2 * i)]; h[e][j * m + i] = .25f * (p[0] + p[1] + p[d] + p[d + 1]); } }
 	}
 	/** u, v : en points, depuis le coin du carreau. Courbe cubique : des pentes sans cassure. */
@@ -449,8 +461,8 @@ struct Carreau
 struct Carreaux
 {
 	static constexpr int CASES = 1024; struct FCase { std::atomic<const Carreau*> c{ nullptr }; std::atomic<int64_t> cle{ -1 }; }; std::unique_ptr<FCase[]> Cases{ new FCase[CASES] }; std::vector<std::shared_ptr<const Carreau>> Garde; std::atomic<int> Nombre{ 0 };
-	static int64_t Nom(int f, int i, int j) { return (int64_t(f) * 2048 + i + 512) * 2048 + j + 512; }
-	static uint32_t Ou(int64_t k) { return Melange(int32_t(k >> 11), int32_t(k & 2047), 5) % CASES; }
+	static int64_t Nom(int f, int i, int j) { return (int64_t(f) * 8192 + i + 512) * 8192 + j + 512; }
+	static uint32_t Ou(int64_t k) { return Melange(int32_t(k >> 13), int32_t(k & 8191), 5) % CASES; }
 	const Carreau* Lit(int f, int i, int j) const { const int64_t k = Nom(f, i, j); for (uint32_t a = Ou(k);; a = (a + 1) % CASES) { const int64_t q = Cases[a].cle.load(std::memory_order_acquire); if (q == k) return Cases[a].c.load(std::memory_order_acquire); if (q < 0) return nullptr; } }
 	// shortcut: aucun carreau n'est oublie avant la fin de la visite : 3 Mo chacun, 300 au plus, apres quoi les nouveaux lieux gardent le relief de loin. Oublier les plus vieux le jour ou l'on fait le tour de la planete a pied
 	bool Pose(int f, int i, int j, std::shared_ptr<const Carreau> c) { if (Plein() || Lit(f, i, j)) return false; const int64_t k = Nom(f, i, j); uint32_t a = Ou(k); while (Cases[a].cle.load() >= 0) a = (a + 1) % CASES; Cases[a].c.store(c.get(), std::memory_order_release); Cases[a].cle.store(k, std::memory_order_release); Garde.push_back(std::move(c)); ++Nombre; return true; }
@@ -469,9 +481,9 @@ inline void Pierres(const Lieu& l, float p, Point& r)
 /** Le sol au point n (direction depuis le centre). maille : distance (m) entre deux points calcules. pente : celle du sol dessine, si on la connait deja, sinon -1. */
 struct Terrain
 {
-	Carte C; Vrai Perdi; mutable Carreaux Fins;
+	Carte C; Vrai Perdi; mutable Carreaux Fins, Pres;      // Pres : a 4 m, autour de celui qui marche
 	/** Le relief fin la ou il est calcule, fondu dans celui de loin sur les bords. Rend la part du fin. */
-	float Creuse(int f, double x, double y, Lieu& l, float maille, float& h, float& gx, float& gy) const
+	float Creuse(int f, double x, double y, Lieu& l, float maille, float& h, float& gx, float& gy, bool bPres = true) const
 	{
 		if (!Fins.Nombre) return 0.f;
 		const double u = (x + Pi / 4. * R) / Carreau::COTE_M, v = (y + Pi / 4. * R) / Carreau::COTE_M; const int I = int(std::floor(u)), J = int(std::floor(v)); float p = 0.f, H_ = 0.f, X = 0.f, Y = 0.f, G = 0.f, Q = 0.f, K = 0.f, N = 0.f, pn = 0.f, mieux = 0.f, ecart = 0.f; l.lac = -1e9f; l.rive = 1e9f; auto Poids = [](double t) { constexpr float b = float(Carreau::B - 4) / Carreau::N; return Lisse(-b, b, float(t)) * Lisse(-b, b, float(1. - t)); };
@@ -479,10 +491,29 @@ struct Terrain
 			if (const int ou = std::min(int((v - j) * Carreau::N + Carreau::B), Carreau::M - 1) * Carreau::M + std::min(int((u - i) * Carreau::N + Carreau::B), Carreau::M - 1); c->lac[ou] > -1e8f) { N += w * c->lac[ou]; pn += w; }
 			if (w > mieux) { mieux = w; ecart = z; const double m = R / Carreau::PAS, sx = 7. * Bruit(x / 90., y / 90., 130).v + 2.2 * Bruit(x / 23., y / 23., 131).v, sy = 7. * Bruit(x / 90., y / 90., 132).v + 2.2 * Bruit(x / 23., y / 23., 133).v; if (!c->Coule((u - i) * Carreau::N + sx * m / R, (v - j) * Carreau::N + sy * m / R, maille, l.rive, l.large, l.niveau, l.court)) l.rive = 1e9f; }      // shortcut: au milieu du fondu de deux carreaux, une riviere peut sauter de quelques metres ; les recoudre si on le voit
 		}
-		if (p <= 0.f) return 0.f; const float k = 1.f / p; h = H_ * k; gx = X * k; gy = Y * k; l.glace = Lisse(3.f, 16.f, G * k); l.eboulis = Lisse(.4f, 2.5f, Q * k); l.crete = K * k * (1.f - l.eboulis); if (pn > .5f * p) l.lac = N / pn; l.niveau += h - ecart; if (l.rive < 1e8f) l.lit = 1.f - Lisse(0.f, 3.f + .5f * l.large, l.rive); return std::min(p, 1.f);
+		if (p <= 0.f) return 0.f; const float k = 1.f / p; h = H_ * k; gx = X * k; gy = Y * k; l.glace = Lisse(3.f, 16.f, G * k); l.eboulis = Lisse(.4f, 2.5f, Q * k); l.crete = K * k * (1.f - l.eboulis); if (pn > .5f * p) l.lac = N / pn; l.niveau += h - ecart; if (l.rive < 1e8f) l.lit = 1.f - Lisse(0.f, 3.f + .5f * l.large, l.rive);
+			if (bPres && Pres.Nombre && maille < 30.f) Affine(8. * u, 8. * v, f, l, maille, h, gx, gy); return std::min(p, 1.f);
+	}
+	/** L'etage a 4 m (Affine, dans Erosion.h), fondu dans celui a 33 m la ou il s'arrete. u, v : en carreaux fins. */
+	void Affine(double u, double v, int f, Lieu& l, float maille, float& h, float& gx, float& gy) const
+	{
+		const int I = int(std::floor(u)), J = int(std::floor(v)); float p = 0.f, H_ = 0.f, X = 0.f, Y = 0.f, Q = 0.f, K = 0.f, L = 0.f; auto Poids = [](double t) { constexpr float b = float(Carreau::B - 4) / Carreau::N; return Lisse(-b, b, float(t)) * Lisse(-b, b, float(1. - t)); };
+		for (int j = J - 1; j < J + 2; ++j) for (int i = I - 1; i < I + 2; ++i)
+		{
+			const float w = Poids(u - i) * Poids(v - j); if (w <= 0.f) continue; const Carreau* c = Pres.Lit(f, i, j); if (!c || c->h[0].empty()) continue; float z, a, b, g, q, e; c->Lis((u - i) * Carreau::N, (v - j) * Carreau::N, 8.f * maille, z, a, b, g, q, e);
+			p += w; H_ += w * z; X += w * a; Y += w * b; Q += w * q; K += w * g; if (maille < 12.f) { c->Lis((u - i) * Carreau::N, (v - j) * Carreau::N, 8.f * 24.f, z, a, b, g, q, e); L += w * z; }
+		}
+		if (p <= 0.f) return; const float k = 1.f / p; p = std::min(p, 1.f); h = Mele(h, H_ * k, p); gx = Mele(gx, 8.f * X * k, p); gy = Mele(gy, 8.f * Y * k, p); l.net = p; l.eboulis = Mele(l.eboulis, Lisse(.3f, 1.6f, Q * k), p); l.crete = Mele(l.crete, Borne(K * k / 400.f, 0.f, 1.f) * (1.f - l.eboulis), p); if (L > 0.f) l.combe = p * (L - H_) * k;      // ce qui est plus bas que ses alentours garde la neige
 	}
 	/** F : la carte de la planete, sol.bin. Le vrai relief est a cote, s'il y en a un. */
-	bool Charge(const char* F) { if (!C.Charge(F)) return false; std::string P(F); P.replace(P.find_last_of("/\\") + 1, std::string::npos, "perdiguere.bin"); Perdi.Charge(P.c_str(), C); return true; }
+	bool Charge(const char* F) { if (!C.Charge(F)) return false; std::string P(F); P.replace(P.find_last_of("/\\") + 1, std::string::npos, "perdiguere.bin"); Perdi.Charge(P.c_str(), C); P.replace(P.find_last_of("/\\") + 1, std::string::npos, "patine.txt"); Apprend(P.c_str()); return true; }
+	/** Les couleurs apprises de photos (matieres.py apprend) : par roche, de combien multiplier le rouge, le vert et le bleu de toute sa famille. */
+	static void Apprend(const char* F)
+	{
+		static const std::vector<uint8_t> Avant(&PATINE[0][0], &PATINE[0][0] + 123); std::copy(Avant.begin(), Avant.end(), &PATINE[0][0]); FILE* f = std::fopen(F, "rb"); if (!f) return; char nom[32]; float q[3]; static const char* const FAMILLE[6] = { "granite", "lave", "calcaire", "gres", "", "schiste" };
+		while (std::fscanf(f, "%31s %f %f %f", nom, q, q + 1, q + 2) == 4) for (int r = 0; r < 41; ++r) if (!std::strcmp(FAMILLE[MATIERE[r]], nom)) for (int k = 0; k < 3; ++k) PATINE[r][k] = uint8_t(Borne(PATINE[r][k] * q[k], 1.f, 255.f));
+		std::fclose(f);
+	}
 	Point Lis(D3 n, float maille) const
 	{
 		Lieu l = C.Lis(n); float hv = 0.f, ev = 0.f, nv = 0.f; const float vrai = Perdi.Lis(n, maille, l, hv, ev, nv); const D3 est = Unite(D3{ -n.y - 1e-12, n.x, 0. }), nord = Croix(n, est); float glace = 0.f, h = 0.f, gx = 0.f, gy = 0.f, creux = 0.f, nu = 0.f, ombre = 0.f; double poids = 0.; D3 cote; float versnord = 0.f;
