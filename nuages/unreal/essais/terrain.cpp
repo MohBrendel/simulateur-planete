@@ -76,7 +76,7 @@ int main()
 	assert(Sol.Fins.Nombre > 8); for (auto& p : S.Poses) assert(!p.second.bVisible || !p.second.bVieux);
 	{	// Deux carreaux voisins, calcules chacun de son cote, se rejoignent ; le meme calcul rend le meme sol ; les montagnes gardent leur altitude
 		double ecart = 0., moyenne = 0.; int n = 0, m = 0; for (int j = 0; j < 512; ++j) for (int i = 0; i < 511; ++i) for (int f = 0; f < 6; ++f) { const Carreau *a = Sol.Fins.Lit(f, i, j), *b = a ? Sol.Fins.Lit(f, i + 1, j) : nullptr; if (!b) continue; for (int v = 20; v < 600; v += 20) { float z, y, x, w, g, q, o; a->Lis(600., v, 1.f, z, x, w, g, q, o); b->Lis(0., v, 1.f, y, x, w, g, q, o); ecart += std::fabs(z - y); ++n; } }
-		for (int j = 0; j < 512; ++j) for (int i = 0; i < 512; ++i) for (int f = 0; f < 6; ++f) if (const Carreau* a = Sol.Fins.Lit(f, i, j)) for (int v = 10; v < 600; v += 20) for (int u = 10; u < 600; u += 20) { float z, x, w, g, q, o; a->Lis(u, v, 30.f, z, x, w, g, q, o); moyenne += z - Sol.C.Lis(Direction(f, -Pi / 4. + (i + u / 600.) * Carreau::COTE_M / R, -Pi / 4. + (j + v / 600.) * Carreau::COTE_M / R)).h; ++m; }
+		for (int j = 0; j < 512; ++j) for (int i = 0; i < 512; ++i) for (int f = 0; f < 6; ++f) if (const Carreau* a = Sol.Fins.Lit(f, i, j)) { for (const uint8_t e : a->eboulis) assert(e <= 4 * 46); for (int v = 10; v < 600; v += 20) for (int u = 10; u < 600; u += 20) { float z, x, w, g, q, o; a->Lis(u, v, 30.f, z, x, w, g, q, o); moyenne += z - Sol.C.Lis(Direction(f, -Pi / 4. + (i + u / 600.) * Carreau::COTE_M / R, -Pi / 4. + (j + v / 600.) * Carreau::COTE_M / R)).h; ++m; } }      // un eboulis n'est qu'une couche : il a deja fait des montagnes en pyramide
 		printf("erosion : %.1f m entre voisins sur %d points, %.0f m de difference avec la carte en moyenne\n", ecart / n, n, moyenne / m); assert(n > 100 && ecart / n < 8. && std::fabs(moyenne / m) < 60.);
 		const auto& q = Sol.Fins.Garde[0]; int f = 0, i = 0, j = 0; for (f = 0; f < 6; ++f) { bool ok = false; for (j = 0; j < 512 && !ok; ++j) for (i = 0; i < 512 && !ok; ++i) ok = Sol.Fins.Lit(f, i, j) == q.get(); if (ok) break; } assert(f < 6 && Taille_(Sol, f, i - 1, j - 1)->h[0] == q->h[0]);
 	}
@@ -106,7 +106,8 @@ int main()
 	}
 	for (int i = 0; i < 90; ++i) J.Marche(1 / 60., FVector(0., 0., 0.), 0., 0., false); Cam.ou = J.GetActorLocation();
 	int vus = 0, fond = 0; double sol = 0., mieux = 1e30; for (auto& p : S.Poses) if (p.second.bVisible) { ++vus; fond = std::max(fond, p.first.n); const auto* C = p.second.Maille; if (p.first.n > 15) for (int32 k = 0; k < 65 * 65; ++k) { const FVector q = C->t.Applique(C->P[k]); const double d = std::hypot(q.X - Cam.ou.X, q.Y - Cam.ou.Y); if (d < mieux) { mieux = d; sol = q.Z; } } }
-	printf("au sol : %d morceaux montres, etage %d ; pied a %.2f m du sol\n", vus, fond, (Cam.ou.Z - sol) / 100. - OEIL); assert(vus > 150 && vus < 1500 && fond == FIN && std::fabs((Cam.ou.Z - sol) / 100. - OEIL) < .5);
+	D3 la = Unite(Planete(FAxes(NuagesAncre()), Cam.ou)); const double pierre = Pied(Sol, la) - Sol.Sous(la, .15f).h, pied = (Cam.ou.Z - sol) / 100. - OEIL;      // on marche aussi sur les pierres, que ce sol ne contient pas
+	printf("au sol : %d morceaux montres, etage %d ; pied a %.2f m du sol, sur %.2f m de pierre\n", vus, fond, pied, pierre); assert(vus > 150 && vus < 1500 && fond == FIN && std::fabs(pied - pierre) < .5);
 	const int32 avant = UProceduralMeshComponent::nb;
 	{	// On oublie les carreaux quittes, sans perdre les autres ni boucler quand toutes les cases ont deja servi
 		Carreaux c; for (int i = 0; i < 3000; ++i) { assert(c.Pose(i % 6, i % 512, i / 512, std::make_shared<Carreau>())); if (i % 100 == 99) c.Oublie([i](int f, int x, int y) { assert(f == (y * 512 + x) % 6); return y * 512 + x < i - 50; }); }

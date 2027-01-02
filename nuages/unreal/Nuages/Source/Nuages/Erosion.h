@@ -22,6 +22,8 @@ struct Bassin
 		std::make_heap(tas.begin(), tas.end(), Plus); while (!tas.empty()) { std::pop_heap(tas.begin(), tas.end(), Plus); const auto [e, i] = tas.back(); tas.pop_back(); ordre.push_back(i); for (int d : D) Ouvre(i, i + d, e); }
 		for (int i : ordre) { float b = 0.f; int r = vers[i]; for (int k = 0; k < 8; ++k) { const int j = i + D[k]; const float s = (plein[i] - plein[j]) / LONG[k] * (.65f + .7f * Sort(ox || oy ? i % n + ox : i, ox || oy ? (i / n + oy) * 8 + k : k, tour)); if (s > b) { b = s; r = j; } } vers[i] = r; }      // un peu de hasard : sinon les vallees s'alignent sur la grille
 	}
+	/** Les bassins (km2), dans q. entre : ceux des rivieres qui viennent d'ailleurs. Il faut Coule d'abord. */
+	void Bassine(const std::vector<float>& entre) { for (size_t i = 0; i < q.size(); ++i) q[i] = entre[i] + pas * pas / 1e6f; for (size_t k = ordre.size(); k--;) if (const int i = ordre[k]; vers[i] != i) q[vers[i]] += q[i]; }
 	float Loin(int i, int r) const { const int d = std::abs(i - r); return d == 1 || d == n ? pas : pas * 1.4142136f; }
 };
 
@@ -38,7 +40,7 @@ inline void Flou(std::vector<float>& v, int n, int r)
 }
 
 /** Ce que la carte dit de chaque point de la grille, et qui ne change pas pendant que l'eau creuse. */
-struct Pays { std::vector<float> h0, dur, pluie, neige, banc; std::vector<uint8_t> puits; std::vector<float> tient, lame, fleuve, massif, sec, raide, tenue, aire; };      // lame : l'eau qui ruisselle (m/an) ; fleuve : le debit que la carte donne (m3/s). Pour Etage : raide, la pente moyenne du pays ; tenue, celle de la roche d'ici ; aire, le bassin (km2) de ce qui coule la dans le grand carreau
+struct Pays { std::vector<float> h0, dur, pluie, neige, banc; std::vector<uint8_t> puits; std::vector<float> tient, lame, fleuve, massif, sec, raide, tenue, aire, glacier[2], palier; float pole[2] = { 0.f, 0.f }; };      // lame : l'eau qui ruisselle (m/an) ; fleuve : le debit que la carte donne (m3/s). Pour Etage : raide, la pente moyenne du pays ; tenue, celle de la roche d'ici ; aire, le bassin (km2) de ce qui coule la dans le grand carreau ; glacier, la glace (m3/an) qui y passe, au dernier age de glace et aujourd'hui ; palier : 0 ou une riviere court presque a plat, 1 ou elle descend d'un palier a l'autre. pole : vers ou est le pole, sur la face
 
 /** Un volcan pose sur le pays : son centre (m, sur la face), sa hauteur, son rayon a la base (0 : un grand, que la carte a deja), celui de son cratere. */
 struct Volcan { double x, y; float haut, base, bouche; };
@@ -65,11 +67,12 @@ inline float Raideur(float rude)
 /** S : le relief que les grands carreaux ont deja creuse ; sinon, la carte. */
 inline Pays Releve(const Carte& C, int f, double x0, double y0, int n, float pas, const Terrain* S = nullptr)
 {
-	static const float DUR[6] = { .80f, .66f, .62f, .50f, .5f, .34f }; Pays p; const size_t N = size_t(n) * n; for (auto* v : { &p.h0, &p.dur, &p.pluie, &p.neige, &p.banc, &p.tient, &p.lame, &p.fleuve, &p.massif, &p.sec, &p.raide, &p.tenue, &p.aire }) v->resize(N); p.puits.resize(N); const uint32_t s = uint32_t(100 * f + 7);
+	static const float DUR[6] = { .80f, .66f, .62f, .50f, .5f, .34f }; Pays p; const size_t N = size_t(n) * n; for (auto* v : { &p.h0, &p.dur, &p.pluie, &p.neige, &p.banc, &p.tient, &p.lame, &p.fleuve, &p.massif, &p.sec, &p.raide, &p.tenue, &p.aire, &p.glacier[0], &p.glacier[1] }) v->resize(N); p.puits.resize(N); const uint32_t s = uint32_t(100 * f + 7);
 	for (int j = 0; j < n; ++j) for (int i = 0; i < n; ++i)
 	{
 		const double x = x0 + (i + .5) * pas, y = y0 + (j + .5) * pas; const D3 d = Direction(f, x / R, y / R); const Lieu l = C.Lis(d); const size_t k = size_t(j) * n + i; const Face& F = LaFace(f); const double z = Dot(d, F.n); const D3 est = Unite(D3{ -d.y - 1e-12, d.x, 0. }), nord = Croix(d, est), ta = Unite(F.u - F.n * (Dot(d, F.u) / z)), tb = Unite(F.v - F.n * (Dot(d, F.v) / z));
-		float h = l.h, gx = float(Dot(est, ta) * l.est + Dot(nord, ta) * l.nord), gy = float(Dot(est, tb) * l.est + Dot(nord, tb) * l.nord); if (!S || S->Vaste(f, x, y, pas, h, gx, gy, &p.aire[k]) <= 0.f) { float q = h; Detail(x, y, s, l, 1000.f, q, gx, gy); h = S ? q : Mele(q, h, Lisse(-60.f, 0.f, h)); } if (l.bord > .3f) h = std::max(h, l.eau);      // les fonds marins ne se creusent pas : ils gardent le hasard
+		if (i == n / 2 && j == n / 2) { const float sens = d.z > 0. ? 1.f : -1.f; p.pole[0] = sens * float(Dot(nord, ta)); p.pole[1] = sens * float(Dot(nord, tb)); }
+		float h = l.h, gx = float(Dot(est, ta) * l.est + Dot(nord, ta) * l.nord), gy = float(Dot(est, tb) * l.est + Dot(nord, tb) * l.nord), ici[3] = { 0.f, 0.f, 0.f }; const bool vu = S && S->Vaste(f, x, y, pas, h, gx, gy, ici) > 0.f; p.aire[k] = ici[0]; p.glacier[0][k] = ici[1]; p.glacier[1][k] = ici[2]; if (!vu) { float q = h; Detail(x, y, s, l, 1000.f, q, gx, gy); h = S ? q : Mele(q, h, Lisse(-60.f, 0.f, h)); } if (l.bord > .3f) h = std::max(h, l.eau);      // les fonds marins ne se creusent pas : ils gardent le hasard
 		p.h0[k] = h; p.pluie[k] = Borne(std::max(l.pluie, std::min(.45f, 4.f * l.pluie)), .05f, 8.f); p.neige[k] = LigneNeiges(l); p.banc[k] = LIT[std::min<int>(l.roche, 40)] > 0.f ? float(Pendage(x, y, s, l.rude)) : -1e9f; p.sec[k] = Plateau(l) > .2f ? float(l.roche) + .9f * (1.f - Lisse(.35f, 1.3f, l.pluie)) : 0.f;
 		{ const float T = std::max(l.temp, 0.f), L = .3f + .025f * T + 5e-5f * T * T * T, a = l.pluie / L; p.lame[k] = a < .316f ? 0.f : l.pluie - l.pluie / std::sqrt(.9f + a * a); p.fleuve[k] = l.debit > 0.f ? std::pow(10.f, l.debit / 50.f) : 0.f; }      // ce que l'air ne reprend pas (Turc 1954)
 		p.tient[k] = Borne(1.f - l.sable / 8.f, 0.f, 1.f) * (1.f - Lisse(.05f, .3f, l.bord));
@@ -94,7 +97,7 @@ template<class A> bool Etage(Bassin& B, const Pays& p, float fois, std::vector<f
 		for (int i : B.ordre)
 		{
 			const int r = B.vers[i]; if (r == i) continue; const float u = Borne(std::log2(std::max(B.q[i], 1e-4f) * 1000.f) * .5f - .5f, 0.f, 8.999f), L = B.Loin(i, r), S = fois * p.tenue[i] * std::exp(Mele(PENTE[int(u)], PENTE[int(u) + 1], u - int(u))); float e = h[r] + S * L;
-			if (const float w = Lisse(.35f * grand, 1.4f * grand, B.q[i]); w > 0.f) e = Mele(e, h[r] + Borne(F[i] - h[r], 2e-4f * L, std::max(3.f * S, .04f) * L), w); h[i] = e;
+			if (const float w = Lisse(.35f * grand, 1.4f * grand, B.q[i]); w > 0.f) { const float m = p.palier.empty() ? 1.f : std::max(p.palier[i], Lisse(150.f, 300.f, F[i] - h[r])); e = Mele(e, h[r] + Borne(F[i] - h[r], 2e-4f * L, Mele(std::min(.012f, S), std::max(3.f * S, p.palier.empty() ? .04f : .06f), m) * L), w); } h[i] = e;
 		}
 		for (int sens = 0; sens < 2; ++sens) for (int c = n + 1; c < N - n - 1; ++c)      // une crete entre une vallee basse et une haute recule, au lieu de finir en falaise
 		{
@@ -135,6 +138,68 @@ inline void Double(const std::vector<float>& a, int n, std::vector<float>& b, fl
 	const int m = 2 * n; b.resize(size_t(m) * m); for (int j = 0; j < m; ++j) for (int i = 0; i < m; ++i) { const int p = i / 2, q = j / 2, P = std::min(std::max(p + (i & 1 ? 1 : -1), 0), n - 1), Q = std::min(std::max(q + (j & 1 ? 1 : -1), 0), n - 1); const float u = a[size_t(q) * n + p], v = a[size_t(q) * n + P], w = a[size_t(Q) * n + p], x = a[size_t(Q) * n + P], g = std::fabs(u - v) + std::fabs(u - w); b[size_t(j) * m + i] = .5625f * u + .1875f * (v + w) + .0625f * x + bruit * g * Bruit(i * .31, j * .31, s).v; }
 }
 
+/** La largeur (m) d'un glacier ou il passe q m3 de glace par an. */
+inline float Largeur(float q) { return Borne(3.1f * std::pow(q, .35f), 60.f, 3000.f); }
+/** Combien il passe de glace en chaque point (m3/an) : la neige gagnee au-dessus de la limite, plus bas sur les versants a l'ombre, descend la pente, puis fond sur toute la largeur du glacier. s : le dessus ; plus : de combien la limite des neiges etait plus bas ; entre : ce qui vient d'ailleurs. Il faut B.Coule d'abord. */
+inline void Glisse(const Bassin& B, const Pays& p, const std::vector<float>& s, float plus, const std::vector<float>& entre, std::vector<float>& q)
+{
+	const int n = B.n, e = std::max(1, int(200.f / B.pas)); const float a = B.pas; q = entre;
+	for (size_t k = B.ordre.size(); k--;)
+	{
+		const int i = B.ordre[k], x = i % n, y = i / n; const float d = -1.f / (2.f * e * a), ombre = x < e || y < e || x >= n - e || y >= n - e ? 0.f : Borne(2.5f * d * ((s[i + e] - s[i - e]) * p.pole[0] + (s[i + e * n] - s[i - e * n]) * p.pole[1]), -1.f, 1.f), b = Borne((s[i] - p.neige[i] + plus + 200.f * ombre) * .006f, -10.f, .5f * std::min(p.pluie[i], 4.f)) * a;
+		q[i] = std::max(0.f, q[i] + b * (b > 0.f ? a : std::max(a, Largeur(q[i])))); if (B.vers[i] != i) q[B.vers[i]] += q[i];
+	}
+}
+
+/** Le dernier age de glace : la limite des neiges etait mille metres plus bas (Porter 2001). Chaque glacier a creuse son auge, d'autant plus profonde qu'il etait gros : les petites vallees restent perchees au-dessus de la grande. */
+inline void Auge(Bassin& B, const Pays& p, const std::vector<float>& entre)
+{
+	const int n = B.n; const float a = B.pas, MIN = 6e5f; std::vector<float>& h = B.h; B.Coule(h, p.puits, 90); std::vector<float> q, z = h, bas = h; Glisse(B, p, h, 1000.f, entre, q); std::vector<int> amont(h.size(), -1);
+	for (int i : B.ordre) if (const int r = B.vers[i]; amont[r] < 0 || q[i] > q[amont[r]]) amont[r] = i;
+	for (int i : B.ordre)
+	{
+		if (q[i] < MIN) continue; const int r = B.vers[i]; z[i] = h[i] - 45.f * std::pow(q[i] * 1e-6f, .33f) * Mele(1.4f, .6f, p.dur[i]);
+		if (amont[r] == i && q[r] >= MIN) z[i] = Borne(z[i], z[r] - .006f * B.Loin(i, r), z[r] + Borne(.5f * std::pow(q[i] * 1e-6f, -.35f), .03f, .6f) * B.Loin(i, r));
+	}
+	for (int t = 0; t < 4; ++t) { const std::vector<float> y = z; for (int i : B.ordre) if (const int r = B.vers[i], m = amont[i]; q[i] >= MIN && amont[r] == i && q[r] >= MIN && m >= 0 && q[m] >= MIN) z[i] = .5f * y[i] + .25f * (y[r] + y[m]); }
+	for (int i : B.ordre)
+	{
+		if (q[i] < MIN) continue; const float d = .55f * Largeur(q[i]), haut = .5f * d; const int m = int(d / a), X = i % n, Y = i / n;
+		for (int y = std::max(-m, 1 - Y); y <= std::min(m, n - 2 - Y); ++y) for (int x = std::max(-m, 1 - X); x <= std::min(m, n - 2 - X); ++x) if (const float r = std::hypot(float(x), float(y)) * a / d; r <= 1.f) { const int c = i + y * n + x; bas[c] = std::min(bas[c], z[i] + haut * std::pow(r, 2.4f)); }
+	}
+	for (size_t i = 0; i < h.size(); ++i) if (!p.puits[i]) h[i] = Mele(h[i], bas[i], p.tient[i]);
+}
+
+/** Les glaciers d'aujourd'hui : leur epaisseur (m). La glace coule des que le poids le demande : plus le dessus est plat, plus elle est epaisse (Nye 1951). On remonte du front vers les sommets ; d'une rive a l'autre, le dessus est a niveau. */
+inline std::vector<float> Gele(Bassin& B, const Pays& p, const std::vector<float>& entre)
+{
+	const int n = B.n, D[8] = { 1, n + 1, n, n - 1, -1, -n - 1, -n, 1 - n }; const std::vector<float>& h = B.h; std::vector<float> g(h.size(), 0.f), s = h, q, gros, loin, lit = h; Flou(lit, n, int(200.f / B.pas)); std::vector<uint8_t> glace; std::vector<std::pair<float, int32_t>> tas; const auto Plus = [](const std::pair<float, int32_t>& a, const std::pair<float, int32_t>& b) { return a.first > b.first; };
+	for (int tour = 0; tour < 2; ++tour)
+	{
+		B.Coule(s, p.puits, 2000u + tour); Glisse(B, p, s, 0.f, entre, q); gros = q; for (size_t k = B.ordre.size(); k--;) { const int i = B.ordre[k], r = B.vers[i]; if (q[i] > 0.f && q[r] > 0.f) gros[r] = std::max(gros[r], gros[i]); }
+		glace.assign(h.size(), 0); s.assign(h.size(), 1e9f); loin.assign(h.size(), 0.f); tas.clear();      // glace : 1, elle y coule ; 2, de la on va vers elle ; 0, rien
+		for (int i : B.ordre) { const int r = B.vers[i]; glace[i] = q[i] <= 0.f ? (glace[r] ? 2 : 0) : glace[r] == 1 || gros[i] > 4e5f; }
+		for (int fois = 0; fois < 2; ++fois)      // d'abord les glaciers qui descendent le plus bas, puis ceux qui s'arretent au-dessus d'eux
+		{
+			for (int i : B.ordre) if (const int r = B.vers[i]; glace[i] == 1 && glace[r] != 1 && (fois ? s[i] > 1e8f : !glace[r])) { s[i] = lit[i] + 8.f; tas.push_back({ s[i], i }); }
+			std::make_heap(tas.begin(), tas.end(), Plus);
+			while (!tas.empty())
+			{
+				std::pop_heap(tas.begin(), tas.end(), Plus); const auto [e, i] = tas.back(); tas.pop_back(); if (e > s[i]) continue; const int x = i % n, y = i / n; if (x < 1 || y < 1 || x > n - 2 || y > n - 2) continue;
+				for (int k = 0; k < 8; ++k)
+				{
+					const int j = i + D[k]; if (!glace[j] || p.puits[j]) continue; const float L = B.pas * (k & 1 ? 1.4142136f : 1.f); float v = e, d = 0.f; if (glace[j] == 2) { d = loin[i] + L; if (v - .12f * d < h[j] + 1.f) continue; } else { const float b = e - .12f * loin[i], u = b - lit[j]; v = .5f * (b + lit[j] + std::sqrt(u * u + 56.f * L)); }
+					if (v < s[j]) { s[j] = v; loin[j] = d; tas.push_back({ v, j }); std::push_heap(tas.begin(), tas.end(), Plus); }
+				}
+			}
+			if (!fois) for (size_t i = 0; i < s.size(); ++i) if (s[i] < 1e8f) glace[i] = 0;
+		}
+		for (size_t i = 0; i < s.size(); ++i) { s[i] -= .12f * loin[i]; if (s[i] > 1e8f || s[i] < h[i]) s[i] = h[i]; g[i] = s[i] - h[i]; }
+	}
+	for (int tour = 0; tour < 12; ++tour) { q = s; for (int j = 1; j < n - 1; ++j) for (int i = 1; i < n - 1; ++i) { const int k = j * n + i; if (g[k] > 0.f) s[k] = std::max(h[k], .5f * q[k] + .125f * (q[k - 1] + q[k + 1] + q[k - n] + q[k + n])); } }
+	for (int j = 1; j < n - 1; ++j) for (int i = 1; i < n - 1; ++i) { const int k = j * n + i; const float raide = std::hypot(h[k + 1] - h[k - 1], h[k + n] - h[k - n]) / (2.f * B.pas); g[k] = (s[k] - h[k]) * (1.f - Lisse(.75f, 1.15f, raide) * (1.f - Lisse(12.f, 30.f, s[k] - h[k]))); } return g;      // trop raide, elle tombe
+}
+
 /** Un grand carreau, de 156 km de cote : les fleuves, les grandes vallees et les grands sommets, que la carte a 5 km ne montre pas. Il garde l'altitude moyenne de la carte sur douze kilometres, et ou passent les rivieres. Creuse a 520 m, garde a 260. */
 inline std::shared_ptr<const Carreau> Etend(const Carte& C, int f, int I, int J, const std::atomic<bool>* Assez = nullptr)
 {
@@ -147,52 +212,24 @@ inline std::shared_ptr<const Carreau> Etend(const Carte& C, int f, int I, int J,
 		if (Assez && *Assez) return false; if (!un) { for (size_t k = 0; k < d.size(); ++k) d[k] = p.h0[k] - z[k]; Flou(d, n, r); for (size_t k = 0; k < d.size(); ++k) m[k] += .5f * d[k]; } un = false;
 		for (size_t k = 0; k < d.size(); ++k) { const float u = Borne(std::log2(B.q[k] * .125f) * .5f, 0.f, 3.999f); F[k] = m[k] - 1000.f * p.raide[k] * Mele(FOND[int(u)], FOND[int(u) + 1], u - int(u)); } return true;
 	})) return nullptr;
-	auto c = std::make_shared<Carreau>(); std::vector<float> h; Double(B.h, n, h, 0.f, 0); const std::vector<float> rien(h.size(), 0.f); c->Pose(h, rien, rien, 2 * n); constexpr int M = Carreau::M, e = n - M / 2; c->lac.resize(M * M); for (int j = 0; j < M; ++j) for (int i = 0; i < M; ++i) c->lac[j * M + i] = B.q[size_t((j + e) / 2) * n + (i + e) / 2]; return c;      // lac : ici, le bassin (km2)
+	auto c = std::make_shared<Carreau>(); std::vector<float> h; Double(B.h, n, h, 0.f, 0); const std::vector<float> rien(h.size(), 0.f); c->Pose(h, rien, rien, 2 * n); constexpr int M = Carreau::M, e = n - M / 2; c->lac.resize(3 * M * M); std::vector<float> q[3] = { B.q }; for (int a = 0; a < 2; ++a) Glisse(B, p, B.h, a ? 0.f : 1000.f, std::vector<float>(B.h.size(), 0.f), q[1 + a]); for (int a = 0; a < 3; ++a) for (int j = 0; j < M; ++j) for (int i = 0; i < M; ++i) c->lac[(a * M + j) * M + i] = q[a][size_t((j + e) / 2) * n + (i + e) / 2]; return c;      // lac : ici, le bassin (km2), puis la glace qui passe (m3/an), au dernier age de glace et aujourd'hui
 }
 
-/** La glace des vallees hautes : la neige gagnee au-dessus de la limite descend la pente ; l'epaisseur qui laisse passer ce debit vient de la loi de Glen (Cuffey et Paterson 2010). Elle creuse des auges. */
-inline std::vector<float> Gele(Bassin& B, const Pays& p)
-{
-	const int n = B.n; const float a = B.pas; std::vector<float> g(B.h.size(), 0.f), s, bas, q; const std::vector<uint8_t> rien(B.h.size(), 0); float trop = -1e9f; for (size_t i = 0; i < g.size(); ++i) if (!p.puits[i]) trop = std::max(trop, B.h[i] - p.neige[i]);
-	if (trop < 0.f) return g;
-	auto Large = [](float d) { return Borne(3.1f * std::pow(d, .35f), 60.f, 3000.f); };
-	for (int tour = 0; tour < 12; ++tour)
-	{
-		s = B.h; for (size_t i = 0; i < s.size(); ++i) s[i] += .8f * g[i];
-		B.Coule(s, p.puits, 2000u + tour); q.assign(s.size(), 0.f); bas.assign(s.size(), 1e9f); std::fill(g.begin(), g.end(), 0.f);
-		for (size_t k = B.ordre.size(); k--;) { const int i = B.ordre[k]; const float b = Borne((s[i] - p.neige[i]) * .006f, -10.f, .5f * std::min(p.pluie[i], 4.f)) * a; q[i] = std::max(0.f, q[i] + b * (b > 0.f ? a : std::max(a, Large(q[i])))); q[B.vers[i]] += q[i]; }      // elle fond sur toute sa largeur
-		for (int i : B.ordre)
-		{
-			if (q[i] < 5e5f) continue; int j = i; float L = 0.f; for (int e = 0; e < 8 && B.vers[j] != j; ++e) { L += B.Loin(j, B.vers[j]); j = B.vers[j]; }
-			const float pente = Borne((s[i] - s[j]) / (L + 1.f), .03f, .7f), large = Large(q[i]), haut = std::min(330.f, std::pow(q[i] / large / (2.15e-5f * pente * pente * pente), .2f)), creuse = std::min(7.f, .09f * q[i] / (large * haut) * Mele(1.5f, .55f, p.dur[i])), rayon = large * .5f + a; const int m = int(rayon / a), X = i % n, Y = i / n;
-			for (int y = std::max(-m, 1 - Y); y <= std::min(m, n - 2 - Y); ++y) for (int x = std::max(-m, 1 - X); x <= std::min(m, n - 2 - X); ++x)
-			{
-				const float r = std::hypot(float(x), float(y)) * a / rayon; if (r > 1.f) continue; const int c = i + y * n + x; const float r3 = r * r * r; bas[c] = std::min(bas[c], B.h[i] - creuse + r3 * r * haut * 1.15f); g[c] = std::max(g[c], std::min(haut * 1.1f, B.h[i] + haut * (1.f - r3 * r) - B.h[c]));
-			}
-		}
-		for (size_t i = 0; i < g.size(); ++i) { if (bas[i] < B.h[i]) B.h[i] = std::max(bas[i], B.h[i] - 6.f); g[i] = p.puits[i] ? 0.f : std::max(g[i], 0.f); }
-	}
-	// la surface de la glace est lisse, d'une rive a l'autre
-	s = B.h; for (size_t i = 0; i < s.size(); ++i) s[i] += g[i];
-	for (int tour = 0; tour < 30; ++tour) { q = s; for (int j = 1; j < n - 1; ++j) for (int i = 1; i < n - 1; ++i) { const int k = j * n + i; if (g[k] > 0.f) s[k] = std::max(B.h[k], .5f * q[k] + .125f * (q[k - 1] + q[k + 1] + q[k - n] + q[k + n])); } }
-	for (size_t i = 0; i < g.size(); ++i) g[i] = s[i] - B.h[i]; return g;
-}
-
-/** Les cones d'eboulis : ce qui tombe d'une paroi s'entasse a son pied, a 34 degres, surtout sous les couloirs, et recouvre ce qui est plus bas. Un dome, sans fracture, n'en donne pas. Rend l'epaisseur (m). Il faut B.Coule d'abord. */
+/** Les cones d'eboulis : ce qui tombe d'une paroi s'entasse a son pied, a 34 degres et sur 45 m au plus, surtout sous les couloirs, et recouvre ce qui est plus bas. Un dome, sans fracture, n'en donne pas. Rend l'epaisseur (m). Il faut B.Coule d'abord. */
 inline std::vector<float> Eboule(const Bassin& B, const Pays& p, const std::vector<float>& glace)
 {
 	const int n = B.n, D[8] = { 1, n + 1, n, n - 1, -1, -n - 1, -n, 1 - n }; const std::vector<float>& h = B.h; std::vector<float> haut(h.size(), 0.f), tas(h), monte(h.size(), 1.f);      // haut : hauteur de paroi au-dessus ; monte : cases dont les pierres arrivent ici
 	for (size_t k = B.ordre.size(); k--;)
 	{
 		const int i = B.ordre[k]; monte[B.vers[i]] += B.vers[i] != i ? monte[i] : 0.f; if (glace[i] > 1.f) continue; float raide = 0.f; for (int q = 0; q < 8; ++q) raide = std::max(raide, (h[i] - h[i + D[q]]) / (B.pas * (q & 1 ? 1.4142136f : 1.f)));
-		if (raide < .95f && haut[i] > 40.f) tas[i] = std::max(tas[i], h[i] + std::min(.30f * haut[i], 70.f) * (.25f + .75f * Lisse(3.f, 22.f, monte[i])));
-		for (int q = 0; q < 8; ++q) { const int j = i + D[q]; if (h[j] >= h[i]) continue; const float L = B.pas * (q & 1 ? 1.4142136f : 1.f); if (raide >= .95f && h[i] - h[j] > .9f * L && p.massif[i] < .3f) haut[j] = std::max(haut[j], haut[i] + h[i] - h[j]); if (tas[i] > h[i]) tas[j] = std::max(tas[j], tas[i] - .67f * L); }
+		if (raide < .95f && haut[i] > 40.f) tas[i] = std::max(tas[i], h[i] + std::min(.30f * haut[i], 45.f) * (.25f + .75f * Lisse(3.f, 22.f, monte[i])));
+		for (int q = 0; q < 8; ++q) { const int j = i + D[q]; if (h[j] >= h[i]) continue; const float L = B.pas * (q & 1 ? 1.4142136f : 1.f); if (raide >= .95f && h[i] - h[j] > .9f * L && p.massif[i] < .3f) haut[j] = std::max(haut[j], haut[i] + h[i] - h[j]); if (tas[i] > h[i]) tas[j] = std::max(tas[j], std::min(tas[i] - .67f * L, h[j] + 45.f)); }
 	}
 	for (size_t i = 0; i < h.size(); ++i) tas[i] = glace[i] > 1.f ? 0.f : tas[i] - h[i]; Flou(tas, n, 1); return tas;
 }
 
-/** Les lacs dans les cuvettes, et les rivieres qui en sortent, avec leur debit. */
-inline void Arrose(Bassin& B, const Pays& p, const std::vector<float>& glace, Carreau& r)
+/** Les lacs dans les cuvettes, et les rivieres qui en sortent, avec leur debit. entre : les bassins (km2) des rivieres qui viennent d'ailleurs. */
+inline void Arrose(Bassin& B, const Pays& p, const std::vector<float>& glace, const std::vector<float>& entre, Carreau& r)
 {
 	constexpr int M = Carreau::M; const int n = B.n, b = (n - M) / 2, D[8] = { 1, n + 1, n, n - 1, -1, -n - 1, -n, 1 - n }; std::vector<float>& h = B.h; std::vector<float> dessus = h; for (size_t i = 0; i < h.size(); ++i) dessus[i] += glace[i];
 	B.Coule(dessus, p.puits, 301); std::vector<float> niveau(h.size(), -1e9f), Q(h.size()); std::vector<uint8_t> vu(h.size(), 0); std::vector<int> t;
@@ -202,8 +239,8 @@ inline void Arrose(Bassin& B, const Pays& p, const std::vector<float>& glace, Ca
 		for (size_t k = 0; k < t.size(); ++k) { const int i = t[k]; bas = std::min(bas, B.plein[i]); fond = std::max(fond, B.plein[i] - h[i]); gele |= glace[i] > 1.f; for (int d : D) if (const int j = i + d; !vu[j] && B.plein[j] - dessus[j] >= .05f && std::fabs(B.plein[j] - B.plein[i]) < .5f) { vu[j] = 1; t.push_back(j); } }
 		const bool lac = !gele && fond > 3.f && t.size() > 14; for (int i : t) { if (lac) niveau[i] = bas; else if (!gele) h[i] = B.plein[i]; }      // les petits creux se comblent
 	}
-	for (int i = 0; i < n * n; ++i) Q[i] = B.pas * B.pas * p.lame[i] / 3.156e7f; for (size_t k = B.ordre.size(); k--;) { const int i = B.ordre[k]; if (B.vers[i] != i) Q[B.vers[i]] += Q[i]; }
-	constexpr int C = 150; for (int J = 0; J < n / C; ++J) for (int I = 0; I < n / C; ++I) { int k = J * C * n + I * C; for (int y = 0; y < C; ++y) for (int x = 0; x < C; ++x) { const int i = (J * C + y) * n + I * C + x; if (Q[i] > Q[k]) k = i; } if (p.fleuve[k] > 3.f) Q[k] = std::max(Q[k], p.fleuve[k]); }      // un fleuve vient de plus loin que ce carreau : la carte donne son debit, au plus gros cours d'eau d'ici
+	for (int i = 0; i < n * n; ++i) Q[i] = (B.pas * B.pas + 1e6f * entre[i]) * p.lame[i] / 3.156e7f; for (size_t k = B.ordre.size(); k--;) { const int i = B.ordre[k]; if (B.vers[i] != i) Q[B.vers[i]] += Q[i]; }
+	B.Bassine(entre); const float maitre = .3f * *std::max_element(B.q.begin(), B.q.end()); constexpr int C = 150; for (int J = 0; J < n / C; ++J) for (int I = 0; I < n / C; ++I) { int k = J * C * n + I * C; for (int y = 0; y < C; ++y) for (int x = 0; x < C; ++x) { const int i = (J * C + y) * n + I * C + x; if (Q[i] > Q[k]) k = i; } if (p.fleuve[k] > 3.f && B.q[k] > maitre) Q[k] = std::max(Q[k], p.fleuve[k]); }      // un fleuve vient de plus loin que les grands carreaux : la carte donne son debit, au plus gros cours d'eau d'ici ; pas au ruisseau d'un versant voisin
 	for (size_t k = B.ordre.size(); k--;) { const int i = B.ordre[k]; Q[B.vers[i]] = std::max(Q[B.vers[i]], Q[i]); }
 
 	// Les cours d'eau : le chemin d'une case a l'autre, arrondi, toujours en descente. Sous trente litres par seconde, rien
@@ -230,26 +267,52 @@ inline void Arrose(Bassin& B, const Pays& p, const std::vector<float>& glace, Ca
 	r.lac.assign(M * M, -1e9f); for (int j = 0; j < M; ++j) for (int i = 0; i < M; ++i) { const int k = (j + b) * n + i + b; float l = niveau[k]; for (int y = -2; y < 3 && l < -1e8f; ++y) for (int x = -2; x < 3; ++x) if (const float q = niveau[k + y * n + x]; q > l && h[k] >= q - .01f) l = q; r.lac[j * M + i] = l; }
 }
 
+/** L'eau depose ce qu'elle a arrache : les graviers remplissent le fond des vallees, la ou elles descendent doucement ; un torrent qui y debouche batit un cone, d'autant plus raide que son bassin est petit. Il faut B.Coule d'abord, et les bassins (km2) dans B.q. */
+inline void Comble(Bassin& B, const Pays& p, const std::vector<float>& glace, const std::vector<float>& raide, double x0, double y0, uint32_t s)      // raide : la pente moyenne du pays, sur la grille quatre fois plus large
+{
+	const int n = B.n, D[8] = { 1, n + 1, n, n - 1, -1, -n - 1, -n, 1 - n }; std::vector<float>& h = B.h; std::vector<float> z(h.size(), -1e9f), cone(h.size(), 0.f); std::vector<std::pair<float, int32_t>> tas;
+	for (int i : B.ordre)
+	{
+		const int r = B.vers[i]; if (p.puits[i] || glace[i] > 1.f) continue; const float L = B.Loin(i, r), A = B.q[i]; const double x = x0 + (i % n) * double(B.pas), y = y0 + (i / n) * double(B.pas); const bool creux = B.plein[i] - h[i] > 1.f;
+		const float haut = 30.f * std::min(1.f, raide[size_t(i / n / 4) * (n / 4) + i % n / 4] / .25f); float e = A > 8.f ? -1e9f : std::min(h[i] + 1.5f * haut, z[r] + (A < .15f ? .012f : Borne(.07f * std::pow(A, -.4f), .006f, .25f)) * L);
+		if (const float k = Lisse(.7f, 12.f, A); k > 0.f && !creux) e = std::max(e, std::min(B.plein[i] + k * haut * (.55f + .9f * Bruit(x / 3000., y / 3000., s + 920).v), std::max(z[r], h[r]) + .035f * L));
+		if (e > h[i]) { z[i] = e; if (A > .15f && A < 8.f && z[r] > -1e8f) { cone[i] = Borne(.07f * std::pow(A, -.4f), .03f, .25f); tas.push_back({ e, i }); } }
+	}
+	for (size_t i = 0; i < h.size(); ++i) z[i] = std::max(z[i], h[i]);
+	std::make_heap(tas.begin(), tas.end()); while (!tas.empty())      // le cone s'etale de chaque cote du torrent
+	{
+		std::pop_heap(tas.begin(), tas.end()); const auto [e, i] = tas.back(); tas.pop_back(); const int x = i % n, y = i / n; if (e < z[i] || x < 1 || y < 1 || x > n - 2 || y > n - 2) continue;
+		for (int k = 0; k < 8; ++k) { const int j = i + D[k]; if (const float v = e - cone[i] * B.pas * (k & 1 ? 1.4142136f : 1.f); v > z[j] + .01f && v < h[j] + 30.f && !p.puits[j] && glace[j] <= 1.f) { z[j] = v; cone[j] = cone[i]; tas.push_back({ v, j }); std::push_heap(tas.begin(), tas.end()); } }
+	}
+	for (int t = 0; t < 6; ++t) { const std::vector<float> q = z; for (int j = 1; j < n - 1; ++j) for (int i = 1; i < n - 1; ++i) { const int k = j * n + i; if (q[k] > h[k] + .01f) z[k] = std::max(h[k], .5f * q[k] + .125f * (q[k - 1] + q[k + 1] + q[k - n] + q[k + n])); } }
+	h = z;
+}
+
 /** Calcule un carreau : 250, puis 500, puis 1000 points de cote, avec six kilometres de plus tout autour pour que les bords n'y soient pour rien. Il part des grands carreaux, qui doivent etre la. Rien si l'on a dit Assez en route. */
 inline std::shared_ptr<const Carreau> Taille_(const Terrain& T, int f, int I, int J, const std::atomic<bool>* Assez = nullptr)
 {
 	constexpr int BORD = 200, n = Carreau::N + 2 * BORD, QUART = n / 4; const Carte& C = T.C; const float pas = float(Carreau::PAS); const double x0 = -Pi / 4. * R + I * Carreau::COTE_M - BORD * Carreau::PAS, y0 = -Pi / 4. * R + J * Carreau::COTE_M - BORD * Carreau::PAS; const uint32_t s = uint32_t(100 * f + 7);
 	const std::vector<Volcan> V = Volcans(C, f, x0, y0, n * Carreau::PAS); auto Place = [I, J](Bassin& B, int q) { B.ox = (I * Carreau::N - BORD) / q + 65536 * 8 / q; B.oy = (J * Carreau::N - BORD) / q + 65536 * 8 / q; };
-	Pays p = Releve(C, f, x0, y0, QUART, 4.f * pas, &T); Bassin A(QUART, 4.f * pas); Place(A, 4); std::vector<float> entre(p.h0.size(), 0.f); constexpr float GRAND = 8.f;
+	Pays p = Releve(C, f, x0, y0, QUART, 4.f * pas, &T); Bassin A(QUART, 4.f * pas); Place(A, 4); std::vector<float> entre(p.h0.size(), 0.f), glace[2] = { entre, entre }; p.palier = entre; constexpr float GRAND = 8.f;
 	for (int j = 0; j < QUART; ++j) for (int i = 0; i < QUART; ++i)
 	{
-		const size_t k = size_t(j) * QUART + i; const double x = x0 + (i + .5) * 4. * pas, y = y0 + (j + .5) * 4. * pas; p.tenue[k] *= 1.f + .5f * Bruit(x / 900., y / 900., s + 913).v; A.h[k] = p.puits[k] ? p.h0[k] : p.h0[k] + 300.f * p.raide[k] * (Bruit(x / 1900., y / 1900., s + 903).v + .5f * Bruit(x / 800., y / 800., s + 904).v);
-		if (std::min({ i, j, QUART - 1 - i, QUART - 1 - j }) != 1 || p.aire[k] < .35f * GRAND) continue; bool bas = true; for (int v = std::max(1, j - 3); v <= std::min(QUART - 2, j + 3); ++v) for (int u = std::max(1, i - 3); u <= std::min(QUART - 2, i + 3); ++u) if (std::min({ u, v, QUART - 1 - u, QUART - 1 - v }) == 1) bas = bas && p.h0[size_t(v) * QUART + u] >= p.h0[k]; if (bas) entre[k] = p.aire[k];      // une riviere entre ici : elle vient de plus loin
+		const size_t k = size_t(j) * QUART + i; const double x = x0 + (i + .5) * 4. * pas, y = y0 + (j + .5) * 4. * pas; p.palier[k] = Lisse(.12f, .22f, Bruit(x / 5200., y / 5200., s + 914).v); p.tenue[k] *= 1.f + .5f * Bruit(x / 900., y / 900., s + 913).v; A.h[k] = p.puits[k] ? p.h0[k] : p.h0[k] + 300.f * p.raide[k] * (Bruit(x / 1900., y / 1900., s + 903).v + .5f * Bruit(x / 800., y / 800., s + 904).v);
+		if (std::min({ i, j, QUART - 1 - i, QUART - 1 - j }) != 1 || p.aire[k] < .35f * GRAND) continue; bool bas = true; for (int v = std::max(1, j - 3); v <= std::min(QUART - 2, j + 3); ++v) for (int u = std::max(1, i - 3); u <= std::min(QUART - 2, i + 3); ++u) if (std::min({ u, v, QUART - 1 - u, QUART - 1 - v }) == 1) bas = bas && p.h0[size_t(v) * QUART + u] >= p.h0[k]; if (bas) { entre[k] = p.aire[k]; for (int a = 0; a < 2; ++a) glace[a][k] = p.glacier[a][k]; }      // une riviere entre ici : elle vient de plus loin
 	}
 	if (!Etage(A, p, 1.2f, p.h0, entre, GRAND, 8, [Assez](const std::vector<float>&, std::vector<float>&) { return !(Assez && *Assez); })) return nullptr;
-	p = Releve(C, f, x0, y0, n / 2, 2.f * pas, &T); Bassin B(n / 2, 2.f * pas); Place(B, 2); Double(A.h, QUART, B.h, .35f, s + 300); for (int t = 0; t < 2; ++t) { if (Assez && *Assez) return nullptr; Creuse(B, p, 4000.f, 100 + t); }
+	const std::vector<float> raide = p.raide; Auge(A, p, glace[0]); A.Coule(A.h, p.puits, 91); A.Bassine(entre); std::vector<uint8_t> eaux(A.h.size(), 0);      // 1, une cuvette comblee ; 2, un lac
+	for (int i : A.ordre) if (A.plein[i] - A.h[i] > 1.f) { const int r = A.vers[i]; eaux[i] = eaux[r] ? eaux[r] : A.q[i] > 10.f * (.3f + 1.7f * Sort(i % QUART + A.ox, i / QUART + A.oy, s)) ? 1 : 2; if (eaux[i] == 1) A.h[i] = A.plein[i]; }      // une grosse riviere a deja rempli sa cuvette ; une petite, pas encore : un lac
+	auto Venu = [](const std::vector<float>& v, int fois) { const int m = QUART * fois; std::vector<float> w(size_t(m) * m, 0.f); for (int j = 0; j < QUART; ++j) for (int i = 0; i < QUART; ++i) if (v[size_t(j) * QUART + i] > 0.f) w[size_t(fois * j + fois / 2) * m + fois * i + fois / 2] = v[size_t(j) * QUART + i]; return w; };      // les memes entrees, sur une grille plus fine
+	p = Releve(C, f, x0, y0, n / 2, 2.f * pas, &T); Bassin B(n / 2, 2.f * pas); Place(B, 2); Double(A.h, QUART, B.h, .35f, s + 300);
+	for (int k = 0; k < n / 2 * (n / 2); ++k) if (eaux[size_t(k / (n / 2) / 2) * QUART + k % (n / 2) / 2] == 2) p.tient[k] = 0.f;
+	for (int t = 0; t < 2; ++t) { if (Assez && *Assez) return nullptr; Creuse(B, p, 4000.f, 100 + t); }
+	Souleve(B, p, 1.f, 3000.f);
 	for (const Volcan& v : V) if (v.base <= 0.f)      // un grand volcan se dresse sur un pays deja use : un cone concave, 33 degres en haut, presque plat en bas
 	{
 		const double q = 2. * pas; const float H = v.haut + std::min(v.haut, 900.f), bas = C.Lis(Direction(f, v.x / R, v.y / R)).h - v.haut, large = 1.55f * H;
 		for (int j = 0; j < n / 2; ++j) for (int i = 0; i < n / 2; ++i) { const double X = x0 + (i + .5) * q, Y = y0 + (j + .5) * q; const float d = float(std::hypot(X - v.x, Y - v.y)) * (1.f + .12f * Bruit(X / 1900., Y / 1900., s + 411).v); float& h = B.h[size_t(j) * (n / 2) + i]; if (d > 9000.f || p.puits[size_t(j) * (n / 2) + i]) continue; const float e = bas + H * std::exp(-d / large) * (1.f - Lisse(6000.f, 9000.f, d)), k = 90.f, t = Borne(.5f + .5f * (e - h) / k, 0.f, 1.f); h = Mele(h, e, t) + k * t * (1.f - t); }
 	}
-	{ Pays v = p; for (float& x : v.neige) x -= 1000.f; Gele(B, v); }      // le dernier age de glace : la limite des neiges etait mille metres plus bas (Porter 2001). Il reste des cirques, des auges, et des cuvettes ou l'eau dort
-	const std::vector<float> g = Gele(B, p); B.Coule(B.h, p.puits, 90); std::vector<float> lac(B.h.size()), dessus = B.h; for (size_t k = 0; k < g.size(); ++k) { lac[k] = g[k] < 1.f ? std::max(0.f, B.plein[k] - B.h[k]) : 0.f; dessus[k] += g[k]; }
+	const std::vector<float> g = Gele(B, p, Venu(glace[1], 2)); B.Coule(B.h, p.puits, 90); std::vector<float> lac(B.h.size()), dessus = B.h; for (size_t k = 0; k < g.size(); ++k) { lac[k] = g[k] < 1.f ? std::max(0.f, B.plein[k] - B.h[k]) : 0.f; dessus[k] += g[k]; }
 	p = Releve(C, f, x0, y0, n, pas, &T); Bassin D(n, pas); Place(D, 1); Double(B.h, n / 2, D.h, .35f, s + 301); std::vector<float> G, creux;
 	Double(g, n / 2, G, 0.f, 0); Double(lac, n / 2, creux, 0.f, 0); for (size_t k = 0; k < G.size(); ++k) p.tient[k] *= (1.f - Lisse(2.f, 10.f, G[k])) * (creux[k] > 2.f ? 0.f : 1.f); for (int t = 0; t < 2; ++t) { if (Assez && *Assez) return nullptr; Creuse(D, p, 2500.f, 200 + t); }      // le fond des cuvettes ne se comble pas
 	std::vector<float> lisse; Double(dessus, n / 2, lisse, 0.f, 0); for (size_t k = 0; k < G.size(); ++k) G[k] = G[k] > 1.f ? std::max(0.f, lisse[k] - D.h[k]) : 0.f;
@@ -266,8 +329,9 @@ inline std::shared_ptr<const Carreau> Taille_(const Terrain& T, int f, int I, in
 			const float z = d > v.base ? 0.f : q > 1.f ? v.haut * (v.base - d) / (v.base - v.bouche) : v.haut * (1.f - .5f * creux_); if (z > 0.f) D.h[k] = Mele(D.h[k], m + mx * float(i + .5 - X) + my * float(j + .5 - Y), Lisse(0.f, .25f * v.haut, z)) + z; cendre[k] = std::max(cendre[k], 6.f * Lisse(0.f, .12f * v.haut, z));
 		}
 	}
-	D.Coule(D.h, p.puits, 300); std::vector<float> e = Eboule(D, p, G); for (size_t k = 0; k < e.size(); ++k) { D.h[k] += e[k]; e[k] = std::max(e[k], cendre[k]); }
-	auto r = std::make_shared<Carreau>(); Arrose(D, p, G, *r); r->Pose(D.h, G, e, n); return r;
+	D.Coule(D.h, p.puits, 300); const std::vector<float> venu = Venu(entre, 4); D.Bassine(venu);
+	Comble(D, p, G, raide, x0, y0, s); std::vector<float> e = Eboule(D, p, G); for (size_t k = 0; k < e.size(); ++k) { D.h[k] += e[k]; e[k] = std::max(e[k], cendre[k]); }
+	auto r = std::make_shared<Carreau>(); Arrose(D, p, G, venu, *r); r->Pose(D.h, G, e, n); return r;
 }
 
 /** Autour de celui qui marche, un etage de plus, a 4 m : huit carreaux fins par cote de carreau. L'eau, le gel et les pierres qui tombent reprennent le relief a 33 m, le long des fractures de la roche. Les montagnes restent a leur place, et l'eau a la sienne.

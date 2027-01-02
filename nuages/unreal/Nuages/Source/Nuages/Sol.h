@@ -510,16 +510,16 @@ struct Terrain
 	Carte C; Vrai Perdi; mutable Carreaux Vastes, Fins, Pres;      // Vastes : les grandes vallees, a 260 m, jusqu'a l'horizon ; Pres : a 4 m, autour de celui qui marche
 	Carreaux& Etage(int e) const { return e == 0 ? Vastes : e == 1 ? Fins : Pres; }
 	static float Poids(double t) { constexpr float b = float(Carreau::B - 4) / Carreau::N; return Lisse(-b, b, float(t)) * Lisse(-b, b, float(1. - t)); }
-	/** Les grandes vallees et les grands sommets (Etend, dans Erosion.h), la ou ils sont calcules. Rend leur part. aire : le bassin (km2) de ce qui coule la. */
+	/** Les grandes vallees et les grands sommets (Etend, dans Erosion.h), la ou ils sont calcules. Rend leur part. aire : le bassin (km2) de ce qui coule la, puis la glace (m3/an) qui y passait au dernier age de glace, et qui y passe. */
 	float Vaste(int f, double x, double y, float maille, float& h, float& gx, float& gy, float* aire = nullptr) const
 	{
-		if (!Vastes.Nombre) return 0.f; const double u = (x + Pi / 4. * R) / (8. * Carreau::COTE_M), v = (y + Pi / 4. * R) / (8. * Carreau::COTE_M); const int I = int(std::floor(u)), J = int(std::floor(v)); float p = 0.f, H_ = 0.f, X = 0.f, Y = 0.f, A = 0.f;
+		if (!Vastes.Nombre) return 0.f; const double u = (x + Pi / 4. * R) / (8. * Carreau::COTE_M), v = (y + Pi / 4. * R) / (8. * Carreau::COTE_M); const int I = int(std::floor(u)), J = int(std::floor(v)); float p = 0.f, H_ = 0.f, X = 0.f, Y = 0.f, A[3] = { 0.f, 0.f, 0.f };
 		for (int j = J - 1; j < J + 2; ++j) for (int i = I - 1; i < I + 2; ++i)
 		{
 			const float w = Poids(u - i) * Poids(v - j); if (w <= 0.f) continue; const Carreau* c = Vastes.Lit(f, i, j); if (!c) continue; float z, a, b, g, q, e; const double U = (u - i) * Carreau::N, V = (v - j) * Carreau::N; c->Lis(U, V, .125f * maille, z, a, b, g, q, e); p += w; H_ += w * z; X += w * a; Y += w * b;
-			if (aire) A += w * c->lac[std::min(int(V + Carreau::B), Carreau::M - 1) * Carreau::M + std::min(int(U + Carreau::B), Carreau::M - 1)];
+			if (aire) for (int k = 0; k < 3; ++k) A[k] += w * c->lac[(k * Carreau::M + std::min(int(V + Carreau::B), Carreau::M - 1)) * Carreau::M + std::min(int(U + Carreau::B), Carreau::M - 1)];
 		}
-		if (p <= 0.f) return 0.f; const float k = 1.f / p; h = H_ * k; gx = .125f * X * k; gy = .125f * Y * k; if (aire) *aire = A * k; return std::min(p, 1.f);
+		if (p <= 0.f) return 0.f; const float k = 1.f / p; h = H_ * k; gx = .125f * X * k; gy = .125f * Y * k; if (aire) for (int q = 0; q < 3; ++q) aire[q] = A[q] * k; return std::min(p, 1.f);
 	}
 	/** Le relief fin la ou il est calcule, fondu dans celui de loin sur les bords. Rend la part du fin. */
 	float Creuse(int f, double x, double y, Lieu& l, float maille, float& h, float& gx, float& gy, bool bPres = true) const
