@@ -271,8 +271,8 @@ void ANuagesVisiteur::Tick(float Duree)
 	const bool bPause = NuagesPause(C, false);
 	if (const Vrai& V = NuagesLeSol().Perdi; V.N && !bPause && Long(Unite(Ou) - V.n) * R < 20000.)      // les chiffres du haut, avec ou sans Maj, et ceux d'un clavier francais
 	{
-		const FKey Chiffres[4][3] = { { EKeys::One, EKeys::NumPadOne, EKeys::Ampersand }, { EKeys::Two, EKeys::NumPadTwo, EKeys::E_AccentAigu }, { EKeys::Three, EKeys::NumPadThree, EKeys::Quote }, { EKeys::Four, EKeys::NumPadFour, EKeys::Apostrophe } };
-		for (int32 I = 0; I < 4; ++I) for (const FKey& K : Chiffres[I]) if (C->WasInputKeyJustPressed(K)) Va(VUES[I]);
+		const FKey Chiffres[5][3] = { { EKeys::One, EKeys::NumPadOne, EKeys::Ampersand }, { EKeys::Two, EKeys::NumPadTwo, EKeys::E_AccentAigu }, { EKeys::Three, EKeys::NumPadThree, EKeys::Quote }, { EKeys::Four, EKeys::NumPadFour, EKeys::Apostrophe }, { EKeys::Five, EKeys::NumPadFive, FKey(TEXT("LeftParantheses")) } };
+		for (int32 I = 0; I < 5; ++I) for (const FKey& K : Chiffres[I]) if (C->WasInputKeyJustPressed(K)) Va(VUES[I]);
 	}
 	 auto Appuie = [C, bPause](std::initializer_list<FKey> Touches) { if (bPause) return 0.; for (const FKey& T : Touches) if (C->IsInputKeyDown(T)) return 1.; return 0.; };
 	float X = 0.f, Y = 0.f; C->GetInputMouseDelta(X, Y); if (bPause) X = Y = 0.f;

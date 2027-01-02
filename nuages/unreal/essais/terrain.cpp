@@ -140,6 +140,7 @@ int main()
 			if (dessus > .8f && pres > .2) ++arret; else if (dessus < .3f && pres < .2) ++monte; }
 		printf("pierres : %d essayees, %d arretent, %d s'enjambent\n", n, arret, monte); assert(arret > 3 && monte > 3);
 	}
+	assert(GlacePerdi(-600., 50.) > .9f && GlacePerdi(-1000., 300.) > .9f && GlacePerdi(0., 500.) == 0.f && GlacePerdi(-450., 300.) == 0.f);
 	{      // Un vrai relief pose sur la planete : on retrouve ses points, son lac, et il se fond dans le pays autour ; les vues des photos y menent
 		const int N = 3072, M = 1334; FILE* f = fopen(DOSSIER "/perdiguere.bin", "wb"); const int32 t[4] = { N, M, N / 4, 1 }; const float q[4] = { 42.7f, .5f, 2.f, 30.f }; fwrite("VRAI", 1, 4, f); fwrite(t, 4, 4, f); fwrite(q, 4, 4, f);
 		auto H = [](double x, double y) { return float(2400. + .10 * x - .05 * y); }; std::vector<float> z(size_t(N) * N), w(size_t(M) * M); for (int j = 0; j < N; ++j) for (int i = 0; i < N; ++i) z[size_t(j) * N + i] = H((i + .5 - N / 2) * 2., (N / 2 - j - .5) * 2.); for (int j = 0; j < M; ++j) for (int i = 0; i < M; ++i) w[size_t(j) * M + i] = H((i + .5 - M / 2) * 30., (M / 2 - j - .5) * 30.); fwrite(z.data(), 4, z.size(), f); fwrite(w.data(), 4, w.size(), f);

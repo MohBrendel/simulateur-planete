@@ -155,9 +155,9 @@ struct Carte
 	}
 };
 
-/** D'ou les photos 049, 084, 068 et 018 de Recitasse sont prises, retrouve par la ligne des cretes : metres vers l'est et le nord, hauteur au-dessus du sol (m), cap et site (deg). */
+/** D'ou les photos 049, 084, 068 et 018 de Recitasse sont prises, retrouve par la ligne des cretes : metres vers l'est et le nord, hauteur au-dessus du sol (m), cap et site (deg). La cinquieme survole le glacier. */
 struct Vue { float x, y, haut, cap, site; };
-inline const Vue VUES[4] = { { -1680.f, 640.f, 0.f, 106.4f, -4.f }, { -535.f, 890.f, 0.f, 329.5f, -5.f }, { -1680.f, 1080.f, 200.f, 110.8f, -7.f }, { -770.f, 306.f, 0.f, 73.2f, -2.f } };
+inline const Vue VUES[5] = { { -1680.f, 640.f, 0.f, 106.4f, -4.f }, { -535.f, 890.f, 0.f, 329.5f, -5.f }, { -1680.f, 1080.f, 200.f, 110.8f, -7.f }, { -770.f, 306.f, 0.f, 73.2f, -2.f }, { -450.f, 500.f, 300.f, 190.f, -22.f } };
 inline bool Vrai::Charge(const char* Fichier, const Carte& C)
 {
 	FILE* f = std::fopen(Fichier, "rb"); if (!f) return false;
@@ -178,6 +178,21 @@ inline void Vrai::Courbe(const std::vector<std::vector<float>>& h, int n, float 
 	const int m = n >> e; const double c = double(pas) * (1 << e), u = std::min(std::max((x + .5 * n * pas) / c - .5, 1.), m - 2.001), v = std::min(std::max((.5 * n * pas - y) / c - .5, 1.), m - 2.001); const int i = int(u), j = int(v); float wx[4], dx[4], wy[4], dy[4]; Spline(float(u - i), wx, dx); Spline(float(v - j), wy, dy); z = gx = gy = 0.f;
 	for (int b = 0; b < 4; ++b) { const float* p = &h[e][size_t(j + b - 1) * m + i - 1]; const float s = wx[0] * p[0] + wx[1] * p[1] + wx[2] * p[2] + wx[3] * p[3]; z += wy[b] * s; gx += wy[b] * (dx[0] * p[0] + dx[1] * p[1] + dx[2] * p[2] + dx[3] * p[3]); gy -= dy[b] * s; } gx /= float(c); gy /= float(c);      // les lignes vont du nord au sud
 }
+/** La glace du Perdiguere : ce qui reste du Seil de la Baque, trace sur le relief mesure, ou elle est lisse et deja fendue (m, est et nord du centre). Rend 1 dessus, 0 a vingt metres de ses bords, que le bruit dechiquete. */
+inline float GlacePerdi(double x, double y)
+{
+	if (x < -1230. || x > 980. || y < -230. || y > 440.) return 0.f; struct P2 { float x, y; }; static const std::vector<P2> BORDS[3] = { { { -773.f, 100.f }, { -693.f, 151.f }, { -573.f, 120.f }, { -493.f, 87.f }, { -440.f, 47.f }, { -387.f, 17.f }, { -280.f, 4.f }, { -187.f, -13.f }, { -200.f, -73.f }, { -320.f, -67.f }, { -440.f, -40.f }, { -547.f, -27.f }, { -673.f, -33.f }, { -727.f, 33.f } }, { { -1176.f, 391.f }, { -1087.f, 373.f }, { -1027.f, 327.f }, { -880.f, 343.f }, { -860.f, 287.f }, { -891.f, 213.f }, { -967.f, 227.f }, { -1053.f, 287.f }, { -1160.f, 333.f } }, { { 807.f, 73.f }, { 877.f, 53.f }, { 923.f, -60.f }, { 880.f, -173.f }, { 760.f, -173.f }, { 700.f, -127.f }, { 693.f, -87.f }, { 760.f, -13.f } } };
+	float pres = -1e9f; for (const auto& B : BORDS)
+	{
+		bool dans = false; float d2 = 1e9f; for (size_t i = 0, j = B.size() - 1; i < B.size(); j = i++)
+		{
+			const float ax = B[j].x, ay = B[j].y, dx = B[i].x - ax, dy = B[i].y - ay, px = float(x) - ax, py = float(y) - ay, t = Borne((px * dx + py * dy) / (dx * dx + dy * dy), 0.f, 1.f), ex = px - t * dx, ey = py - t * dy; d2 = std::min(d2, ex * ex + ey * ey);
+			if ((B[i].y > y) != (ay > y) && px < dx * py / dy) dans = !dans;
+		}
+		pres = std::max(pres, dans ? std::sqrt(d2) : -std::sqrt(d2));
+	}
+	return Lisse(-10.f, 10.f, pres + 11.f * Bruit(x / 47., y / 47., 43).v + 5.f * Bruit(x / 13., y / 13., 44).v);
+}
 inline float Vrai::Lis(D3 d, float maille, Lieu& l, float& h, float& ge, float& gn) const
 {
 	if (!N || Dot(d, n) < .999) return 0.f; const double x = Dot(d, est) * R, y = Dot(d, nord) * R; const float part = 1.f - Lisse(13000.f, 19000.f, float(std::hypot(x, y))); if (part <= 0.f) return 0.f;
@@ -192,6 +207,7 @@ inline float Vrai::Lis(D3 d, float maille, Lieu& l, float& h, float& ge, float& 
 		const double u = (x + bord) / pas, v = (bord - y) / pas; if (const int k = Eau[size_t(std::min(std::max(int(v), 0), N - 1)) * N + std::min(std::max(int(u), 0), N - 1)]; k > 0 && k <= int(Niveau.size())) l.lac = Niveau[k - 1];
 		const double a = std::min(std::max(u / 4. - .5, 0.), K - 1.001), b = std::min(std::max(v / 4. - .5, 0.), K - 1.001); const size_t q = size_t(b) * K + size_t(a); const float s = float(a - std::floor(a)), t = float(b - std::floor(b)); auto Deux = [&](const std::vector<uint8_t>& c) { return ((c[q] * (1.f - s) + c[q + 1] * s) * (1.f - t) + (c[q + K] * (1.f - s) + c[q + K + 1] * s) * t) / 255.f; }; l.eboulis = net * Deux(Eboulis); l.crete = net * Deux(Crete) * (1.f - l.eboulis);
 		const float p = std::hypot(ge, gn), eparse = Lisse(-.15f, .35f, Bruit(x / 140., y / 140., 41).v + .5f * Bruit(x / 31., y / 31., 42).v) * haut * Lisse(.10f, .28f, p) * (1.f - Lisse(.60f, .85f, p)); l.eboulis = std::max(l.eboulis, .8f * net * eparse * (1.f - l.crete));      // entre les dalles, des blocs partout : le masque ne dit que les grands cones
+		if (const float g = GlacePerdi(x, y); g > 0.f) { l.glace = std::max(l.glace, g); l.eboulis *= 1.f - g; l.crete *= 1.f - g; l.gravier *= 1.f - g; }
 	}
 	return part;
 }
@@ -343,7 +359,7 @@ inline void Detail(double x, double y, uint32_t s, const Lieu& l, float maille, 
 	// La glace qui plonge se fend en travers ; la ou elle tombe, elle se brise en blocs, les seracs. Les bords s'etalent sur plusieurs mailles, sinon ils feraient des dents de scie
 	if (const float p = std::sqrt(px * px + py * py); fin && l.glace > .5f && maille < 18.f && p > .07f)
 	{
-		const float chute = Lisse(.26f, .46f, p + .10f * Bruit(x / 210., y / 210., s + 73).v) * Lisse(.5f, 1.f, l.glace);
+		const float chute = Lisse(.26f, .46f, p + .10f * Bruit(x / 210., y / 210., s + 73).v) * Lisse(.5f, 1.f, l.glace) * (1.f - l.vrai);      // le petit glacier du Perdiguere, trop mince, se fend sans tomber en blocs
 		if (maille < 5.f && chute < 1.f) for (int e = 0; e < 2; ++e)
 		{
 			const double P = e ? 23. : 58.; const float large = (e ? 1.1f : 3.2f) * Borne(1.6f * (Bruit(x / 95., y / 95., s + 72 + 5 * e).v + .25f * Lisse(.08f, .25f, p) - (e ? .30f : .22f)), 0.f, 1.f); if (large < .15f) continue;
@@ -537,7 +553,7 @@ struct Terrain
 			if (vrai > 0.f)
 			{
 				Lieu m = l; const float X = float(Dot(est, ta)) * ev + float(Dot(nord, ta)) * nv, Y = float(Dot(est, tb)) * ev + float(Dot(nord, tb)) * nv; float qv = hv, xv = X, yv = Y; Detail(a * R, b * R, s, m, maille, qv, xv, yv, 90.f, &m);
-				q = Mele(q, qv, vrai); x = Mele(x, xv, vrai); y = Mele(y, yv, vrai); nx = Mele(nx, X, vrai); ny = Mele(ny, Y, vrai); l.fin += float(w) * (1.f - part) * vrai; if (vrai > .5f) { fin = m; fin.rive = 1e9f; fin.lit = 0.f; }
+				q = Mele(q, qv, vrai); x = Mele(x, xv, vrai); y = Mele(y, yv, vrai); nx = Mele(nx, X, vrai); ny = Mele(ny, Y, vrai); l.fin += float(w) * (1.f - part) * vrai; creux += float(w) * (1.f - part) * vrai * m.creux; if (vrai > .5f) { fin = m; fin.rive = 1e9f; fin.lit = 0.f; }
 			}
 			if (l.sable > 1.f && q > 2.f) { const float e0 = float(Dot(est, ta)), e1 = float(Dot(est, tb)), n0 = float(Dot(nord, ta)), n1 = float(Dot(nord, tb)), V[4] = { l.vent[0] * e0 + l.vent[1] * n0, l.vent[0] * e1 + l.vent[1] * n1, l.vent[2] * e0 + l.vent[3] * n0, l.vent[2] * e1 + l.vent[3] * n1 }; q += Dune(a * R, b * R, Borne(l.sable / 75.f + .35f * Bruit(a * R / 1800., b * R / 1800., 5).v, .04f, 1.f), V, maille) * Lisse(1.f, 8.f, l.sable) * (1.f - Lisse(.15f, .4f, std::sqrt(x * x + y * y))); }
 			if (fin.rive < 1e8f && part > .5f)      // la riviere : un lit en auge, des rives de plus en plus raides, pour rejoindre le versant avant le bord des cases de Range
@@ -572,8 +588,8 @@ struct Terrain
 		r.banc = l.banc; const int ma = MATIERE[std::min<int>(l.roche, 40)]; const float frais = ma == 1 || ma == 3 ? .85f : .55f, plus = ma == 1 ? .01f : ma == 3 ? .16f : .20f; float c[3]; for (int k = 0; k < 3; ++k) c[k] = r.Patine(k); r.roc = roc; r.paroi = Paroi(l, roc, p); r.chaos = l.chaos * (1.f - l.lit) * (1.f - Lisse(.55f, .95f, p)); r.crete = l.crete * (1.f - Lisse(.3f, .6f, l.glace)) * (1.f - l.massif); const float tient = Lisse(-120.f, 220.f, h - LigneNeiges(l) - 500.f * Lisse(.6f, 1.2f, p) * (1.f - l.glace) + 90.f * Bruit(n.x * R / 400., (n.y + .7 * n.z) * R / 400., 22).v), glace = Lisse(.42f, .58f, l.glace + .22f * (1.f - l.fin) * Bruit(n.x * R / 3100., (n.y + .7 * n.z) * R / 3100., 23).v), sable = Lisse(1.f, 8.f, l.sable) * (1.f - roc), plage = h > -30.f && l.eau < -1e8f ? (1.f - roc) * (1.f - Lisse(4.f, 6.f, h)) : 0.f;
 		const float moraine = Lisse(.04f, .25f, l.glace) * (1.f - glace) * (1.f - roc) * l.fin; static const float BLANC[3] = { .93f, .95f, .97f }, VIVE[3] = { .80f, .855f, .885f }, FOND[3] = { .16f, .47f, .66f }, SABLE[3] = { .925f, .757f, .506f }, PLAGE[3] = { .84f, .776f, .686f }, MORAINE_[3] = { .55f, .51f, .47f };
 		r.pierres = Mele(r.pierres, .30f, moraine) * (1.f - std::max(tient, glace)) * (1.f - .9f * roc); 
-		const float mince = Lisse(.50f, .95f, .75f * Lisse(-1000.f, -250.f, h - LigneNeiges(l)) + .34f * l.envers + .42f * Lisse(0.f, 3.5f, l.combe) - .30f * Lisse(-.2f, -2.5f, l.combe) - .25f * l.crete - .25f * Lisse(.9f, 1.5f, p) + .16f * Bruit(n.x * R / 60., (n.y + .7 * n.z) * R / 60., 36).v + (maille < 4.f ? .14f * Bruit(n.x * R / 9., (n.y + .7 * n.z) * R / 9., 37).v : 0.f));      // sous la limite des neiges, la derniere chute reste dans les creux et sur les versants a l'ombre
-		r.neige = std::max(tient, .85f * mince * (1.f - glace) * (1.f - sable)) * (1.f - l.creux); r.pierres *= 1.f - .5f * mince; r.sable = std::max(sable, plage); r.gravier = Ronge(Borne(std::max({ l.gravier + .8f * Lisse(.3f, .65f, p), moraine, l.eboulis, l.lit }), 0.f, 1.f), n.x * R, (n.y + .7 * n.z) * R, 24, maille) * (1.f - sable) * (1.f - glace) - glace;
+		const float mince = Lisse(.50f, .95f, .75f * Lisse(-1150.f, -350.f, h - LigneNeiges(l)) + .34f * l.envers + .42f * Lisse(0.f, 3.5f, l.combe) - .30f * Lisse(-.2f, -2.5f, l.combe) - .25f * l.crete - .25f * Lisse(.9f, 1.5f, p) + .35f * glace + .16f * Bruit(n.x * R / 60., (n.y + .7 * n.z) * R / 60., 36).v + (maille < 4.f ? .14f * Bruit(n.x * R / 9., (n.y + .7 * n.z) * R / 9., 37).v + .10f * l.eboulis : 0.f) + (maille < 1.3f ? .22f * Bruit(n.x * R / 2.7, (n.y + .7 * n.z) * R / 2.7, 38).v : 0.f));      // sous la limite des neiges, la derniere chute reste dans les creux et sur les versants a l'ombre, et par petites plaques entre les blocs
+		r.neige = std::max(tient, .85f * mince * (1.f - sable)) * (1.f - l.creux); r.pierres *= 1.f - .5f * mince; r.sable = std::max(sable, plage); r.gravier = Ronge(Borne(std::max({ l.gravier + .8f * Lisse(.3f, .65f, p), moraine, l.eboulis, l.lit }), 0.f, 1.f), n.x * R, (n.y + .7 * n.z) * R, 24, maille) * (1.f - sable) * (1.f - glace) - glace;
 		if (r.eau > -1e8f) r.trempe = h < r.eau ? 1.f - .2f * Lisse(0.f, .1f, r.eau - h) : 1.f - Lisse(.1f, .7f, h - r.eau); r.trempe = std::max(r.trempe, .3f * Lisse(1.5f, 3.f, l.pluie) * (1.f - sable));      // l'eau monte de quelques decimetres dans le sol ; au-dela de trois metres de pluie par an, il ne seche plus
 		const double u = n.x * R, v = (n.y + .7 * n.z) * R; auto Br = [&](double L, uint32_t g) { return L > 2.f * maille ? Bruit(u / L, v / L, g).v : 0.f; };
 		// La rouille suit les contacts de la roche : des bandes penchees, de quelques dizaines de metres, par groupes. Une pierre d'eboulis, cassee hier, est plus claire que la paroi patinee
