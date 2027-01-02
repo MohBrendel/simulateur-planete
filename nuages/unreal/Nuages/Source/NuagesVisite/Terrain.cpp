@@ -40,7 +40,7 @@ namespace
 	constexpr double PAS = 1.4, COURSE = 5., MARCHE = .5, SAUT = 3.;      // m/s, m/s, hauteur (m) que l'on enjambe, m/s vers le haut
 	constexpr int32 ENSEMBLE = 24, PEU = 4;      // morceaux calcules a la fois ; PEU quand presque rien ne manque, a pied : le reste du processeur va a Unreal
 	constexpr int32 ENVOI = 40000;      // points envoyes a la carte graphique par image : un carre qui se coupe en quatre en a jusqu'a 236 000, et Unreal les copie tous dans la meme image
-	constexpr double AUTOUR = 9000., LOIN = 40000., BASSE = 12000., PRES = 4000., RAS = 2500.;      // PRES, RAS : jusqu'ou le sol a 4 m s'etend, et la hauteur de vol ou l'on cesse d'en creuser ; relief fin attendu avant d'entrer, puis creuse en avance (m) ; altitude au-dessus de laquelle on n'en creuse plus
+	constexpr double AUTOUR = 9000., LOIN = 40000., HORIZON = 110000., BASSE = 12000., PRES = 4000., RAS = 2500.;      // HORIZON : jusqu'ou les grandes vallees sont creusees ; PRES, RAS : jusqu'ou le sol a 4 m s'etend, et la hauteur de vol ou l'on cesse d'en creuser ; relief fin attendu avant d'entrer, puis creuse en avance (m) ; altitude au-dessus de laquelle on n'en creuse plus
 	constexpr int64 GARDE = 120;        // images pendant lesquelles un morceau inutile reste en memoire
 
 	FVector Monde(const FAxes& A, D3 P) { const D3 D = P - A.Haut * R; return FVector(Dot(D, A.Est), Dot(D, A.Sud), Dot(D, A.Haut)) * 100.; }
@@ -131,22 +131,27 @@ void ANuagesTerrain::Creuse(D3 Oeil, bool bCharge)
 	for (size_t I = 0; I < Tailles.size();)
 	{
 		if (!Tailles[I].Travail.IsReady()) { ++I; continue; }
-		const Ici Q = Tailles[I].Ou; if ((Q.pres ? Sol.Pres : Sol.Fins).Pose(Q.f, Q.i, Q.j, Tailles[I].Travail.Get())) ++Creuses;
-		auto Touche = [&Q](Cle K) { const int32 D = K.n - (Q.pres ? 12 : 9); return K.f == Q.f && K.n > (Q.pres ? 12 : 5) && (D >= 0 ? std::abs((K.i >> D) - Q.i) <= 1 && std::abs((K.j >> D) - Q.j) <= 1 : K.i == Q.i >> -D && K.j == Q.j >> -D); };      // les voisins aussi : ils s'y fondent sur leurs bords
+		const Ici Q = Tailles[I].Ou; if (Sol.Etage(Q.etage).Pose(Q.f, Q.i, Q.j, Tailles[I].Travail.Get())) ++Creuses;
+		auto Touche = [&Q, &Sol](Cle K)      // les voisins aussi : ils s'y fondent sur leurs bords. Un grand carreau ne change rien la ou le relief fin est deja pose
+		{
+			if (K.f != Q.f || K.n <= (Q.etage == 2 ? 12 : Q.etage == 1 ? 5 : 2) || (Q.etage == 0 && K.n >= 9 && Sol.Fins.Lit(K.f, K.i >> (K.n - 9), K.j >> (K.n - 9)))) return false;
+			constexpr double B = double(Carreau::B) / Carreau::N; const double T = std::ldexp(1., 6 + 3 * Q.etage - K.n); return K.i * T < Q.i + 1 + B && (K.i + 1) * T > Q.i - B && K.j * T < Q.j + 1 + B && (K.j + 1) * T > Q.j - B;
+		};
 		for (auto& P : Poses) if (Touche(P.first)) P.second.bVieux = true;
 		for (FChantier& C : Chantiers) if (Touche(C.Cle)) C.bVieux = true;
 		if (I + 1 < Tailles.size()) Tailles[I] = MoveTemp(Tailles.back()); Tailles.pop_back(); ProchainTour = 0.;
 	}
 	if (const double Quand = FPlatformTime::Seconds(); Quand > ProchainTour) { ProchainTour = Quand + .5;
-		auto Loin = [&N](double C, double D) { return [&N, C, D](int f, int i, int j) { return Long(Direction(f, -Pi / 4. + (i + .5) * C / R, -Pi / 4. + (j + .5) * C / R) - N) * R > D + C; }; }; Sol.Fins.Oublie(Loin(Carreau::COTE_M, 1.5 * LOIN)); Sol.Pres.Oublie(Loin(Carreau::COTE_M / 8., 2. * PRES));      // ce qu'on a quitte
+		auto Loin = [&N](double C, double D) { return [&N, C, D](int f, int i, int j) { return Long(Direction(f, -Pi / 4. + (i + .5) * C / R, -Pi / 4. + (j + .5) * C / R) - N) * R > D + C; }; }; Sol.Vastes.Oublie(Loin(8. * Carreau::COTE_M, 1.5 * HORIZON)); Sol.Fins.Oublie(Loin(Carreau::COTE_M, 1.5 * LOIN)); Sol.Pres.Oublie(Loin(Carreau::COTE_M / 8., 2. * PRES));      // ce qu'on a quitte
 		Manque = Long(Oeil) - R < BASSE ? Manquent(Sol, N, bCharge ? AUTOUR : LOIN) : std::vector<Ici>();
+		if (Long(Oeil) - R < BASSE) { const std::vector<Ici> G = ManquentLoin(Sol, N, HORIZON); Manque.insert(Manque.begin(), G.begin(), G.end()); }      // le relief fin en part
 		if (Long(Oeil) - R - Sol.Altitude(N, 300.f) < RAS) { const std::vector<Ici> P = ManquentPres(Sol, N, bCharge ? .5 * PRES : PRES); Manque.insert(Manque.begin(), P.begin(), P.end()); } }      // d'abord ce que l'on a sous les yeux
 	for (const Ici& Q : Manque)
 	{
 		if (Tailles.size() >= (bCharge ? 6u : 2u)) break;      // ensuite, deux fils suffisent : a pied, on met une heure a traverser un carreau
-		bool bDeja = false; for (const FTaille& T : Tailles) bDeja |= T.Ou.pres == Q.pres && T.Ou.f == Q.f && T.Ou.i == Q.i && T.Ou.j == Q.j;
-		if (bDeja || (Q.pres ? Sol.Pres : Sol.Fins).Lit(Q.f, Q.i, Q.j)) continue;
-		FTaille T; T.Ou = Q; T.Travail = Async(EAsyncExecution::Thread, [&Sol, Q, Stop = &bAssez] { return Q.pres ? Affine(Sol, Q.f, Q.i, Q.j, Stop) : Taille_(Sol.C, Q.f, Q.i, Q.j, Stop); }); Tailles.push_back(MoveTemp(T));
+		bool bDeja = false; for (const FTaille& T : Tailles) bDeja |= T.Ou.etage == Q.etage && T.Ou.f == Q.f && T.Ou.i == Q.i && T.Ou.j == Q.j;
+		if (bDeja || Sol.Etage(Q.etage).Lit(Q.f, Q.i, Q.j)) continue;
+		FTaille T; T.Ou = Q; T.Travail = Async(EAsyncExecution::Thread, [&Sol, Q, Stop = &bAssez] { return Calcule(Sol, Q, Stop); }); Tailles.push_back(MoveTemp(T));
 	}
 }
 

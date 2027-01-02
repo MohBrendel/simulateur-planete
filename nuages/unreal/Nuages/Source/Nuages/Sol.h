@@ -507,12 +507,25 @@ inline void Pierres(const Lieu& l, float p, Point& r)
 /** Le sol au point n (direction depuis le centre). maille : distance (m) entre deux points calcules. pente : celle du sol dessine, si on la connait deja, sinon -1. */
 struct Terrain
 {
-	Carte C; Vrai Perdi; mutable Carreaux Fins, Pres;      // Pres : a 4 m, autour de celui qui marche
+	Carte C; Vrai Perdi; mutable Carreaux Vastes, Fins, Pres;      // Vastes : les grandes vallees, a 260 m, jusqu'a l'horizon ; Pres : a 4 m, autour de celui qui marche
+	Carreaux& Etage(int e) const { return e == 0 ? Vastes : e == 1 ? Fins : Pres; }
+	static float Poids(double t) { constexpr float b = float(Carreau::B - 4) / Carreau::N; return Lisse(-b, b, float(t)) * Lisse(-b, b, float(1. - t)); }
+	/** Les grandes vallees et les grands sommets (Etend, dans Erosion.h), la ou ils sont calcules. Rend leur part. aire : le bassin (km2) de ce qui coule la. */
+	float Vaste(int f, double x, double y, float maille, float& h, float& gx, float& gy, float* aire = nullptr) const
+	{
+		if (!Vastes.Nombre) return 0.f; const double u = (x + Pi / 4. * R) / (8. * Carreau::COTE_M), v = (y + Pi / 4. * R) / (8. * Carreau::COTE_M); const int I = int(std::floor(u)), J = int(std::floor(v)); float p = 0.f, H_ = 0.f, X = 0.f, Y = 0.f, A = 0.f;
+		for (int j = J - 1; j < J + 2; ++j) for (int i = I - 1; i < I + 2; ++i)
+		{
+			const float w = Poids(u - i) * Poids(v - j); if (w <= 0.f) continue; const Carreau* c = Vastes.Lit(f, i, j); if (!c) continue; float z, a, b, g, q, e; const double U = (u - i) * Carreau::N, V = (v - j) * Carreau::N; c->Lis(U, V, .125f * maille, z, a, b, g, q, e); p += w; H_ += w * z; X += w * a; Y += w * b;
+			if (aire) A += w * c->lac[std::min(int(V + Carreau::B), Carreau::M - 1) * Carreau::M + std::min(int(U + Carreau::B), Carreau::M - 1)];
+		}
+		if (p <= 0.f) return 0.f; const float k = 1.f / p; h = H_ * k; gx = .125f * X * k; gy = .125f * Y * k; if (aire) *aire = A * k; return std::min(p, 1.f);
+	}
 	/** Le relief fin la ou il est calcule, fondu dans celui de loin sur les bords. Rend la part du fin. */
 	float Creuse(int f, double x, double y, Lieu& l, float maille, float& h, float& gx, float& gy, bool bPres = true) const
 	{
 		if (!Fins.Nombre) return 0.f;
-		const double u = (x + Pi / 4. * R) / Carreau::COTE_M, v = (y + Pi / 4. * R) / Carreau::COTE_M; const int I = int(std::floor(u)), J = int(std::floor(v)); float p = 0.f, H_ = 0.f, X = 0.f, Y = 0.f, G = 0.f, Q = 0.f, K = 0.f, N = 0.f, pn = 0.f, mieux = 0.f, ecart = 0.f; l.lac = -1e9f; l.rive = 1e9f; auto Poids = [](double t) { constexpr float b = float(Carreau::B - 4) / Carreau::N; return Lisse(-b, b, float(t)) * Lisse(-b, b, float(1. - t)); };
+		const double u = (x + Pi / 4. * R) / Carreau::COTE_M, v = (y + Pi / 4. * R) / Carreau::COTE_M; const int I = int(std::floor(u)), J = int(std::floor(v)); float p = 0.f, H_ = 0.f, X = 0.f, Y = 0.f, G = 0.f, Q = 0.f, K = 0.f, N = 0.f, pn = 0.f, mieux = 0.f, ecart = 0.f; l.lac = -1e9f; l.rive = 1e9f;
 		for (int j = J - 1; j < J + 2; ++j) for (int i = I - 1; i < I + 2; ++i) { const float w = Poids(u - i) * Poids(v - j); if (w <= 0.f) continue; const Carreau* c = Fins.Lit(f, i, j); if (!c) continue; float z, a, b, g, q, e; c->Lis((u - i) * Carreau::N, (v - j) * Carreau::N, maille, z, a, b, g, q, e); p += w; H_ += w * z; X += w * a; Y += w * b; G += w * g; Q += w * q; K += w * e;
 			if (const int ou = std::min(int((v - j) * Carreau::N + Carreau::B), Carreau::M - 1) * Carreau::M + std::min(int((u - i) * Carreau::N + Carreau::B), Carreau::M - 1); c->lac[ou] > -1e8f) { N += w * c->lac[ou]; pn += w; }
 			if (w > mieux) { mieux = w; ecart = z; const double m = R / Carreau::PAS, sx = 7. * Bruit(x / 90., y / 90., 130).v + 2.2 * Bruit(x / 23., y / 23., 131).v, sy = 7. * Bruit(x / 90., y / 90., 132).v + 2.2 * Bruit(x / 23., y / 23., 133).v; if (!c->Coule((u - i) * Carreau::N + sx * m / R, (v - j) * Carreau::N + sy * m / R, maille, l.rive, l.large, l.niveau, l.court)) l.rive = 1e9f; }      // shortcut: au milieu du fondu de deux carreaux, une riviere peut sauter de quelques metres ; les recoudre si on le voit
@@ -523,7 +536,7 @@ struct Terrain
 	/** L'etage a 4 m (Affine, dans Erosion.h), fondu dans celui a 33 m la ou il s'arrete. u, v : en carreaux fins. */
 	void Affine(double u, double v, int f, Lieu& l, float maille, float& h, float& gx, float& gy) const
 	{
-		const int I = int(std::floor(u)), J = int(std::floor(v)); float p = 0.f, H_ = 0.f, X = 0.f, Y = 0.f, Q = 0.f, K = 0.f, L = 0.f; auto Poids = [](double t) { constexpr float b = float(Carreau::B - 4) / Carreau::N; return Lisse(-b, b, float(t)) * Lisse(-b, b, float(1. - t)); };
+		const int I = int(std::floor(u)), J = int(std::floor(v)); float p = 0.f, H_ = 0.f, X = 0.f, Y = 0.f, Q = 0.f, K = 0.f, L = 0.f;
 		for (int j = J - 1; j < J + 2; ++j) for (int i = I - 1; i < I + 2; ++i)
 		{
 			const float w = Poids(u - i) * Poids(v - j); if (w <= 0.f) continue; const Carreau* c = Pres.Lit(f, i, j); if (!c || c->h[0].empty()) continue; float z, a, b, g, q, e; c->Lis((u - i) * Carreau::N, (v - j) * Carreau::N, 8.f * maille, z, a, b, g, q, e);
@@ -547,8 +560,8 @@ struct Terrain
 		{
 			const Face& F = LaFace(f); const double z = Dot(n, F.n); if (z < .4) continue; const double a = std::atan(Dot(n, F.u) / z), b = std::atan(Dot(n, F.v) / z), e = (Pi / 4. - std::max(std::fabs(a), std::fabs(b))) * R, w = e > 20000. ? 1. : e < -20000. ? 0. : (e + 20000.) / 40000.; if (w <= 0.) continue;
 			const D3 ta = Unite(F.u - F.n * std::tan(a)), tb = Unite(F.v - F.n * std::tan(b)); float q = l.h, x = float(Dot(est, ta) * l.est + Dot(nord, ta) * l.nord), y = float(Dot(est, tb) * l.est + Dot(nord, tb) * l.nord);
-			const uint32_t s = uint32_t(100 * f + 7); const float x0 = x, y0 = y; Lieu fin = l; fin.vrai = 0.f; float qf = 0.f, xf = 0.f, yf = 0.f; const float part = vrai < 1.f ? Creuse(f, a * R, b * R, fin, maille, qf, xf, yf) : 0.f; float nx = Mele(x0, xf, part), ny = Mele(y0, yf, part);      // vers dehors : la pente des versants, pas celle des bosses, sinon la roche poussee se replierait sur elle-meme
-			if (part < 1.f && vrai < 1.f) { Lieu sans = l; sans.vrai = 0.f; Detail(a * R, b * R, s, sans, maille, q, x, y); }
+			const uint32_t s = uint32_t(100 * f + 7); Lieu fin = l; fin.vrai = 0.f; float qf = 0.f, xf = 0.f, yf = 0.f, qg = 0.f, xg = 0.f, yg = 0.f; const float part = vrai < 1.f ? Creuse(f, a * R, b * R, fin, maille, qf, xf, yf) : 0.f, vaste = part < 1.f && vrai < 1.f ? Vaste(f, a * R, b * R, maille, qg, xg, yg) : 0.f, x0 = Mele(x, xg, vaste), y0 = Mele(y, yg, vaste); float nx = Mele(x0, xf, part), ny = Mele(y0, yf, part);      // vers dehors : la pente des versants, pas celle des bosses, sinon la roche poussee se replierait sur elle-meme
+			if (part < 1.f && vrai < 1.f) { Lieu sans = l; sans.vrai = 0.f; if (vaste < 1.f) Detail(a * R, b * R, s, sans, maille, q, x, y); if (vaste > 0.f) { Detail(a * R, b * R, s, sans, maille, qg, xg, yg, 2000.f); q = Mele(q, qg, vaste); x = Mele(x, xg, vaste); y = Mele(y, yg, vaste); } }
 			if (part > 0.f) { fin.massif = Massif(a * R, b * R, s, l) * (1.f - Lisse(-1100.f, -800.f, qf - LigneNeiges(l)));      // la ou les anciens glaciers ont passe, ils ont emporte les ecailles : restent des dalles et des parois cassees
 			   fin.chaos = Chaos(a * R, b * R, s, fin, qf); Detail(a * R, b * R, s, fin, maille, qf, xf, yf, 150.f, &fin); q = Mele(q, qf, part); x = Mele(x, xf, part); y = Mele(y, yf, part); glace += float(w) * (Mele(l.glace, fin.glace, part) - l.glace); l.fin += float(w) * part; creux += float(w) * part * fin.creux; }
 			if (vrai > 0.f)

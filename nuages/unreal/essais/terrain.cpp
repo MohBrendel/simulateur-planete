@@ -39,6 +39,7 @@ struct ADefaultPawnV : ADefaultPawn { FVector ou; void SetActorLocation(FVector 
 #include "../Nuages/Source/NuagesVisite/Terrain.cpp"
 #undef private
 #include "../Nuages/Source/Nuages/Sol.cpp"
+#include "Remplit.h"
 FString NuagesDonnees() { return DOSSIER; }
 UTexture2DArray* NuagesDeroule(const TCHAR*, bool bCarreau) { assert(bCarreau); return new UTexture2DArray; }
 
@@ -61,6 +62,7 @@ int main()
 	ANuagesVisiteur J; ANuagesTerrain S; UMaterialInterface Matiere; S.MatiereSol = &Matiere; S.BeginPlay(); { auto* M = static_cast<UMaterialInstanceDynamic*>(static_cast<UMaterialInterface*>(S.MatiereSol)); assert(S.MatiereSol != &Matiere && M->images.count("Ton") && M->images.count("Pente") && M->images.count("Teinte")); } J.Vole(0., FVector(0., 0., 0.), 0., 0., 1.);
 	int envois = 0, attendent = 0; for (int i = 0; i < 2600; ++i)
 	{
+		if (const D3 n = Unite(Planete(FAxes(NuagesAncre()), Cam.ou)); i == 2060) while (!ManquentLoin(Sol, n, 60000.).empty() || !Manquent(Sol, n, 9000.).empty()) { S.Tick(1 / 60.f); std::this_thread::sleep_for(std::chrono::milliseconds(5)); }      // comme derriere l'ecran de chargement : le pays autour est creuse avant qu'on y marche
 		if (!J.bPied) J.Vole(1 / 60., FVector(0., 0., -1.), 0., 0., 1.); else J.Marche(1 / 60., FVector(1., 0., 0.), .2, 0., true); Cam.ou = J.GetActorLocation(); if (i % 4 == 0) S.Tick(1 / 60.f); assert(Cam.ou.Size() < 1e10);
 		if (i > 2100) assert(J.bPied && J.Hauteur > -.5 && J.Hauteur < 4.);      // on tombe parfois d'un rocher
 		if (i > 2100 && i % 4 == 0)      // peu de points envoyes par image, et jamais de trou : un morceau qui attend son tour est encore couvert par l'ancien
@@ -76,7 +78,12 @@ int main()
 		double ecart = 0., moyenne = 0.; int n = 0, m = 0; for (int j = 0; j < 512; ++j) for (int i = 0; i < 511; ++i) for (int f = 0; f < 6; ++f) { const Carreau *a = Sol.Fins.Lit(f, i, j), *b = a ? Sol.Fins.Lit(f, i + 1, j) : nullptr; if (!b) continue; for (int v = 20; v < 600; v += 20) { float z, y, x, w, g, q, o; a->Lis(600., v, 1.f, z, x, w, g, q, o); b->Lis(0., v, 1.f, y, x, w, g, q, o); ecart += std::fabs(z - y); ++n; } }
 		for (int j = 0; j < 512; ++j) for (int i = 0; i < 512; ++i) for (int f = 0; f < 6; ++f) if (const Carreau* a = Sol.Fins.Lit(f, i, j)) for (int v = 10; v < 600; v += 20) for (int u = 10; u < 600; u += 20) { float z, x, w, g, q, o; a->Lis(u, v, 30.f, z, x, w, g, q, o); moyenne += z - Sol.C.Lis(Direction(f, -Pi / 4. + (i + u / 600.) * Carreau::COTE_M / R, -Pi / 4. + (j + v / 600.) * Carreau::COTE_M / R)).h; ++m; }
 		printf("erosion : %.1f m entre voisins sur %d points, %.0f m de difference avec la carte en moyenne\n", ecart / n, n, moyenne / m); assert(n > 100 && ecart / n < 8. && std::fabs(moyenne / m) < 60.);
-		const auto& q = Sol.Fins.Garde[0]; int f = 0, i = 0, j = 0; for (f = 0; f < 6; ++f) { bool ok = false; for (j = 0; j < 512 && !ok; ++j) for (i = 0; i < 512 && !ok; ++i) ok = Sol.Fins.Lit(f, i, j) == q.get(); if (ok) break; } assert(f < 6 && Taille_(Sol.C, f, i - 1, j - 1)->h[0] == q->h[0]);
+		const auto& q = Sol.Fins.Garde[0]; int f = 0, i = 0, j = 0; for (f = 0; f < 6; ++f) { bool ok = false; for (j = 0; j < 512 && !ok; ++j) for (i = 0; i < 512 && !ok; ++i) ok = Sol.Fins.Lit(f, i, j) == q.get(); if (ok) break; } assert(f < 6 && Taille_(Sol, f, i - 1, j - 1)->h[0] == q->h[0]);
+	}
+	{	// Pareil pour les grands carreaux, et ils gardent l'altitude de la carte
+		int f = -1, i = 0, j = 0; for (int k = 0; k < 6 * 64 * 63 && f < 0; ++k) if (Sol.Vastes.Lit(k / 4032, k % 63, k / 63 % 64)) { f = k / 4032; i = k % 63; j = k / 63 % 64; } assert(f >= 0); const Carreau* a = Sol.Vastes.Lit(f, i, j); const auto b = Etend(Sol.C, f, i + 1, j); assert(Etend(Sol.C, f, i, j)->h[0] == a->h[0]);
+		double ecart = 0., moyenne = 0.; for (int v = 10; v < 600; v += 10) { float z, y, x, w, g, q, o; a->Lis(600., v, 1.f, z, x, w, g, q, o); b->Lis(0., v, 1.f, y, x, w, g, q, o); ecart += std::fabs(z - y) / 59.; for (int u = 5; u < 600; u += 10) { a->Lis(u, v, 1.f, z, x, w, g, q, o); moyenne += (z - Sol.C.Lis(Direction(f, -Pi / 4. + (i + u / 600.) * 8. * Carreau::COTE_M / R, -Pi / 4. + (j + v / 600.) * 8. * Carreau::COTE_M / R)).h) / (59. * 60.); } }
+		printf("grandes vallees : %.1f m entre voisins, %.0f m de difference avec la carte en moyenne\n", ecart, moyenne); assert(ecart < 40. && std::fabs(moyenne) < 60.);
 	}
 	{	// L'eau douce : une riviere ne remonte jamais, son debit ne baisse pas vers l'aval, la surface d'un lac est plate. Et les aretes portent des blocs
 		size_t biefs = 0, lacs = 0; for (const auto& c : Sol.Fins.Garde) { biefs += c->Biefs.size(); for (const auto& b : c->Biefs) assert(b.w <= b.z + .01f && b.p >= .9f * b.q && b.c >= 0.f && b.c <= 6.f); for (size_t k = 1; k < c->lac.size(); ++k) if (k % Carreau::M && c->lac[k] > -1e8f) { ++lacs; assert(c->lac[k - 1] < -1e8f || std::fabs(c->lac[k] - c->lac[k - 1]) < 400.f); } }
@@ -86,7 +93,7 @@ int main()
 		printf("eau douce : %zu bouts de riviere, %zu points de lac ; %d blocs d'arete sur %d pierres\n", biefs, lacs, pris, n); assert(biefs > 50 && pris > 50);
 	}
 	{	// Un volcan : son bord domine le fond du cratere et le pied. Un dome de granite sort de l'erosion, un plateau a des bancs
-		assert(Sol.C.Volcans.size() == 1); const D3 n = Sol.C.Volcans[0].n; Terrain T; T.C = Sol.C; for (const Ici& q : Manquent(T, n, 1.)) T.Fins.Pose(q.f, q.i, q.j, Taille_(T.C, q.f, q.i, q.j));
+		assert(Sol.C.Volcans.size() == 1); const D3 n = Sol.C.Volcans[0].n; Terrain T; T.C = Sol.C; Remplit(T, n, 1.);
 		auto Autour = [&](double d) { float m = -1e9f; const D3 e = Unite(D3{ -n.y, n.x, 0. }), o = Croix(n, e); for (int k = 0; k < 24; ++k) m = std::max(m, T.Lis(Unite(n + (e * std::cos(k * Pi / 12.) + o * std::sin(k * Pi / 12.)) * (d / R)), 33.f).h); return m; }; float bord = -1e9f; for (double d = 100.; d < 500.; d += 50.) bord = std::max(bord, Autour(d));
 		const float fond_ = T.Lis(n, 33.f).h, pied = Autour(3500.); printf("volcan : bord a %.0f m, fond du cratere %.0f m plus bas, pied %.0f m plus bas\n", bord, bord - fond_, bord - pied); assert(bord > fond_ + 40.f && bord > pied + 200.f);
 			// L'etage a 4 m, sur le flanc du volcan : pareil d'un calcul a l'autre, d'accord avec le voisin et avec le relief a 33 m. Un pays plat n'en a pas

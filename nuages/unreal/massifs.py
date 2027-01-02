@@ -3,6 +3,7 @@
 
   python3 nuages/unreal/massifs.py dossier [nom lat lon roche ...]      telecharge les massifs dans dossier et mesure leurs pentes, leurs aretes et leurs eboulis ; on peut en ajouter, en France
   python3 nuages/unreal/massifs.py --regle roche dossier sol.bin [secondes]      cherche le reglage de Taillant (Sol.h) dont les montagnes ressemblent a la moyenne des massifs de cette roche
+  python3 nuages/unreal/massifs.py --grand dossier sol.bin      compare les grandes formes du jeu, a 33 m sur 39 km, a douze massifs du monde (Copernicus DEM GLO-30) : douze lieux de la planete, cinq minutes
   python3 nuages/unreal/massifs.py --test
 Besoin de numpy et scipy ; rasterio pour telecharger, g++ pour regler. Le jeu n'a pas besoin de ce fichier."""
 import json, os, subprocess, sys, time
@@ -49,11 +50,37 @@ def regle(nom,d,sol,temps=150.):
         y=x.copy(); q=g.random(11)<.4; y[q]*=np.exp(e*g.normal(size=q.sum())); y=np.clip(y,bas,haut); a,b=note(y); e=min(.5,e*1.15) if a<n else max(.1,e*.96)
         if a<n: n,m,x=a,b,y; print('%.2f'%n,flush=True)
     P.stdin.close(); print(nom,'{',', '.join('%.4gf'%v if '.' in '%.4g'%v else '%.4g.f'%v for v in x),'}'); print(' '.join('%s %.1f/%.1f'%z for z in zip(NOMS,m,cible)),'(calcule / vrai)')
+MONDE={'perdiguere':(42.70,.50),'montblanc':(45.88,6.95),'ecrins':(44.92,6.32),'corse':(42.35,8.98),'khumbu':(27.90,86.85),'tatras':(49.19,20.08),'sierra':(37.10,-118.60),'karwendel':(47.42,11.45),'bernina':(46.40,9.90),'zagros':(32.60,49.90),'taurus':(37.80,35.15),'andes':(-10.30,-76.90)}
+BANDES=(.25,.5,1,2,4,8,16,40)
+def loin(d,n,N=1200,p=32.55):
+    import math,rasterio; from rasterio.transform import from_origin; from rasterio.warp import Resampling,reproject
+    f=f'{d}/monde-{n}.npy'
+    if os.path.exists(f): return np.load(f)
+    la,lo=MONDE[n]; o=np.full((N,N),np.nan,'f4'); e=.25/math.cos(math.radians(la))
+    for y in {math.floor(la-.25),math.floor(la+.25)}:
+        for x in {math.floor(lo-e),math.floor(lo+e)}:
+            a=f"Copernicus_DSM_COG_10_{'N' if y>=0 else 'S'}{abs(y):02d}_00_{'E' if x>=0 else 'W'}{abs(x):03d}_00_DEM"; q=np.full((N,N),np.nan,'f4')
+            with rasterio.open(f"/vsicurl/https://copernicus-dem-30m.s3.amazonaws.com/{a}/{a}.tif") as s: reproject(rasterio.band(s,1),q,dst_transform=from_origin(-N*p/2,N*p/2,p,p),dst_crs=f"+proj=laea +lat_0={la} +lon_0={lo} +datum=WGS84 +units=m",resampling=Resampling.bilinear,dst_nodata=np.nan)
+            o=np.where(np.isnan(o),q,o)
+    assert np.isfinite(o).all(),n; np.save(f,o); return o
+def formes(h,p=32.55):
+    """Un carre de 39 km : pentes mediane et raide (degres), part presque plate (%), denivelee dans 2, 5 et 10 km, puis hauteur (ecart-type, m) des formes de chaque largeur de BANDES (km)."""
+    h=h.astype('f8'); N=len(h); y,x=np.gradient(h,p); s=np.degrees(np.arctan(np.hypot(x,y))); r=[np.median(s),np.percentile(s,90),100*(s<5).mean()]
+    for k in (2,5,10): m=int(k*500/p); a=nd.maximum_filter(h[::2,::2],m)-nd.minimum_filter(h[::2,::2],m); r.append(np.median(a[m//2:-m//2,m//2:-m//2]))
+    y,x=np.mgrid[:N,:N]/N-.5; A=np.c_[x.ravel(),y.ravel(),np.ones(N*N)]; w=np.outer(np.hanning(N),np.hanning(N)); g=(h-(A@np.linalg.lstsq(A[::37],h.ravel()[::37],rcond=None)[0]).reshape(N,N))*w; F=np.abs(np.fft.rfft2(g))**2; F[:,1:-1]*=2; l=1e-3/np.maximum(np.hypot(np.fft.rfftfreq(N,p)[None],np.fft.fftfreq(N,p)[:,None]),1e-9)
+    return np.array(r+[np.sqrt(F[(l>=a)&(l<b)].sum()/N**4/(w**2).mean()) for a,b in zip(BANDES,BANDES[1:])])
+def grand(d,sol):
+    from concurrent.futures import ThreadPoolExecutor
+    os.makedirs(d,exist_ok=True); subprocess.run(['g++','-O3','-march=native','-ffast-math','-fopenmp','-std=c++20',ICI+'/essais/grand.cpp','-o',d+'/grand'],check=True); subprocess.run([d+'/grand',sol,d+'/grand.brut'],check=True)
+    with ThreadPoolExecutor(4) as e: V=np.array(list(e.map(lambda n:formes(loin(d,n)),MONDE))); J=np.array(list(e.map(formes,np.fromfile(d+'/grand.brut','f4').reshape(-1,1200,1200))))
+    for n,v,j in zip(['pente','raide','plat %','2 km','5 km','10 km']+['%g-%g km'%q for q in zip(BANDES,BANDES[1:])],np.median(V,0),np.median(J,0)): print('%-10s vrai %5.0f   jeu %5.0f   %+4.0f %%'%(n,v,j,100*(j/v-1)))
 def essaie():      # un versant lisse de 35 degres est un eboulis ; casse par des bosses, non
-    y,x=np.mgrid[:500,:500]*4.; h=x*np.tan(np.radians(35)); m,_=mesure(h); assert np.allclose(m[:5],35,atol=.1) and m[5]==0 and m[11]>99,m; m,_=mesure(h+6*np.sin(x/5)*np.sin(y/5)); assert m[11]<1 and m[9]>5 and m[4]>45,m; print("Tout est bon.")
+    y,x=np.mgrid[:500,:500]*4.; h=x*np.tan(np.radians(35)); m,_=mesure(h); assert np.allclose(m[:5],35,atol=.1) and m[5]==0 and m[11]>99,m; m,_=mesure(h+6*np.sin(x/5)*np.sin(y/5)); assert m[11]<1 and m[9]>5 and m[4]>45,m
+    y,x=np.mgrid[:1200,:1200]*32.55; f=formes(100*np.sin(2*np.pi*x/6000)); assert np.argmax(f[6:])==4 and abs(f[10]-70.7)<4 and abs(f[3]-120)<10 and abs(f[5]-200)<2 and 2<f[0]<6,f; print("Tout est bon.")
 if __name__=='__main__':
     a=sys.argv[1:]
     if a==['--test']: essaie()
+    elif a[:1]==['--grand'] and len(a)==3: grand(a[1],a[2])
     elif a[:1]==['--regle'] and len(a) in (4,5) and a[1] in CODES: regle(a[1],a[2],a[3],*map(float,a[4:]))
     elif a and a[0][0]!='-' and len(a)%4==1: apprend(a[0],a[1:])
     else: sys.exit(__doc__)
