@@ -173,12 +173,15 @@ void ANuagesTerrain::Tick(float Duree)
 		if (bDeja) continue;
 		FChantier C; C.Cle = K; C.Travail = Async(EAsyncExecution::ThreadPool, [K] { return Prepare(K); }); Chantiers.push_back(MoveTemp(C));
 	}
-	// On montre les nouveaux peu a peu, et l'on ne cache les anciens qu'ensuite : ils se recouvrent quelques images, sans trou
-	bool bReste = false; for (auto& P : Poses) if (FPose& M = P.second; M.Vu == Image && !M.bVisible) { if (Envoi > 0 && Envoi + M.Points > Assez) { bReste = true; continue; } Envoi += M.Points; M.bVisible = true; M.Maille->SetVisibility(true, true); }
+	// On montre les nouveaux peu a peu, les grands d'abord, plus vite quand il en attend beaucoup ; un ancien reste tant qu'un nouveau qui le remplace attend son tour : pas de trou
+	int64 Total = 0; for (const auto& P : Poses) if (P.second.Vu == Image && !P.second.bVisible) Total += P.second.Points;
+	const int64 Place_ = std::max<int64>(Assez, Total / 16); std::vector<Cle> Attendent;
+	for (auto& P : Poses) if (FPose& M = P.second; M.Vu == Image && !M.bVisible) { if (Envoi > 0 && Envoi + M.Points > Place_) { Attendent.push_back(P.first); continue; } Envoi += M.Points; M.bVisible = true; M.Maille->SetVisibility(true, true); }
+	auto Couvre = [&Attendent](Cle K) { for (const Cle& A : Attendent) { const Cle &G = A.n < K.n ? A : K, &F = A.n < K.n ? K : A; const int32 D = F.n - G.n; if (F.f == G.f && F.i >> D == G.i && F.j >> D == G.j) return true; } return false; };
 	for (auto P = Poses.begin(); P != Poses.end();)
 	{
-		FPose& M = P->second; if (M.bVisible && M.Vu != Image && (!bReste || Image - M.Vu > GARDE / 2)) { M.bVisible = false; M.Maille->SetVisibility(false, true); }
-		if (P->first.n > 0 && Image - M.Lu > GARDE) { if (M.Eau) M.Eau->Rend(); M.Maille->Rend(); P = Poses.erase(P); } else ++P;
+		FPose& M = P->second; if (M.bVisible && M.Vu != Image && !Couvre(P->first)) { M.bVisible = false; M.Maille->SetVisibility(false, true); }
+		if (P->first.n > 0 && !M.bVisible && Image - M.Lu > GARDE) { if (M.Eau) M.Eau->Rend(); M.Maille->Rend(); P = Poses.erase(P); } else ++P;
 	}
 }
 

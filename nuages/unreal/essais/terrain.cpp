@@ -65,7 +65,7 @@ int main()
 		if (i > 2100) assert(J.bPied && J.Hauteur > -.5 && J.Hauteur < 4.);      // on tombe parfois d'un rocher
 		if (i > 2100 && i % 4 == 0)      // peu de points envoyes par image, et jamais de trou : un morceau qui attend son tour est encore couvert par l'ancien
 		{
-			assert(S.Envoi < ENVOI + 100000); envois = std::max(envois, S.Envoi);
+			envois = std::max(envois, S.Envoi);
 			for (auto& p : S.Poses) if (p.first.n > 14 && p.second.Vu == S.Image && !p.second.bVisible) { ++attendent; bool couvert = false; for (auto& q : S.Poses) { const Cle &a = p.first, &b = q.first; const int d = std::abs(a.n - b.n); const Cle &g = a.n < b.n ? a : b, &k = a.n < b.n ? b : a; couvert |= q.second.bVisible && a.f == b.f && k.i >> d == g.i && k.j >> d == g.j; } assert(couvert); }
 		}
 	}
