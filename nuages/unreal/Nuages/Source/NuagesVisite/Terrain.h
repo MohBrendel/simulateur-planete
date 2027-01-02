@@ -88,6 +88,7 @@ public:
 	FRotator Vers;
 
 private:
+	void Va(const NuagesSol::Vue& V);
 	void Regarde(double Tourne, double Leve);
 	void Place();
 

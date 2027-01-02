@@ -226,10 +226,17 @@ void ANuagesVisiteur::Marche(double Duree, FVector Ordre, double Tourne, double 
 	Place();
 }
 
+/** A l'endroit d'une photo du Perdiguere, tourne comme elle. */
+void ANuagesVisiteur::Va(const Vue& V)
+{
+	const Terrain& Sol = NuagesLeSol(); const D3 N = Sol.Perdi.Ou(V.x, V.y), Est = Unite(D3{ -N.y, N.x, 0. }), Nord = Croix(N, Est); Ou = N * (R + OEIL + Pied(Sol, N)); Cap = Nord * std::cos(V.cap * DEGRES) + Est * std::sin(V.cap * DEGRES); Site = V.site; SePose();
+	if (V.haut > 0.f) { bPied = false; Ou = Ou + N * double(V.haut); Hauteur = V.haut; } Place();
+}
+
 void ANuagesVisiteur::BeginPlay()
 {
 	Super::BeginPlay(); if (!NuagesArrivee().bPied) return;
-	const Terrain& Sol = NuagesLeSol(); const D3 N = NuagesAncre(); Ou = N * (R + OEIL + (Sol.C.L ? Pied(Sol, N) : 0.)); Cap = { 0., 0., 1. }; Site = 0.; SePose(); bAttend = true; Marche(0., FVector(0., 0., 0.), 0., 0., false);
+	const Terrain& Sol = NuagesLeSol(); const D3 N = NuagesAncre(); Ou = N * (R + OEIL + (Sol.C.L ? Pied(Sol, N) : 0.)); Cap = { 0., 0., 1. }; Site = 0.; SePose(); if (const int Vue = NuagesArrivee().Vue; Vue >= 0 && Sol.Perdi.N) Va(VUES[Vue]); bAttend = true; if (bPied) Marche(0., FVector(0., 0., 0.), 0., 0., false);
 }
 
 void ANuagesVisiteur::Tick(float Duree)
@@ -242,7 +249,13 @@ void ANuagesVisiteur::Tick(float Duree)
 		NuagesSol::Arrivee& A = NuagesArrivee(); if (A.Sol < 1.f || (A.Nuages < 1.f && !C->WasInputKeyJustPressed(EKeys::SpaceBar))) return;
 		bAttend = false; A.Nuages = 1.f; NuagesAttend(C, false);
 	}
-	const bool bPause = NuagesPause(C, false); auto Appuie = [C, bPause](std::initializer_list<FKey> Touches) { if (bPause) return 0.; for (const FKey& T : Touches) if (C->IsInputKeyDown(T)) return 1.; return 0.; };
+	const bool bPause = NuagesPause(C, false);
+	if (const Vrai& V = NuagesLeSol().Perdi; V.N && !bPause && Long(Unite(Ou) - V.n) * R < 20000.)      // les chiffres du haut, avec ou sans Maj, et ceux d'un clavier francais
+	{
+		const FKey Chiffres[4][3] = { { EKeys::One, EKeys::NumPadOne, EKeys::Ampersand }, { EKeys::Two, EKeys::NumPadTwo, EKeys::E_AccentAigu }, { EKeys::Three, EKeys::NumPadThree, EKeys::Quote }, { EKeys::Four, EKeys::NumPadFour, EKeys::Apostrophe } };
+		for (int32 I = 0; I < 4; ++I) for (const FKey& K : Chiffres[I]) if (C->WasInputKeyJustPressed(K)) Va(VUES[I]);
+	}
+	 auto Appuie = [C, bPause](std::initializer_list<FKey> Touches) { if (bPause) return 0.; for (const FKey& T : Touches) if (C->IsInputKeyDown(T)) return 1.; return 0.; };
 	float X = 0.f, Y = 0.f; C->GetInputMouseDelta(X, Y); if (bPause) X = Y = 0.f;
 	const double Avant = Appuie({ EKeys::Z, EKeys::Up }) - Appuie({ EKeys::S, EKeys::Down }), Cote = Appuie({ EKeys::D, EKeys::Right }) - Appuie({ EKeys::Q, EKeys::Left }), Monte = Appuie({ EKeys::E }), Saute = Appuie({ EKeys::SpaceBar }); const bool bVite = Appuie({ EKeys::LeftShift, EKeys::RightShift }) > 0.;
 	if (Monte > 0.) bPied = bDescend = false; else if (!bPied && !bPause && C->WasInputKeyJustPressed(EKeys::F)) bDescend = true;
