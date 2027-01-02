@@ -231,8 +231,34 @@ inline float Point::Patine(int k) const
 inline float Paire(int un, int deux, float part) { if (un > deux) { std::swap(un, deux); part = 1.f - part; } if (un == deux) { part = deux ? 1.f : 0.f; (deux ? un : deux) = deux ? 0 : 1; } return deux * (deux - 1) / 2 + un + .03125f + .9375f * part; }
 inline const float LIT[41] = { 0.f, 0.f, 0.f, 0.f, 20.f, 30.f, 15.f, 8.f, 30.f, 5.f, 1.f, .05f, .05f, .005f, .005f, 0.f, 2.f, 2.f, .4f, 3.f, .005f, .2f, .5f, 1.f, .7f, .6f, 1.f, .4f, .3f, .1f, 0.f, 0.f, .5f, 0.f, .01f, .1f, 0.f, 0.f, 0.f, 2.f, .05f }, JOINT[41] = { 4.f, 2.f, 2.f, .6f, 2.f, 1.f, .8f, .8f, 3.f, 2.f, .6f, 1.5f, 1.f, .6f, .3f, 1.5f, 2.f, 4.f, .5f, 4.f, .1f, .2f, 1.f, 2.f, 1.f, .3f, 2.f, 0.f, 0.f, 0.f, 1.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 1.f, .05f, .1f };
 
-/** Des couches presque a plat sous les plateaux, plissees sous les montagnes : altitude (m) a ajouter pour savoir dans quel banc on est. */
-inline double Pendage(double x, double y, uint32_t s, float rude) { return .012 * x + .007 * y + Mele(70.f, 420.f, Lisse(250.f, 600.f, rude)) * Bruit(x / 9000., y / 9000., s + 202).v; }
+/** La trame d'une chaine, qui tourne doucement d'un pays a l'autre : u (m) en travers des plis, v le long. */
+inline void Trame(double x, double y, uint32_t s, double& u, double& v)
+{
+	const double a = 6.2832 * Sort(3, 7, s + 240), c = std::cos(a), d = std::sin(a), X = x + 26000. * Bruit(x / 70000., y / 70000., s + 240).v, Y = y + 26000. * Bruit(x / 70000., y / 70000., s + 241).v; u = X * c + Y * d; v = Y * c - X * d;
+}
+/** Des couches presque a plat sous les plateaux ; sous les montagnes, des plis de 4 a 9 km de large, bien plus longs, qui les penchent de 20 degres en moyenne. Rend l'altitude (m) a ajouter pour savoir dans quel banc on est. */
+inline double Pendage(double x, double y, uint32_t s, float rude)
+{
+	double h = .012 * x + .007 * y + Mele(70.f, 420.f, Lisse(250.f, 600.f, rude)) * Bruit(x / 9000., y / 9000., s + 202).v; const float plis = Lisse(380.f, 560.f, rude); if (plis <= 0.f) return h;
+	double u, v; Trame(x, y, s, u, v); return h + plis * (2600. * Bruit(u / 9000., v / 42000., s + 242).v + 900. * Bruit(u / 3600., v / 20000., s + 243).v);
+}
+/** Ce que les couches d'une montagne changent a la durete, de -1 a 1 : des formations de plus d'un kilometre, des barres de quelques centaines de metres, des bancs. Rien de plus fin que pas. */
+inline float Couches(double d, float pas)
+{
+	float v = 0.f; for (const auto& [T, k] : { std::pair(1300., .8f), std::pair(430., .9f), std::pair(140., .6f), std::pair(45., .4f) }) if (T > pas) v += k * Bruit(d / T, 3.7, 80 + uint32_t(T)).v; return Borne(2.2f * v, -1.f, 1.f);
+}
+/** Ce que les couches pesent dans chaque famille de roche : presque rien dans le schiste, tout dans le calcaire, ou un banc fait une barre. Le granite n'en a pas. */
+inline float Lite(int roche) { static const float K[6] = { .50f, .50f, 1.f, .80f, 0.f, .40f }; return LIT[std::min(roche, 40)] > 0.f ? K[std::min<int>(MATIERE[std::min(roche, 40)], 5)] : 0.f; }
+/** 1 au milieu d'une zone de faille, ou la roche est broyee sur large metres de chaque cote : une famille le long des plis, deux en travers. */
+inline float Faille(double x, double y, uint32_t s, float large)
+{
+	double u, v; Trame(x, y, s, u, v); const double tord = 900. * Bruit(x / 5200., y / 5200., s + 251).v; float r = 0.f; for (int e = 0; e < 3; ++e)
+	{
+		const double a = e == 0 ? 0. : e == 1 ? .96 : -1.13, c = std::cos(a), d = std::sin(a), L = e ? 5200. : 6500.; const Bruit3 b = Bruit((u * c + v * d + tord) / L, (v * c - u * d) / (6. * L), s + 245 + e);
+		r = std::max(r, Lisse(0.f, .45f, Bruit(u / 17000. + 17. * e, v / 17000., s + 248 + e).v + (e ? 0.f : .1f)) * (1.f - Lisse(.4f * large, large, std::fabs(b.v) * float(L) / (std::hypot(b.x, b.y / 6.f) + .05f))));
+	}
+	return r;
+}
 /** 1 dans un banc dur, qui fait falaise, 0 dans un banc tendre, qui fait talus. Le calcaire a les bancs les plus epais (Verdon, Vercors), puis le gres. */
 inline float Dur(double d, int roche) { const double L = MATIERE[std::min(roche, 40)] == 2 ? 190. : 105.; return Lisse(-.12f, .12f, Bruit(d / L, 7.3, 77).v + .35f * Bruit(d / (.31 * L), 2.7, 78).v); }
 /** 1 la ou des couches sont restees a plat, en plateau ; 0 dans une chaine, ou elles sont plissees. */
