@@ -251,7 +251,7 @@ inline std::shared_ptr<const Carreau> Affine(const Terrain& S, int f, int I, int
 	B.Coule(B.h, p.puits, 440); for (size_t k = 0; k < B.h.size(); ++k) if (p.tient[k] > 0.f) B.h[k] = std::max(B.h[k], B.plein[k]); 
 	// Entre les parois saines, de 24 a 39 degres, les pierres tombees comblent les creux et laissent depasser les bosses
 	std::vector<float> e(B.h.size(), 0.f), arete = B.h; Flou(arete, n, 5); for (int j = 1; j < n - 1; ++j) for (int i = 1; i < n - 1; ++i) { const size_t k = size_t(j) * n + i; const float a = float(.5 / pas), g = a * std::hypot(arete[k + 1] - arete[k - 1], arete[k + n] - arete[k - n]); e[k] = Lisse(.38f, .50f, g) * (1.f - Lisse(.78f, .90f, g)) * (1.f - Lisse(.35f, .7f, p.neige[k] + 1.f - t.eboulis)) * (1.f - p.massif[k]) * p.tient[k]; }
-	Flou(e, n, 2); for (size_t k = 0; k < e.size(); ++k) { const float d = arete[k] - B.h[k]; B.h[k] += e[k] * d * (d > 0.f ? 1.f : .55f); e[k] *= 2.5f; } arete = B.h;
+	Flou(e, n, 2); for (size_t k = 0; k < e.size(); ++k) { const float d = arete[k] - B.h[k]; B.h[k] += e[k] * d * (d > 0.f ? 1.f : t.enfouit); e[k] *= 2.5f; } arete = B.h;
 	// Une arete : le sol y est plus haut que tout autour, a deux tailles
 	Flou(arete, n, 5); for (size_t k = 0; k < e.size(); ++k) arete[k] = 400.f * Lisse(1.6f, 4.5f, B.h[k] - arete[k]) * p.tient[k]; Flou(arete, n, 1);
 	r->Pose(B.h, arete, e, n, false); return r;

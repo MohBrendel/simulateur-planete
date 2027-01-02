@@ -119,7 +119,7 @@ void ANuagesTerrain::Pose(Cle K, TSharedPtr<FTerrainMorceau, ESPMode::ThreadSafe
 		P.Eau = NewObject<UNuagesMorceau>(this); P.Eau->SetupAttachment(C); P.Eau->SetCollisionEnabled(ECollisionEnabled::NoCollision); P.Eau->SetCastShadow(false); P.Eau->SetVisibility(false);
 		P.Eau->Prend(S, true); P.Eau->SetBoundsScale(float(1. + 20. / Taille(K.n))); P.Eau->SetMaterial(0, MatiereEau); P.Eau->RegisterComponent();
 	}
-	P.Centre = M.Centre; P.Bas = M.Bas; P.Hautm = M.Hautm; P.Lu = Image; FPose& Avant = Poses[K]; P.Vu = Avant.Vu; if (Avant.Maille) { if (Avant.Eau) Avant.Eau->Rend(); Avant.Maille->Rend(); }
+	P.Centre = M.Centre; P.Bas = M.Bas; P.Hautm = M.Hautm; P.Lu = Image - 1; FPose& Avant = Poses[K]; P.Vu = Avant.Vu; if (Avant.Maille) { if (Avant.Eau) Avant.Eau->Rend(); Avant.Maille->Rend(); }
 	if (Avant.bVisible) { P.bVisible = true; C->SetVisibility(true, true); } Poses[K] = P;
 }
 

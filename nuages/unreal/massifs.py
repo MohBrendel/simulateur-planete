@@ -44,9 +44,9 @@ def regle(nom,d,sol,temps=150.):
     C=json.load(open(d+'/cibles.json')); cible=np.array(C[nom][0]); ecart=np.maximum(np.mean([c[1] for c in C.values()],0),.06*cible); subprocess.run(['g++','-O3','-march=native','-ffast-math','-fopenmp','-std=c++20',ICI+'/essais/regle.cpp','-o',d+'/regle'],check=True)
     P=subprocess.Popen([d+'/regle',str(CODES[nom]),d+'/sol.brut',sol],stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True); W=np.ones(12); W[9:]=.7
     def note(x): P.stdin.write(' '.join('%g'%v for v in x)+'\n'); P.stdin.flush(); assert P.stdout.readline(); m=np.mean([mesure(a)[0] for a in np.fromfile(d+'/sol.brut','f4').reshape(2,1100,1100)],0); return float((W*np.minimum(((m-cible)/ecart)**2,25)).mean()),m
-    bas,haut=np.array([.3,3,0,40,200,.3,300,.8,.03,.2]),np.array([1.,80,70,180,6000,1.9,8000,2.5,1.,1.6]); x=np.array([.6,22,22,90,2200,1.5,1500,1.3,.2,.85]); g=np.random.default_rng(1); n,m=note(x); t=time.time(); e=.35
+    bas,haut=np.array([.3,3,0,40,200,.3,300,.8,.03,.2,.2]),np.array([1.,80,70,180,6000,1.9,8000,2.5,1.,1.6,1.]); x=np.array([.6,22,22,90,2200,1.5,1500,1.3,.2,.85,.55]); g=np.random.default_rng(1); n,m=note(x); t=time.time(); e=.35
     while time.time()-t<temps:      # au hasard, de plus en plus pres du meilleur
-        y=x.copy(); q=g.random(10)<.4; y[q]*=np.exp(e*g.normal(size=q.sum())); y=np.clip(y,bas,haut); a,b=note(y); e=min(.5,e*1.15) if a<n else max(.1,e*.96)
+        y=x.copy(); q=g.random(11)<.4; y[q]*=np.exp(e*g.normal(size=q.sum())); y=np.clip(y,bas,haut); a,b=note(y); e=min(.5,e*1.15) if a<n else max(.1,e*.96)
         if a<n: n,m,x=a,b,y; print('%.2f'%n,flush=True)
     P.stdin.close(); print(nom,'{',', '.join('%.4gf'%v if '.' in '%.4g'%v else '%.4g.f'%v for v in x),'}'); print(' '.join('%s %.1f/%.1f'%z for z in zip(NOMS,m,cible)),'(calcule / vrai)')
 def essaie():      # un versant lisse de 35 degres est un eboulis ; casse par des bosses, non

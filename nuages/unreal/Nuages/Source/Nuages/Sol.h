@@ -398,14 +398,14 @@ inline float Pousse(double x, double y, float h, float gx, float gy, const Lieu&
 }
 
 /** Comment chaque roche se taille a 4 m, regle sur vingt massifs mesures par l'IGN (massifs.py). dur : durete ; bosse, faille : relief de depart et creux des fractures (m) ; ecart : d'une fracture a l'autre, en plus de celui de sa famille (m) ;
- *  duree : de l'usure ; eboulis : plus il est grand, plus il y en a ; source : pluie qu'il faut pour commencer un couloir (m3/an) ; tenue, rampe : Creuse, dans Erosion.h ; ecarte : de la roche broyee a la roche saine, ecart de durete. */
-struct Taillant { float dur, bosse, faille, ecart, duree, eboulis, source, tenue, rampe, ecarte; };
+ *  duree : de l'usure ; eboulis : plus il est grand, plus il y en a ; source : pluie qu'il faut pour commencer un couloir (m3/an) ; tenue, rampe : Creuse, dans Erosion.h ; ecarte : de la roche broyee a la roche saine, ecart de durete ; enfouit : ce que les pierres tombees cachent d'une bosse, de 0 a 1. */
+struct Taillant { float dur, bosse, faille, ecart, duree, eboulis, source, tenue, rampe, ecarte, enfouit; };
 inline Taillant LeTaillant(int roche)
 {
 #ifdef REGLE
 	return REGLE;
 #endif
-	static const Taillant T[6] = { { .692f, 66.f, 26.f, 40.f, 3120.f, 1.74f, 671.f, .8f, .337f, .867f }, { .511f, 19.2f, 13.2f, 179.f, 2000.f, 1.4f, 1500.f, 1.4f, .354f, .744f }, { .515f, 19.2f, 20.2f, 179.f, 1790.f, 1.43f, 1500.f, 1.4f, .17f, .744f }, { .411f, 17.6f, 17.8f, 43.8f, 2280.f, 1.52f, 1500.f, 1.4f, .096f, .9f }, { .411f, 17.6f, 17.8f, 43.8f, 2280.f, 1.52f, 1500.f, 1.4f, .096f, .9f }, { .844f, 29.2f, 29.8f, 90.f, 2230.f, 1.6f, 1500.f, 1.01f, .212f, .768f } };      // granite et gneiss, lave, calcaire, gres, (rien), schiste
+	static const Taillant T[6] = { { .692f, 66.f, 26.f, 40.f, 3120.f, 1.74f, 671.f, .8f, .337f, .867f, .72f }, { .511f, 19.2f, 13.2f, 179.f, 2000.f, 1.4f, 1500.f, 1.4f, .354f, .744f, .4f }, { .515f, 19.2f, 20.2f, 179.f, 1790.f, 1.43f, 1500.f, 1.4f, .17f, .744f, .55f }, { .411f, 17.6f, 17.8f, 43.8f, 2280.f, 1.52f, 1500.f, 1.4f, .096f, .9f, .58f }, { .411f, 17.6f, 17.8f, 43.8f, 2280.f, 1.52f, 1500.f, 1.4f, .096f, .9f, .58f }, { .844f, 29.2f, 29.8f, 90.f, 2230.f, 1.6f, 1500.f, 1.01f, .212f, .768f, .61f } };      // granite et gneiss, lave, calcaire, gres, (rien), schiste
 	return T[std::min<int>(MATIERE[std::min(roche, 40)], 5)];
 }
 

@@ -100,12 +100,31 @@ FTerrain TerrainMatiere(Texture2DArray Ton, SamplerState TonS, Texture2DArray Pe
 			}
 			total += fort;
 		}
+		float blocs = saturate(A.y)*(1. - roche), paroi_ = 1. - .8*blocs;      // les fentes debout d'une paroi n'ont rien a faire sur un eboulis
+		haut *= paroi_;
+		ton *= paroi_;
+		pigment *= paroi_;
+		creuse *= paroi_;
 		float raide = smoothstep(.97, .75, n.z), grande = lerp(nue, roche, pres), sort = lerp(grande, smoothstep(.2, .8, grande + 2.5*haut*raide + .8*haut), saturate(total))*(1. - glace), blanche = lerp(neige, smoothstep(0., 1., saturate(neige*3. - 1. - 3.*haut)), saturate(total)*(1. - glace)), lisse = max(blanche, glace);      // la roche sort sur les bosses, la neige et la terre restent dans les creux
 		float3 fond = lerp(terre, patine, sort*.85);
 		r.Teinte = lerp(pow(max(fond, 0.), 2.2)*lerp(1., max(1. + ton, .1)*max(1. + pigment, 0.), lerp(.35, .9, sort)*(1. - .85*glace)), pow(blanc, 2.2), blanche)*.65*tache;
 		creuse *= lerp(lerp(.2, .9 + .5*raide, sort), .2, lisse);
 		r.Normale = normalize(n - (creuse - n*dot(n, creuse)));
 		r.Rugueux = lerp(lerp(r.Rugueux, .55, glace), .7, blanche);
+		blocs *= 1. - blanche;
+		[branch] if (blocs > .02)      // un eboulis reste un tas de blocs, et non du sable, tant que l'oeil les separe : sa photo, a sa taille, puis de plus en plus grande
+		{
+			int e = paroi == 0 || paroi == 3 ? 4 : 5;
+			for (int j = 0; j < 3; j++)
+			{
+				float k = TERRAIN_COTE[e]*(j == 0 ? 1. : j == 1 ? .23 : .047), x = blocs*(j == 0 ? 1. : .6*(j == 1 ? smoothstep(60., 300., loin) : smoothstep(400., 1600., loin)));
+				float2 q = P.xy*k + .13;
+				float4 t = TerrainImage(Ton, TonS, Pente, PenteS, q, e1.xy*k, e2.xy*k, TERRAIN_PHOTOS + e);
+				r.Teinte *= lerp(1., max(t.x, .1)*max(Photo.SampleGrad(PhotoS, float3(q, e), e1.xy*k, e2.xy*k).rgb*1.2 + .4, 0.), x);
+				r.Normale -= x*(float3(t.zw, 0.) - n*dot(n, float3(t.zw, 0.)));
+			}
+			r.Normale = normalize(r.Normale);
+		}
 	}
 	[branch] if (pres <= 0.) return r;
 	float4 somme = 0.;      // ton, hauteur, rugosite, pente perdue, puis le poids
