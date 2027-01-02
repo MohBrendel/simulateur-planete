@@ -369,8 +369,9 @@ inline void Detail(double x, double y, uint32_t s, const Lieu& l, float maille, 
 		if (chute > 0.f) for (const float P : { 46.f, 17.f, 6.f })
 		{
 			if (P < 2.6f * maille) break;
-			float fente; const float k = chute * (1.f - Lisse(.22f * P, .38f * P, maille)) * (.25f + 1.15f * Lisse(-.35f, .35f, Bruit(x / (3.5 * P), y / (3.5 * P), s + 77).v)), r = Facette(.8 * x + .6 * y + .45 * P * Bruit(x / P, y / P, s + 75).v, .8 * y - .6 * x, P, .8f, s + 76, fente), bord = std::max(.14f * P, 4.f * maille), c = 1.f - Lisse(.02f * P, .02f * P + bord, fente);
-			h += k * P * (.42f * r - .30f * c); fin->creux = std::max(fin->creux, std::min(1.f, k) * c * (P > 10.f ? 1.f : .5f));
+			float fente, qui; const float casse = (P > 40.f ? 1.f : P > 10.f ? .7f : .3f) * chute * (.25f + 1.15f * Lisse(-.35f, .35f, Bruit(x / (3.5 * P), y / (3.5 * P), s + 77).v)), k = casse * (1.f - Lisse(.10f * P, .26f * P, maille)), r = Facette(.8 * x + .6 * y + .45 * P * Bruit(x / P, y / P, s + 75).v, .8 * y - .6 * x, P, .8f, s + 76, fente, &qui), bord = std::max(.09f * P, 3.f * maille), c = 1.f - Lisse(.02f * P, .02f * P + bord, fente);
+			h += k * P * ((.55f * (qui - .5f) + .22f * std::min(r, .12f)) * (1.f - c) - .36f * c);      // des blocs au dessus presque plat, chacun a sa hauteur : des pyramides feraient des aiguilles
+			fin->creux = std::max(fin->creux, std::min(1.f, casse) * (1.f - Lisse(.22f * P, .38f * P, maille)) * c * (P > 10.f ? 1.f : .5f));
 		}
 	}
 	gx = px; gy = py;
