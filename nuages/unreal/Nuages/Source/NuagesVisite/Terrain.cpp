@@ -38,7 +38,8 @@ namespace
 {
 	constexpr double OEIL = 1.75, DEGRES = 3.14159265358979 / 180.;
 	constexpr double PAS = 1.4, COURSE = 5., MARCHE = .5, SAUT = 3.;      // m/s, m/s, hauteur (m) que l'on enjambe, m/s vers le haut
-	constexpr int32 ENSEMBLE = 24;      // morceaux calcules a la fois
+	constexpr int32 ENSEMBLE = 24, PEU = 4;      // morceaux calcules a la fois ; PEU quand presque rien ne manque, a pied : le reste du processeur va a Unreal
+	constexpr int32 ENVOI = 40000;      // points envoyes a la carte graphique par image : un carre qui se coupe en quatre en a jusqu'a 236 000, et Unreal les copie tous dans la meme image
 	constexpr double AUTOUR = 9000., LOIN = 40000., BASSE = 12000., PRES = 4000., RAS = 2500.;      // PRES, RAS : jusqu'ou le sol a 4 m s'etend, et la hauteur de vol ou l'on cesse d'en creuser ; relief fin attendu avant d'entrer, puis creuse en avance (m) ; altitude au-dessus de laquelle on n'en creuse plus
 	constexpr int64 GARDE = 120;        // images pendant lesquelles un morceau inutile reste en memoire
 
@@ -119,8 +120,8 @@ void ANuagesTerrain::Pose(Cle K, TSharedPtr<FTerrainMorceau, ESPMode::ThreadSafe
 		P.Eau = NewObject<UNuagesMorceau>(this); P.Eau->SetupAttachment(C); P.Eau->SetCollisionEnabled(ECollisionEnabled::NoCollision); P.Eau->SetCastShadow(false); P.Eau->SetVisibility(false);
 		P.Eau->Prend(S, true); P.Eau->SetBoundsScale(float(1. + 20. / Taille(K.n))); P.Eau->SetMaterial(0, MatiereEau); P.Eau->RegisterComponent();
 	}
-	P.Centre = M.Centre; P.Bas = M.Bas; P.Hautm = M.Hautm; P.Lu = Image - 1; FPose& Avant = Poses[K]; P.Vu = Avant.Vu; if (Avant.Maille) { if (Avant.Eau) Avant.Eau->Rend(); Avant.Maille->Rend(); }
-	if (Avant.bVisible) { P.bVisible = true; C->SetVisibility(true, true); } Poses[K] = P;
+	P.Centre = M.Centre; P.Bas = M.Bas; P.Hautm = M.Hautm; P.Lu = Image - 1; P.Points = M.P.Num() + M.Pe.Num(); FPose& Avant = Poses[K]; P.Vu = Avant.Vu; if (Avant.Maille) { if (Avant.Eau) Avant.Eau->Rend(); Avant.Maille->Rend(); }
+	if (Avant.bVisible) { P.bVisible = true; C->SetVisibility(true, true); Envoi += P.Points; } Poses[K] = P;
 }
 
 /** Creuse le relief fin autour de l'oeil, et fait refaire les morceaux de sol qu'il change. */
@@ -155,26 +156,28 @@ void ANuagesTerrain::Tick(float Duree)
 	const D3 A = NuagesAncre(); const FAxes Axes(A); if (Long(A - Ancre) > 0.) { Ancre = A; Cap = FVector2D(); for (auto& P : Poses) P.second.Maille->SetRelativeTransform(Place(Axes, P.second.Centre)); }
 	const bool bCharge = NuagesArrivee().Sol < 1.f; Souffle(Duree);
 	// Ce qui est pret : pas plus de 2 ms par image, pour que le vol reste fluide, et 30 derriere l'ecran de chargement
-	const double Fin = FPlatformTime::Seconds() + (bCharge ? .03 : .002);
-	for (size_t I = 0; I < Chantiers.size() && FPlatformTime::Seconds() < Fin;) if (Chantiers[I].Travail.IsReady()) { Pose(Chantiers[I].Cle, Chantiers[I].Travail.Get()); Poses[Chantiers[I].Cle].bVieux = Chantiers[I].bVieux; if (I + 1 < Chantiers.size()) Chantiers[I] = MoveTemp(Chantiers.back()); Chantiers.pop_back(); } else ++I;
+	const double Fin = FPlatformTime::Seconds() + (bCharge ? .03 : .002); const int32 Assez = bCharge ? INT32_MAX : ENVOI; Envoi = 0;
+	for (size_t I = 0; I < Chantiers.size() && Envoi < Assez && FPlatformTime::Seconds() < Fin;) if (Chantiers[I].Travail.IsReady()) { Pose(Chantiers[I].Cle, Chantiers[I].Travail.Get()); Poses[Chantiers[I].Cle].bVieux = Chantiers[I].bVieux; if (I + 1 < Chantiers.size()) Chantiers[I] = MoveTemp(Chantiers.back()); Chantiers.pop_back(); } else ++I;
 	const D3 Oeil = Planete(Axes, Camera->GetCameraLocation()); std::vector<std::pair<double, Cle>> Voulus;
 	if (Image > 2) Creuse(Oeil, bCharge);      // les deux premieres images, la camera n'est pas encore la ou l'on arrive
 	if (bCharge && !Manque.empty()) { NuagesArrivee().Sol = .6f * float(Creuses) / float(Creuses + int32(Manque.size())); return; }      // le sol attend son relief
-	auto Demande = [&](Cle K, double D) { Voulus.push_back({ K.n * 1e9 + D, K }); };
+	int32 Manquants = 0; auto Demande = [&](Cle K, double D) { Manquants += D < 1e12; Voulus.push_back({ K.n * 1e9 + D, K }); };
 	auto Pret = [&](Cle K) -> const FPose* { const auto P = Poses.find(K); if (P == Poses.end()) return nullptr; if (P->second.bVieux && P->second.Lu != Image) Demande(K, 1e12); P->second.Lu = Image; return &P->second; };      // refaits apres tout ce qui manque
 	for (int32 F = 0; F < 6; ++F) { const Cle K{ F, 0, 0, 0 }; if (Pret(K)) Parcourt(K, Oeil, Finesse, Pret, [this](Cle M) { Poses[M].Vu = Image; }, Demande); else Demande(K, 0.); }
 	if (bCharge) NuagesArrivee().Sol = Voulus.empty() && Chantiers.empty() ? 1.f : FMath::Min(.6f + float(Poses.size()) / 3500.f, .99f);      // environ 1400 morceaux pour voir jusqu'a l'horizon
 	std::sort(Voulus.begin(), Voulus.end());      // les grands d'abord, puis les plus proches
 	for (const auto& V : Voulus)
 	{
-		if (int32(Chantiers.size()) >= ENSEMBLE) break;
+		if (int32(Chantiers.size()) >= (bCharge || Manquants > 4 * PEU ? ENSEMBLE : PEU)) break;
 		const Cle K = V.second; bool bDeja = false; for (const FChantier& C : Chantiers) bDeja |= C.Cle == K;
 		if (bDeja) continue;
 		FChantier C; C.Cle = K; C.Travail = Async(EAsyncExecution::ThreadPool, [K] { return Prepare(K); }); Chantiers.push_back(MoveTemp(C));
 	}
+	// On montre les nouveaux peu a peu, et l'on ne cache les anciens qu'ensuite : ils se recouvrent quelques images, sans trou
+	bool bReste = false; for (auto& P : Poses) if (FPose& M = P.second; M.Vu == Image && !M.bVisible) { if (Envoi > 0 && Envoi + M.Points > Assez) { bReste = true; continue; } Envoi += M.Points; M.bVisible = true; M.Maille->SetVisibility(true, true); }
 	for (auto P = Poses.begin(); P != Poses.end();)
 	{
-		FPose& M = P->second; const bool bVoir = M.Vu == Image; if (bVoir != M.bVisible) { M.bVisible = bVoir; M.Maille->SetVisibility(bVoir, true); }
+		FPose& M = P->second; if (M.bVisible && M.Vu != Image && (!bReste || Image - M.Vu > GARDE / 2)) { M.bVisible = false; M.Maille->SetVisibility(false, true); }
 		if (P->first.n > 0 && Image - M.Lu > GARDE) { if (M.Eau) M.Eau->Rend(); M.Maille->Rend(); P = Poses.erase(P); } else ++P;
 	}
 }

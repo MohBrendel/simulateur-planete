@@ -57,7 +57,7 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Terrain") float Finesse = 2.f;
 
 private:
-	struct FPose { UNuagesMorceau *Maille = nullptr, *Eau = nullptr; NuagesSol::D3 Centre; float Bas = 0.f, Hautm = 0.f; int64 Lu = 0, Vu = 0; bool bVisible = false, bVieux = false; };      // bVieux : le relief fin est arrive depuis
+	struct FPose { UNuagesMorceau *Maille = nullptr, *Eau = nullptr; NuagesSol::D3 Centre; float Bas = 0.f, Hautm = 0.f; int64 Lu = 0, Vu = 0; int32 Points = 0; bool bVisible = false, bVieux = false; };      // bVieux : le relief fin est arrive depuis
 	struct FChantier { NuagesSol::Cle Cle; TFuture<TSharedPtr<FTerrainMorceau, ESPMode::ThreadSafe>> Travail; bool bVieux = false; };
 	struct FTaille { NuagesSol::Ici Ou; TFuture<std::shared_ptr<const NuagesSol::Carreau>> Travail; };
 	void Pose(NuagesSol::Cle Cle, TSharedPtr<FTerrainMorceau, ESPMode::ThreadSafe> S);
@@ -77,6 +77,7 @@ private:
 	FVector2D Cap;            // ou va le vent, est et sud
 	float Temps = 0.f;
 	int64 Image = 0;
+	int32 Envoi = 0;          // points envoyes a la carte graphique pendant cette image
 };
 
 /** Visite : meme clavier que le reste. On vole a la vitesse de sa hauteur ; une fois pose, on marche et on court. */

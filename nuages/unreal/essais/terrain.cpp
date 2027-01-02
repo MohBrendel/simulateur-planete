@@ -59,12 +59,18 @@ int main()
 	{ const auto M = Prepare({ 2, 9, 100, 300 }); int faux = 0; for (int32 i = 0; i < 64 * 64 * 6; i += 3) { const FVector a(M->P[M->T[i]]), b(M->P[M->T[i + 1]]), c(M->P[M->T[i + 2]]); faux += FVector::DotProduct(FVector::CrossProduct(b - c, a - c), FVector(M->N[M->T[i]])) <= 0.; } assert(!faux); }
 	// Le vol : on descend tout droit, on se pose, puis on court ; les morceaux suivent et ne s'accumulent pas
 	ANuagesVisiteur J; ANuagesTerrain S; UMaterialInterface Matiere; S.MatiereSol = &Matiere; S.BeginPlay(); { auto* M = static_cast<UMaterialInstanceDynamic*>(static_cast<UMaterialInterface*>(S.MatiereSol)); assert(S.MatiereSol != &Matiere && M->images.count("Ton") && M->images.count("Pente") && M->images.count("Teinte")); } J.Vole(0., FVector(0., 0., 0.), 0., 0., 1.);
-	for (int i = 0; i < 2600; ++i)
+	int envois = 0, attendent = 0; for (int i = 0; i < 2600; ++i)
 	{
 		if (!J.bPied) J.Vole(1 / 60., FVector(0., 0., -1.), 0., 0., 1.); else J.Marche(1 / 60., FVector(1., 0., 0.), .2, 0., true); Cam.ou = J.GetActorLocation(); if (i % 4 == 0) S.Tick(1 / 60.f); assert(Cam.ou.Size() < 1e10);
 		if (i > 2100) assert(J.bPied && J.Hauteur > -.5 && J.Hauteur < 4.);      // on tombe parfois d'un rocher
+		if (i > 2100 && i % 4 == 0)      // peu de points envoyes par image, et jamais de trou : un morceau qui attend son tour est encore couvert par l'ancien
+		{
+			assert(S.Envoi < ENVOI + 100000); envois = std::max(envois, S.Envoi);
+			for (auto& p : S.Poses) if (p.first.n > 14 && p.second.Vu == S.Image && !p.second.bVisible) { ++attendent; bool couvert = false; for (auto& q : S.Poses) { const Cle &a = p.first, &b = q.first; const int d = std::abs(a.n - b.n); const Cle &g = a.n < b.n ? a : b, &k = a.n < b.n ? b : a; couvert |= q.second.bVisible && a.f == b.f && k.i >> d == g.i && k.j >> d == g.j; } assert(couvert); }
+		}
 	}
 	do { S.Tick(1 / 60.f); for (auto& c : S.Chantiers) c.Travail.Wait(); for (auto& c : S.Tailles) c.Travail.Wait(); } while (!S.Chantiers.empty() || !S.Tailles.empty());      // le temps que tout arrive, et que les pieds retrouvent le sol, que l'erosion a change
+	for (int i = 0; i < 60; ++i) S.Tick(1 / 60.f); printf("a pied : au plus %d k points envoyes dans une image, %d attentes\n", envois / 1000, attendent); assert(envois > 0);
 	assert(Sol.Fins.Nombre > 8); for (auto& p : S.Poses) assert(!p.second.bVisible || !p.second.bVieux);
 	{	// Deux carreaux voisins, calcules chacun de son cote, se rejoignent ; le meme calcul rend le meme sol ; les montagnes gardent leur altitude
 		double ecart = 0., moyenne = 0.; int n = 0, m = 0; for (int j = 0; j < 512; ++j) for (int i = 0; i < 511; ++i) for (int f = 0; f < 6; ++f) { const Carreau *a = Sol.Fins.Lit(f, i, j), *b = a ? Sol.Fins.Lit(f, i + 1, j) : nullptr; if (!b) continue; for (int v = 20; v < 600; v += 20) { float z, y, x, w, g, q, o; a->Lis(600., v, 1.f, z, x, w, g, q, o); b->Lis(0., v, 1.f, y, x, w, g, q, o); ecart += std::fabs(z - y); ++n; } }
