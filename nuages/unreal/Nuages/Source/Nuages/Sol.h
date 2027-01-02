@@ -236,6 +236,11 @@ inline void Trame(double x, double y, uint32_t s, double& u, double& v)
 {
 	const double a = 6.2832 * Sort(3, 7, s + 240), c = std::cos(a), d = std::sin(a), X = x + 26000. * Bruit(x / 70000., y / 70000., s + 240).v, Y = y + 26000. * Bruit(x / 70000., y / 70000., s + 241).v; u = X * c + Y * d; v = Y * c - X * d;
 }
+/** Un repere pour les fractures debout de la roche, dont la direction tourne d'un massif a l'autre. Il ne faut pas tourner x et y d'un angle qui change : a des milliers de km de l'origine, les fractures se resserreraient a l'infini. */
+inline void Fractures(double x, double y, uint32_t s, double& u, double& v)
+{
+	const double a = 6.2832 * Sort(5, 9, s + 260), c = std::cos(a), d = std::sin(a), X = x + 7000. * Bruit(x / 21000., y / 21000., s + 260).v, Y = y + 7000. * Bruit(x / 21000., y / 21000., s + 259).v; u = X * c + Y * d; v = Y * c - X * d;
+}
 /** Des couches presque a plat sous les plateaux ; sous les montagnes, des plis de 4 a 9 km de large, bien plus longs, qui les penchent de 20 degres en moyenne. Rend l'altitude (m) a ajouter pour savoir dans quel banc on est. */
 inline double Pendage(double x, double y, uint32_t s, float rude)
 {
@@ -246,6 +251,11 @@ inline double Pendage(double x, double y, uint32_t s, float rude)
 inline float Couches(double d, float pas)
 {
 	float v = 0.f; for (const auto& [T, k] : { std::pair(1300., .8f), std::pair(430., .9f), std::pair(140., .6f), std::pair(45., .4f) }) if (T > pas) v += k * Bruit(d / T, 3.7, 80 + uint32_t(T)).v; return Borne(2.2f * v, -1.f, 1.f);
+}
+/** Un versant coupe dans des couches : un banc dur y fait une barre, un banc tendre un replat. d : l'altitude dans les couches ; rend de combien la deplacer (m). */
+inline float Gradin(double d)
+{
+	float r = 0.f; for (const double T : { 150., 47. }) { const double t = d / T + .5 * Bruit(d / (2.6 * T), 5.1, 91).v; const int k = int(std::floor(t)); const float u = float(t - k), c = .15f + .25f * Sort(k, int(T), 92), o = Sort(k, int(T), 93), g = 1.f - .85f * o * o; r += float(T) * ((u < 1.f - c ? g * u : 1.f - (1.f - u) * (1.f - g * (1.f - c)) / c) - u); } return r;
 }
 /** Ce que les couches pesent dans chaque famille de roche : presque rien dans le schiste, tout dans le calcaire, ou un banc fait une barre. Le granite n'en a pas. */
 inline float Lite(int roche) { static const float K[6] = { .50f, .50f, 1.f, .80f, 0.f, .40f }; return LIT[std::min(roche, 40)] > 0.f ? K[std::min<int>(MATIERE[std::min(roche, 40)], 5)] : 0.f; }
@@ -440,15 +450,15 @@ inline float Pousse(double x, double y, float h, float gx, float gy, const Lieu&
 	ombre = Borne(1.f + ton, .5f, 1.35f); return sort;
 }
 
-/** Comment chaque roche se taille a 4 m, regle sur vingt massifs mesures par l'IGN (massifs.py). dur : durete ; bosse, faille : relief de depart et creux des fractures (m) ; ecart : d'une fracture a l'autre, en plus de celui de sa famille (m) ;
+/** Comment chaque roche se taille a 4 m, regle sur vingt-trois massifs mesures par l'IGN (massifs.py). dur : durete ; bosse, faille : relief des pans et creux des fractures (m) ;
  *  duree : de l'usure ; eboulis : plus il est grand, plus il y en a ; source : pluie qu'il faut pour commencer un couloir (m3/an) ; tenue, rampe : Creuse, dans Erosion.h ; ecarte : de la roche broyee a la roche saine, ecart de durete ; enfouit : ce que les pierres tombees cachent d'une bosse, de 0 a 1. */
-struct Taillant { float dur, bosse, faille, ecart, duree, eboulis, source, tenue, rampe, ecarte, enfouit; };
+struct Taillant { float dur, bosse, faille, duree, eboulis, source, tenue, rampe, ecarte, enfouit; };
 inline Taillant LeTaillant(int roche)
 {
 #ifdef REGLE
 	return REGLE;
 #endif
-	static const Taillant T[6] = { { .692f, 66.f, 26.f, 40.f, 3120.f, 1.74f, 671.f, .8f, .337f, .867f, .72f }, { .511f, 19.2f, 13.2f, 179.f, 2000.f, 1.4f, 1500.f, 1.4f, .354f, .744f, .4f }, { .515f, 19.2f, 20.2f, 179.f, 1790.f, 1.43f, 1500.f, 1.4f, .17f, .744f, .55f }, { .411f, 17.6f, 17.8f, 43.8f, 2280.f, 1.52f, 1500.f, 1.4f, .096f, .9f, .58f }, { .411f, 17.6f, 17.8f, 43.8f, 2280.f, 1.52f, 1500.f, 1.4f, .096f, .9f, .58f }, { .844f, 29.2f, 29.8f, 90.f, 2230.f, 1.6f, 1500.f, 1.01f, .212f, .768f, .61f } };      // granite et gneiss, lave, calcaire, gres, (rien), schiste
+	static const Taillant T[6] = { { 0.9f, 48.8f, 19.3f, 3350.f, 0.794f, 3020.f, 1.87f, 0.0995f, 0.592f, 0.45f }, { 0.9f, 17.f, 9.51f, 2996.f, 0.748f, 2410.f, 2.11f, 0.119f, 0.523f, 0.43f }, { 0.861f, 21.7f, 14.3f, 2500.f, 1.38f, 2610.f, 1.73f, 0.207f, 0.804f, 0.562f }, { 0.612f, 20.3f, 13.1f, 2580.f, 1.23f, 2580.f, 1.66f, 0.153f, 0.727f, 0.543f }, { 0.612f, 20.3f, 13.1f, 2580.f, 1.23f, 2580.f, 1.66f, 0.153f, 0.727f, 0.543f }, { 0.851f, 16.f, 5.99f, 3180.f, 0.888f, 3120.f, 2.19f, 0.101f, 0.513f, 0.531f } };      // granite et gneiss, lave, calcaire, gres, (rien), schiste
 	return T[std::min<int>(MATIERE[std::min(roche, 40)], 5)];
 }
 

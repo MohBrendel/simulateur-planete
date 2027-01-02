@@ -2,11 +2,11 @@
 """Ce que les vrais massifs apprennent au generateur. Le relief vient du LiDAR HD de l'IGN (licence ouverte), 6 km autour de chaque sommet, un point tous les 4 m.
 
   python3 nuages/unreal/massifs.py dossier [nom lat lon roche ...]      telecharge les massifs dans dossier et mesure leurs pentes, leurs aretes et leurs eboulis ; on peut en ajouter, en France
-  python3 nuages/unreal/massifs.py --regle roche dossier sol.bin [secondes]      cherche le reglage de Taillant (Sol.h) dont les montagnes ressemblent a la moyenne des massifs de cette roche
+  python3 nuages/unreal/massifs.py --regle roche dossier sol.bin      part du reglage du jeu et cherche, en trois minutes, le reglage de Taillant (Sol.h) dont les montagnes ressemblent a la moyenne des massifs de cette roche
   python3 nuages/unreal/massifs.py --grand dossier sol.bin      compare les grandes formes du jeu, a 33 m sur 39 km, a douze massifs du monde (Copernicus DEM GLO-30) : douze lieux de la planete, cinq minutes
   python3 nuages/unreal/massifs.py --test
 Besoin de numpy et scipy ; rasterio pour telecharger, g++ pour regler. Le jeu n'a pas besoin de ce fichier."""
-import json, os, subprocess, sys, time
+import json, os, re, subprocess, sys
 import numpy as np
 from scipy import ndimage as nd
 ICI = os.path.dirname(os.path.abspath(__file__))
@@ -22,14 +22,16 @@ def va(d,n):
     try: a=rasterio.open(f).read(1).astype('f4')
     except Exception: return None
     a[(a<-50)|(a>4900)]=np.nan; return a if np.isfinite(a).mean()>.3 else None
-NOMS='p25 p50 p75 p90 p97 raide reste8 reste30 reste60 crete creux eboulis'.split()
+NOMS='p25 p50 p75 p90 p97 raide reste8 reste30 reste60 crete creux eboulis groupe8 groupe30 vif'.split()
 def mesure(h,d=4.):
     """Ce que la pierre fait de ses versants : seulement la ou le terrain, vu a 120 m, penche de 22 a 50 degres."""
     h=h.astype('f4'); ok=np.isfinite(h); h=np.where(ok,h,0); ok=nd.uniform_filter((~ok).astype('f4'),81)<1e-4
     G={s:nd.gaussian_filter(h,s) for s in (1.5,2,6,8,15)}
     def p(g): y,x=np.gradient(g,d); return np.degrees(np.arctan(np.hypot(x,y)))
     a=p(h); g=p(G[15]); ok&=(nd.maximum_filter(a,3)>1)&(g>22)&(g<50); lap=nd.laplace(G[1.5])/d**2; b=p(G[6]); eb=(b>24)&(b<38)&(np.sqrt(np.maximum(nd.uniform_filter((h-G[2])**2,9),0))<.45)
-    return np.array([*np.percentile(a[ok],(25,50,75,90,97)),100*(a[ok]>55).mean(),(h-G[2])[ok].std(),(G[2]-G[8])[ok].std(),(G[8]-G[15])[ok].std(),100*(lap[ok]<-.05).mean(),100*(lap[ok]>.05).mean(),100*eb[ok].mean()]),ok.mean()
+    def groupe(r,w): v=np.sqrt(np.maximum(nd.uniform_filter(r*r,w),0))[ok]; return np.percentile(v,90)/max(np.percentile(v,25),1e-6)      # la pierre est-elle groupee en parois, ou pareille partout ?
+    haut=(G[8]<G[2]-6)&ok; vif=-1e3*np.percentile(nd.laplace(G[2])[haut]/d**2,25) if haut.sum()>50 else 0      # les aretes sont-elles vives ?
+    return np.array([*np.percentile(a[ok],(25,50,75,90,97)),100*(a[ok]>55).mean(),(h-G[2])[ok].std(),(G[2]-G[8])[ok].std(),(G[8]-G[15])[ok].std(),100*(lap[ok]<-.05).mean(),100*(lap[ok]>.05).mean(),100*eb[ok].mean(),groupe(h-G[2],25),groupe(G[2]-G[8],41),vif]),ok.mean()
 def dit(n,m): print(f"{n:12s}",' '.join('%s %4.1f'%(q[:6],x) for q,x in zip(NOMS,m[0])),'sur %2.0f%%'%(100*m[1]),flush=True)
 def apprend(d,plus=()):
     from concurrent.futures import ThreadPoolExecutor
@@ -41,15 +43,19 @@ def apprend(d,plus=()):
         m=mesure(R[n]); dit(L[n][2][:3]+' '+n[:8],m); V.setdefault(L[n][2],[]).append(m[0])
     json.dump({k:[list(np.mean(v,0)),list(np.std(v,0))] for k,v in V.items()},open(d+'/cibles.json','w'))
     for k,v in V.items(): dit('= '+k,(np.mean(v,0),1))
-def regle(nom,d,sol,temps=150.):
+def actuel(nom):
+    """Le reglage du jeu, d'ou part la recherche."""
+    t=open(ICI+'/Nuages/Source/Nuages/Sol.h').read().split('Taillant T[6] = {')[1].split(';')[0].replace('f',''); return np.array([[float(v) for v in l.split(',')] for l in re.findall(r'{([^{}]*)}',t)][['granite','lave','calcaire','gres','','schiste'].index(nom)])
+def regle(nom,d,sol):
+    from concurrent.futures import ThreadPoolExecutor
     C=json.load(open(d+'/cibles.json')); cible=np.array(C[nom][0]); ecart=np.maximum(np.mean([c[1] for c in C.values()],0),.06*cible); subprocess.run(['g++','-O3','-march=native','-ffast-math','-fopenmp','-std=c++20',ICI+'/essais/regle.cpp','-o',d+'/regle'],check=True)
-    P=subprocess.Popen([d+'/regle',str(CODES[nom]),d+'/sol.brut',sol],stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True); W=np.ones(12); W[9:]=.7
-    def note(x): P.stdin.write(' '.join('%g'%v for v in x)+'\n'); P.stdin.flush(); assert P.stdout.readline(); m=np.mean([mesure(a)[0] for a in np.fromfile(d+'/sol.brut','f4').reshape(2,1100,1100)],0); return float((W*np.minimum(((m-cible)/ecart)**2,25)).mean()),m
-    bas,haut=np.array([.3,3,0,40,200,.3,300,.8,.03,.2,.2]),np.array([1.,80,70,180,6000,1.9,8000,2.5,1.,1.6,1.]); x=np.array([.6,22,22,90,2200,1.5,1500,1.3,.2,.85,.55]); g=np.random.default_rng(1); n,m=note(x); t=time.time(); e=.35
-    while time.time()-t<temps:      # au hasard, de plus en plus pres du meilleur
-        y=x.copy(); q=g.random(11)<.4; y[q]*=np.exp(e*g.normal(size=q.sum())); y=np.clip(y,bas,haut); a,b=note(y); e=min(.5,e*1.15) if a<n else max(.1,e*.96)
-        if a<n: n,m,x=a,b,y; print('%.2f'%n,flush=True)
-    P.stdin.close(); print(nom,'{',', '.join('%.4gf'%v if '.' in '%.4g'%v else '%.4g.f'%v for v in x),'}'); print(' '.join('%s %.1f/%.1f'%z for z in zip(NOMS,m,cible)),'(calcule / vrai)')
+    P=subprocess.Popen([d+'/regle',str(CODES[nom]),d+'/sol.brut',sol],stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True); W=np.ones(15); W[:2]=.5; W[9:12]=.7; Q=ThreadPoolExecutor(4)
+    def note(u): P.stdin.write(' '.join('%g'%v for v in np.exp(u))+'\n'); P.stdin.flush(); assert P.stdout.readline(); m=np.mean(list(Q.map(lambda a:mesure(a)[0],np.fromfile(d+'/sol.brut','f4').reshape(-1,1100,1100))),0); return np.sqrt(W)*np.clip((m-cible)/ecart,-5,5),m
+    bas,haut=np.log([.45,15,3,2500,.5,1000,1.6,.05,.3,.4]),np.log([.9,100,50,10000,1.5,10000,2.3,.4,1.,.9]); u0=np.log(actuel(nom)); r0,m0=note(u0); essais=[(float(r0@r0),u0,m0)]; print('%.2f'%essais[0][0],flush=True); J=np.zeros((15,10))
+    for k in range(10): p=.2 if u0[k]+.2<haut[k] else -.2; J[:,k]=(note(u0+p*(np.arange(10)==k))[0]-r0)/p      # ce que fait chaque reglage
+    for t in (1.,.5):      # Gauss-Newton, sans s'eloigner de plus d'un tiers ou presque : de bons chiffres peuvent cacher une montagne fausse, a regarder avant d'adopter
+        u=np.clip(u0-t*np.linalg.solve(J.T@J+8*np.eye(10),J.T@r0),bas,haut); r,m=note(u); essais.append((float(r@r),u,m)); print('%.2f'%essais[-1][0],flush=True)
+    _,u,m=min(essais,key=lambda a:a[0]); P.stdin.close(); print(nom,'{',', '.join(q+'f' if '.' in q else q+'.f' for q in ('%.3g'%v if v<100 else '%.0f'%v for v in np.exp(u))),'}'); print(' '.join('%s %.1f/%.1f'%z for z in zip(NOMS,m,cible)),'(calcule / vrai)')
 MONDE={'perdiguere':(42.70,.50),'montblanc':(45.88,6.95),'ecrins':(44.92,6.32),'corse':(42.35,8.98),'khumbu':(27.90,86.85),'tatras':(49.19,20.08),'sierra':(37.10,-118.60),'karwendel':(47.42,11.45),'bernina':(46.40,9.90),'zagros':(32.60,49.90),'taurus':(37.80,35.15),'andes':(-10.30,-76.90)}
 BANDES=(.25,.5,1,2,4,8,16,40)
 def loin(d,n,N=1200,p=32.55):
@@ -81,6 +87,6 @@ if __name__=='__main__':
     a=sys.argv[1:]
     if a==['--test']: essaie()
     elif a[:1]==['--grand'] and len(a)==3: grand(a[1],a[2])
-    elif a[:1]==['--regle'] and len(a) in (4,5) and a[1] in CODES: regle(a[1],a[2],a[3],*map(float,a[4:]))
+    elif a[:1]==['--regle'] and len(a)==4 and a[1] in CODES: regle(a[1],a[2],a[3])
     elif a and a[0][0]!='-' and len(a)%4==1: apprend(a[0],a[1:])
     else: sys.exit(__doc__)

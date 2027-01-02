@@ -78,6 +78,10 @@ int main()
 		Bassin G(200, 130.f); G.Tord(1e5, -2e5, 27, 3200.); std::vector<float> x(200 * 200), u, v; float pire = 0.f, plus = 0.f; for (int k = 0; k < 200 * 200; ++k) { x[k] = (k % 200 + .5f) * 130.f + G.dx[k]; plus = std::max(plus, std::fabs(G.dx[k])); } G.Retrouve(u, v);
 		const std::vector<float> y = Lit(x, 200, u, v); for (int k = 0; k < 400 * 400; ++k) if (const int i = k % 400, j = k / 400; std::min({ i, j, 399 - i, 399 - j }) > 2) pire = std::max(pire, std::fabs(y[k] - (i + .5f) * 65.f)); printf("grille tordue de %.0f m, redressee a %.1f m pres\n", plus, pire); assert(plus > 200.f && pire < 20.f);
 	}
+	for (int k = 0; k < 2000; ++k)      // a des milliers de km de l'origine, les fractures gardent leur ecart : 100 m y font toujours une centaine de metres
+	{
+		const double x = 1e7 * (Sort(k, 1, 1) - .5), y = 1e7 * (Sort(k, 2, 1) - .5); double a, b, c, d; Fractures(x, y, 7, a, b); Fractures(x + 100., y, 7, c, d); const double l = std::hypot(c - a, d - b); assert(l > 15. && l < 250.);
+	}
 	{	// Deux carreaux voisins, calcules chacun de son cote, se rejoignent ; le meme calcul rend le meme sol ; les montagnes gardent leur altitude
 		double ecart = 0., moyenne = 0.; int n = 0, m = 0; for (int j = 0; j < 512; ++j) for (int i = 0; i < 511; ++i) for (int f = 0; f < 6; ++f) { const Carreau *a = Sol.Fins.Lit(f, i, j), *b = a ? Sol.Fins.Lit(f, i + 1, j) : nullptr; if (!b) continue; for (int v = 20; v < 600; v += 20) { float z, y, x, w, g, q, o; a->Lis(600., v, 1.f, z, x, w, g, q, o); b->Lis(0., v, 1.f, y, x, w, g, q, o); ecart += std::fabs(z - y); ++n; } }
 		for (int j = 0; j < 512; ++j) for (int i = 0; i < 512; ++i) for (int f = 0; f < 6; ++f) if (const Carreau* a = Sol.Fins.Lit(f, i, j)) { for (const uint8_t e : a->eboulis) assert(e <= 4 * 46); for (int v = 10; v < 600; v += 20) for (int u = 10; u < 600; u += 20) { float z, x, w, g, q, o; a->Lis(u, v, 30.f, z, x, w, g, q, o); moyenne += z - Sol.C.Lis(Direction(f, -Pi / 4. + (i + u / 600.) * Carreau::COTE_M / R, -Pi / 4. + (j + v / 600.) * Carreau::COTE_M / R)).h; ++m; } }      // un eboulis n'est qu'une couche : il a deja fait des montagnes en pyramide
